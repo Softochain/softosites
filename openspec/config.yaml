@@ -1,0 +1,47 @@
+schema: spec-driven
+skillsScope: project
+
+context: |
+  This repo is SoftoChain's fork of ShopNex (MIT), product name SoftoSites. The master plan is docs/softochain/PLAN.md.
+  Customers are in Bangladesh: BDT currency, Bangla and English, payments via PiPra (bKash, Nagad, Rocket, Upay) and COD.
+  Billing, plans and login live in FOSSBilling; this app trusts FOSSBilling through signed SSO links and a provisioning API.
+  Prefer a new module or a ShopNex app over editing core; every core edit must be added to docs/softochain/PATCHES.md.
+  Work must stay mergeable with upstream shopnex-ai/shopnex releases.
+
+rules:
+  proposal:
+    - Name the PLAN.md item id (A1, B2, C1...) this change delivers
+    - State whether it patches ShopNex core, and why if it does
+  tasks:
+    - Every task ends with a test or a screenshot that proves it
+
+# Project context (optional)
+# Add only constraints that should guide OpenSpec artifacts and workflows.
+# Include constraints an agent cannot infer by reading the code.
+# Keep general project documentation and discoverable codebase facts out.
+# Example:
+#   context: |
+#     Designs and tasks must cover Windows, macOS, and Linux
+#     Write all artifacts in Spanish
+
+# Per-artifact rules (optional)
+# Add custom rules for specific artifacts.
+# Example:
+#   rules:
+#     proposal:
+#       - Keep proposals under 500 words
+#       - Always state what is out of scope
+#     tasks:
+#       - Break tasks into chunks of max 2 hours
+
+# Per-operation guidance (optional)
+# Add advisory guidance for how apply and archive work should be conducted.
+# This is separate from artifact rules above.
+# Example:
+#   operations:
+#     apply:
+#       guidance:
+#         - Keep test summaries concise
+#     archive:
+#       guidance:
+#         - Summarize the archive outcome before finishing

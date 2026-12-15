@@ -1,3 +1,11 @@
+# SoftoChain fork (read first)
+
+This is SoftoChain's fork of ShopNex, product name SoftoSites. Plan: `docs/softochain/PLAN.md`. Core patch log:
+`docs/softochain/PATCHES.md`. Specs: `openspec/` (one change per PLAN item). Work on branch `softochain`; `main`
+mirrors upstream. Never push to or open PRs on `shopnex-ai/*`, and never upload screenshots to
+`shopnex-ai/shopnex-screenshots`: screenshots for this fork go in our own PR descriptions only. The upstream
+instructions below apply to code style and testing.
+
 # Instructions for Claude
 
 ## Screenshots for new features
