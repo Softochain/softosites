@@ -23,14 +23,19 @@ const xml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&apos;' })[c]!)
 
 async function load(first: number) {
+  // `pages` decides whether this host is a shop at all; products and collections are 404 on a site with ecommerce off, which is just "none"
+  const noEcommerce = (error: unknown) => {
+    if (error instanceof ORPCError && error.code === 'NOT_FOUND') return []
+    throw error
+  }
   const [collections, pages] = await Promise.all([
-    all((after) => shopnex.collections.list({ first, after }), MAX_URLS),
+    all((after) => shopnex.collections.list({ first, after }), MAX_URLS).catch(noEcommerce),
     all((after) => shopnex.pages.list({ first, after }), MAX_URLS),
   ])
   const products = await all(
     (after) => shopnex.products.list({ first, after }),
     MAX_URLS - 2 - collections.length - pages.length,
-  )
+  ).catch(noEcommerce)
   return { collections, pages, products }
 }
 

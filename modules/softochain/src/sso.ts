@@ -103,6 +103,8 @@ export async function ssoLogin(secret: string, token: string, next: string | nul
   // Spend the token only now that it is valid and points at a real shop: a forged or stale one never burns a jti
   if (!(await spendJti(db, payload.jti, payload.exp, now))) throw new SsoError('replayed')
   const user = await ensureUser({ email: payload.email, name: payload.name ?? payload.email })
+  // A billing client must never become a platform super admin just by registering with that email
+  if ((user as { role?: string | null }).role === 'admin') throw new SsoError('forbidden_user')
   const [member] = await db
     .select({ id: shopMembers.id })
     .from(shopMembers)

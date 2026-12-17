@@ -185,6 +185,33 @@ export const ENV_VARS: EnvVar[] = [
     description:
       "Set to `false` to stop super admins' dashboards asking GitHub for new releases. Updates are never applied automatically.",
   },
+  {
+    name: 'SOFTOCHAIN_SHARED_SECRET',
+    required: false,
+    description:
+      'SoftoChain fork: the secret shared with the FOSSBilling Sites module. Signs the provisioning API (HMAC) and the single-sign-on links. Without it the provisioning API and SSO stay closed.',
+  },
+  {
+    name: 'SOFTOCHAIN_SERVER_IP',
+    required: false,
+    description: "SoftoChain fork: the server's public IP, shown as the A record customers point their own domain to.",
+  },
+  {
+    name: 'SOFTOCHAIN_PLAN_LIMITS',
+    required: false,
+    description: 'SoftoChain fork: JSON that overrides the per-plan limits (products, domains, AI per day). Invalid JSON falls back to the built-in defaults.',
+  },
+  {
+    name: 'SOFTOCHAIN_SWEEPER',
+    required: false,
+    default: 'on',
+    description: 'SoftoChain fork: set to `off` to stop the background job that expires previews and purges deleted shops.',
+  },
+  {
+    name: 'TLS_ASK_TOKEN',
+    required: false,
+    description: 'SoftoChain fork: token the web server sends when it asks `/api/tls/allowed` whether a host may get a certificate. Unset means no token is required.',
+  },
 ]
 
 /** Read by the server but set by the Docker image or the release process, not by operators */

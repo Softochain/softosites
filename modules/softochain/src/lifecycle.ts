@@ -222,9 +222,7 @@ export async function activate(shopId: string, input: ActivateInput, now = new D
   }
   const slug = input.slug ? validateSlug(input.slug) : null
   await load(db, shopId) // 404 before anything is changed
-  // The domain first, outside the transaction (the tenancy service uses the shared connection): a failure leaves the shop as it was
-  if (input.custom_domain) await attachDomain(shopId, input.custom_domain)
-  return db.transaction(async (tx) => {
+  const view = await db.transaction(async (tx) => {
     const { shop, sc } = await load(tx, shopId)
     if (sc.status === 'suspended' || sc.status === 'deleted') {
       throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be activated; unsuspend it first`)
@@ -246,6 +244,12 @@ export async function activate(shopId: string, input: ActivateInput, now = new D
     })
     return toView(tx, current, next, now)
   })
+  // The domain after the plan is set (a trial plan allows 0 domains, so attaching first failed with LIMIT_REACHED). Outside the
+  // transaction (the tenancy service uses the shared connection). If it fails the shop stays activated and the caller's retry
+  // re-runs activate, which is safe from `active`.
+  if (!input.custom_domain) return view
+  await attachDomain(shopId, input.custom_domain)
+  return getView(db, shopId, now)
 }
 
 export async function suspend(shopId: string, now = new Date()): Promise<ShopView> {
