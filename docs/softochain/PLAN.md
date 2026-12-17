@@ -140,6 +140,53 @@ Their prices (seen 2026-12-17, yearly price shown per month): Website ৳333/mo 
 (৳5,990/yr), Website + E-commerce ৳833/mo (৳9,990/yr; 1,000 orders and 100 bookings a month, then ৳5 each). Free trial
 14 days, no card. AI text quota 50 / 100 / 200 a month. These are the market prices our section 6 must beat or match.
 
+### 5.2 WordPress version: SoftoChain AI Builder plugin (idea from Hostinger, checked 2026-12-17)
+
+Hostinger's "AI Website Builder for WordPress" (hostinger.com/ai-website-builder-for-wordpress): during onboarding the
+customer types the site idea and name; AI makes a layout with filled-in text and images; editing is in the normal
+Gutenberg block editor (Elementor also supported); after that it is a normal WordPress site (any theme or plugin).
+It comes with every hosting plan, and AI use is not limited.
+
+**Ours:** a plugin, **SoftoChain AI Builder** (slug `softochain-ai-builder`, GPL-2.0+ as WordPress requires). It is
+installed and activated automatically on every WordPress our hosting installs.
+
+How it works:
+- **One AI engine, two outputs.** The builder API (`app.softochain.com/api/builder`) turns a prompt into a neutral
+  **site plan** JSON (business type, pages, sections, text, colours, fonts, image slots). ShopNex turns it into theme
+  JSON (C1). The plugin turns it into **WordPress block patterns + a block theme `theme.json`**. Text, business types
+  and presets are written once and used by both.
+- **First login wizard** in wp-admin: one line (Bangla/English, voice too), name, phone, area, logo, colours → pages,
+  menu, images in the Media Library, site title/logo/colours set. All of it is editable with normal Gutenberg blocks.
+- **AI in the editor:** a sidebar to rewrite, translate (Bangla ↔ English), or make a section shorter; a "new page with
+  AI" button.
+- **Shop sites:** if it is a store, the wizard installs WooCommerce and adds BDT, COD and Dhaka/outside shipping
+  zones, plus a PiPra payment gateway plugin (later).
+- **No AI key in the plugin.** The plugin calls our API with a site token. The token is tied to the FOSSBilling hosting
+  order, so the AI limit follows the plan, and the token stops working if the order is cancelled. On a non-SoftoChain
+  host the plugin works in a free mode (5 AI builds/day) that shows "Hosted by SoftoChain" offers, so it also brings
+  traffic (free-tools plan, section F).
+- **Theme:** our own lightweight block theme, `softochain-base` (FSE, no page builder), installed with the plugin.
+  Elementor compatibility comes later, if customers ask.
+
+Auto-install on our hosting (checked on the server 2026-12-17): Hestia 1.10.10. Its WordPress quick installer is
+`/usr/local/hestia/web/src/app/WebApp/Installers/WordPress/WordPressSetup.php`, and wp-cli is at `/usr/local/bin/wp`.
+`setupApplication()` runs `wp config create`, the install, and the language. After the language step we add
+`wp plugin install <our zip url> --activate`, `wp theme install softochain-base --activate`, and
+`wp option update softochain_site_token <token>`. A Hestia upgrade overwrites that file, so a small script re-applies
+the patch (idempotent) and a daily cron checks it. Customers who upload their own WordPress can download the plugin
+from the client area.
+
+Work items:
+
+| # | Work | Where | Size |
+|---|---|---|---|
+| E1 | Site-plan JSON format shared by ShopNex and WordPress; builder API returns it | builder API | medium |
+| E2 | Plugin: wizard, page/menu/media creation from a site plan, AI sidebar, token + limit, free mode | new repo `Softochain/softochain-ai-builder` (PHP + React block editor UI) | large |
+| E3 | `softochain-base` block theme + block patterns for each section in the library | same repo | large |
+| E4 | Hestia installer patch + re-apply script + cron; token issued from the FOSSBilling order | server + FOSSBilling module | small |
+| E5 | WooCommerce BD setup (BDT, COD, zones) + PiPra gateway plugin | plugin | medium |
+| E6 | Submit a free version to wordpress.org (traffic) | wordpress.org | small, after E2 is stable |
+
 ## 6. Plans (draft, prices to be decided by the owner)
 
 | Plan | For | Includes |
@@ -161,6 +208,7 @@ Domain sold separately (current price list), auto-connected.
 | 2 Platform core | A1–A8 | Trial/suspend/limits/SSO/on-demand TLS working with tests | 1–1.5 weeks |
 | 3 BD commerce | B1–B3 | Real PiPra payment and Steadfast parcel on staging | 1 week |
 | 3b Extra apps | B4–B7 | Booking with bKash advance + SMS reminder, digital download, QR menu, bio-link working on staging | 2 weeks (after launch is fine) |
+| 5b WordPress plugin | E1–E5 | New WP install on our hosting opens the wizard, builds a 4-page site from one line in < 60 s, editable in Gutenberg; WooCommerce store with COD works | 2–3 weeks (parallel with 5) |
 | 4 Themes | C2–C3 | Section library + 3 store + 1 business theme, mobile + Bangla checked | 1–2 weeks (parallel) |
 | 5 AI builder | C1, C4, C5 | Chat → full site in < 30 s, edits in < 5 s, undo, publish, daily limit | 1.5–2 weeks |
 | 6 Billing link | D1–D4 | Buy in FOSSBilling → site live; unpaid → suspended; domain bought → connected with SSL | 1 week |
