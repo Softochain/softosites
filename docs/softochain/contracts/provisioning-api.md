@@ -1,0 +1,145 @@
+# Contract: ShopNex provisioning API (called by the FOSSBilling `Sites` module)
+
+Status: v1, written 2026-12-17 by the S3/S4 engineer. Owner of the ShopNex side: the S2 engineer (module `softochain`).
+If this file and the code disagree, fix the code or open a change to this file — do not diverge silently.
+
+Base URL: `<shopnex_url>/api/softochain` (e.g. `https://app.softochain.com/api/softochain`). JSON in, JSON out, UTF-8.
+The FOSSBilling module is the only caller. The shared secret lives in FOSSBilling settings and in the ShopNex `.env`
+(`SOFTOCHAIN_SHARED_SECRET`); it is never in the repo.
+
+## 1. Request signing (HMAC-SHA256)
+
+Every request carries:
+
+| Header | Value |
+|---|---|
+| `X-SC-Timestamp` | Unix seconds (UTC). ShopNex rejects if `abs(now - ts) > 300` |
+| `X-SC-Nonce` | 32 hex chars, random per request. ShopNex remembers nonces for 10 minutes and rejects repeats (replay) |
+| `X-SC-Signature` | lowercase hex of `HMAC_SHA256(secret, canonical)` |
+| `Content-Type` | `application/json` (for requests with a body) |
+| `Idempotency-Key` | Required on every `POST`/`DELETE`; a repeat with the same key returns the first response (24 h) |
+
+```
+canonical = timestamp + "\n" + nonce + "\n" + METHOD + "\n" + path + "\n" + sha256_hex(body)
+```
+
+- `METHOD` upper case. `path` = the path **including** `/api/softochain` and the query string exactly as sent,
+  e.g. `/api/softochain/shops/shp_123/suspend`. `body` = the raw bytes sent (empty string for GET/DELETE with no body;
+  `sha256_hex("")` is `e3b0c442...b855`).
+- Compare signatures in constant time. Return `401 {"error":{"code":"bad_signature"}}` with no detail on failure.
+
+## 2. Errors
+
+```json
+{ "error": { "code": "validation_failed", "message": "human readable, English", "fields": { "email": "invalid" } } }
+```
+
+| HTTP | code | Meaning | Module behaviour |
+|---|---|---|---|
+| 400 | `validation_failed` | bad input | surface a friendly message to the customer |
+| 401 | `bad_signature` / `stale_timestamp` / `replayed_nonce` | auth | log, alert admin, never retry blindly |
+| 404 | `not_found` | unknown shop | mark project `deleted` only for `terminate` |
+| 409 | `conflict` | e.g. slug taken, wrong state | surface |
+| 422 | `limit_reached` | plan limit (products/domains/ai) | show limit message |
+| 429 | `rate_limited` | | retry later |
+| 5xx / timeout | `unavailable` | ShopNex down | order/cron hooks log + queue for retry; customer calls show "try again in a minute" |
+
+Timeouts: connect 5 s, total 15 s. The module never blocks a FOSSBilling order or cron job on ShopNex (see Sites module §Events).
+
+## 3. Shop object
+
+```json
+{
+  "shop_id": "shp_01HZ...",
+  "slug": "p10234",
+  "kind": "store | business | portfolio | wordpress",
+  "name": "Rong Bazar",
+  "status": "trial | active | suspended | expired | deleted",
+  "plan": "none | business | store | store_pro",
+  "preview_url": "https://p10234.softochain.site",
+  "live_url": "https://rongbazar.softochain.site",
+  "trial_ends_at": "2026-12-18T10:00:00Z",
+  "domains": [ { "domain": "rongbazar.com", "status": "pending | verified | failed", "verified_at": null } ],
+  "created_at": "2026-12-17T10:00:00Z"
+}
+```
+
+`status` maps to the module's project status: `trial → preview`, `active → live`, `suspended`, `expired`, `deleted`.
+`live_url` is `null` until the shop is active.
+
+## 4. Endpoints
+
+All paths below are relative to `/api/softochain`.
+
+### POST `/shops` — create a preview shop
+```json
+{
+  "project_no": 10234,
+  "kind": "store",
+  "name": "Rong Bazar",
+  "prompt": "free text the customer typed (max 2000 chars)",
+  "language": "bn",
+  "currency": "BDT",
+  "trial_hours": 24,
+  "owner": { "ref": "fb_client_17", "email": "a@b.com", "name": "Customer Name" }
+}
+```
+`owner` is `null` for guest builds (no account yet); `claim` below attaches it later.
+`201` → shop object (status `trial`, slug = `p<project_no>`). `409` if `project_no` already has a shop (idempotent
+repeat with the same key returns the first response).
+
+### GET `/shops/{shop_id}` → shop object
+### POST `/shops/{shop_id}/claim` — attach a guest shop to an owner
+Body `{ "owner": { "ref", "email", "name" } }` → shop object.
+
+### POST `/shops/{shop_id}/activate` — payment received, go live
+```json
+{ "plan": "business", "order_id": 5521, "slug": "rongbazar", "custom_domain": null }
+```
+`slug` optional (free subdomain name, `[a-z0-9-]{3,40}`); default keeps `p<project_no>`. → shop object, status `active`.
+
+### POST `/shops/{shop_id}/suspend` → shop object (status `suspended`; storefront shows the friendly "renew" page, data kept)
+### POST `/shops/{shop_id}/unsuspend` → shop object (status `active`)
+### POST `/shops/{shop_id}/terminate` → shop object (status `deleted`; data purged after 30 days by ShopNex)
+### POST `/shops/{shop_id}/plan` — change plan
+`{ "plan": "store_pro" }` → shop object.
+### POST `/shops/{shop_id}/extend-preview`
+`{ "hours": 168 }` (1–720) → shop object with a new `trial_ends_at`.
+
+### POST `/shops/{shop_id}/domains` — attach a domain
+`{ "domain": "rongbazar.com" }` →
+```json
+{ "domain": "rongbazar.com", "status": "pending",
+  "records": [ { "type": "A", "name": "@", "value": "203.0.113.10" },
+               { "type": "TXT", "name": "_shopnex-challenge", "value": "sc-verify=abc123" } ] }
+```
+### GET `/shops/{shop_id}/domains/{domain}` → same shape with current `status`.
+### DELETE `/shops/{shop_id}/domains/{domain}` → `{ "ok": true }`
+
+### GET `/shops/{shop_id}/usage?days=7`
+```json
+{ "ai_builds_today": 2, "ai_builds_limit": 5, "ai_edits_today": 11, "ai_edits_limit": 20,
+  "visitors_7d": 140, "orders_7d": 3,
+  "history": [ { "day": "2026-12-17", "ai_builds": 2, "ai_edits": 11 } ] }
+```
+
+### DELETE `/shops/{shop_id}` — delete a preview (only allowed in status `trial`/`expired`; `409` otherwise) → `{ "ok": true }`
+
+### GET `/health` → `{ "ok": true, "version": "..." }` (signed too; used by the admin "test connection" button)
+
+## 5. Single sign-on (no round trip)
+
+The module signs a one-time token locally; ShopNex verifies it at `GET /api/sso/fossbilling?token=<token>&next=<path>`.
+
+```
+token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(secret, base64url(payload_json)))
+payload = { "shop_id": "shp_..", "email": "a@b.com", "name": "..", "role": "owner", "iat": 1760000000, "exp": 1760000060, "jti": "<32 hex>" }
+```
+`exp - iat = 60`. ShopNex stores `jti` until `exp` and refuses a second use. `next` must be a relative path under
+`/builder/<slug>` or `/admin`. The same shared secret is used (a separate `SOFTOCHAIN_SSO_SECRET` may replace it later).
+
+## 6. What FOSSBilling stores vs ShopNex stores
+
+FOSSBilling (`sites_project`) is the source of truth for ownership, orders and billing status. ShopNex is the source of
+truth for content and usage. The module never trusts a `shop_id` from the browser: it always loads the project by id +
+session client id and uses its own stored `shopnex_shop_id`.
