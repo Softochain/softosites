@@ -97,6 +97,10 @@ patch is listed in `docs/softochain/PATCHES.md` with the reason, so upstream upd
 | C5 | Daily AI usage limit per plan; cost logging | AI app + A3 | no |
 | D1 | FOSSBilling "SoftoSites" server module (PHP): provisioning calls + "Open builder" SSO button | FOSSBilling | n/a |
 | D2 | Domain auto-connect: on domain order, Spaceship DNS → our VPS, then add + verify in ShopNex | FOSSBilling + A5 | n/a |
+| B4 | Booking app: services, staff, time slots, bKash/Nagad advance, SMS reminder; AI booking chat later (idea from vigit.me) | new app | large |
+| B5 | Digital products: download link by SMS + email after payment | new app | medium |
+| B6 | QR restaurant menu + table QR orders | theme preset + app | medium |
+| B7 | Bio-link page (link-in-bio) per shop | theme preset | small |
 | D3 | Preview → purchase flow: banner "23 h left — go live", buy link prefilled with project number | storefront + FOSSBilling | small |
 | D4 | Expiry jobs: trial ends at 24 h → expired page; delete data after 7 days; plan unpaid → suspend | worker | uses A1 |
 
@@ -111,6 +115,30 @@ patch is listed in `docs/softochain/PATCHES.md` with the reason, so upstream upd
 - Undo = keep every draft version. Publish = copy draft to published.
 - Later, paid plans only: "custom section" mode where AI writes a new Liquid section in a sandbox, it is rendered and
   checked, then added to that shop's `files`.
+
+### 5.1 Ideas taken from vigit.me (checked 2026-12-17)
+
+vigit.me ("VigitMe AI") is a live BD competitor doing the same thing in Bangla. What we saw on their site, and what we
+take:
+
+| Seen on vigit.me | We take it as |
+|---|---|
+| No login to start: `/build?q=<one line>` → AI names the business type → picks a layout → asks name, area, phone, products (optional) → preview on the right | Same: `softochain.com/build?q=` opens the builder with no account; account needed only to save (D3) |
+| Build steps shown live ("reading your text", "business found: boutique", "picking layout", "matching colours and fonts", "arranging sections") | Same progress list while the theme patch is made (C1) |
+| About 95 business types, each in "Elegant" and "Modern animated" versions, including BD-specific ones: UP chairman/ward councillor candidate, coaching, pharmacy, diagnostic centre, tailor, printing press, convention hall | Our C3 list grows from 10+3 to BD business types; one section library, many presets (preset = section order + colours + copy). Election-candidate pages are a seasonal BD opportunity |
+| Upload a screenshot or link of a site you like → "we'll build something close" | Phase 2 of C1: vision model reads the screenshot → picks preset + colours. No copying of the other site's text or images |
+| Voice input ("say it") and Bangla or English chat | Voice input via Whisper (Groq free tier) in the builder chat |
+| Edit by clicking text and photos, add sections, desktop/mobile toggle | Inline edit on the preview + device toggle (C1) |
+| AI translates the site Bangla ↔ English, owner checks before saving | A7 plus AI translate button |
+| AI booking receptionist: customer types or speaks in Bangla, English or Banglish, sees real free slots, pays an advance by bKash/Nagad, gets an SMS reminder; the owner can ask "who is booked tomorrow?" | New item **B4 Booking app** (ShopNex app): services, staff, slots, advance payment, SMS reminder; AI chat on top later |
+| Extra products: QR restaurant menu, bio-link pages (5 per plan), e-book/digital products with a download link after payment, verified buyer reviews with Google stars (Product schema) | New items **B5 digital products**, **B6 QR menu**, **B7 bio-link page**; reviews use ShopNex reviews + schema |
+| Payments go to the shop's own PayStation/EPS account, plus COD and courier | B1 PiPra + B2 COD; later let a shop connect its own gateway |
+| Cloudflare human check before generation | Turnstile on the free builder (abuse/AI cost guard) |
+| Live sample sites per business type you can open on a phone, and "build mine like this" | Gallery of live demo shops on `demo-<type>.<ROOT>` |
+
+Their prices (seen 2026-12-17, yearly price shown per month): Website ৳333/mo (৳3,990/yr), Website + Booking ৳499/mo
+(৳5,990/yr), Website + E-commerce ৳833/mo (৳9,990/yr; 1,000 orders and 100 bookings a month, then ৳5 each). Free trial
+14 days, no card. AI text quota 50 / 100 / 200 a month. These are the market prices our section 6 must beat or match.
 
 ## 6. Plans (draft, prices to be decided by the owner)
 
