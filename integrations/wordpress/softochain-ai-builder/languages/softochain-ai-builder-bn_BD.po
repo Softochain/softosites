@@ -1,0 +1,194 @@
+msgid ""
+msgstr ""
+"Project-Id-Version: SoftoChain AI Builder 1.0.0\n"
+"Language: bn_BD\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "AI Site Builder"
+msgstr "এআই সাইট বিল্ডার"
+
+msgid "Build my site"
+msgstr "আমার সাইট বানান"
+
+msgid "AI provider"
+msgstr "এআই প্রোভাইডার"
+
+msgid "Connect AI agents"
+msgstr "এআই এজেন্ট কানেক্ট করুন"
+
+msgid "Pro builders"
+msgstr "প্রো বিল্ডার"
+
+msgid "can build your whole site with Gutenberg in a few minutes."
+msgstr "কয়েক মিনিটে গুটেনবার্গ দিয়ে আপনার পুরো সাইট বানিয়ে দিতে পারে।"
+
+msgid "Start now"
+msgstr "এখনই শুরু করুন"
+
+msgid "Build my site with AI"
+msgstr "এআই দিয়ে আমার সাইট বানান"
+
+msgid "Answer a few questions. The AI proposes a plan, you review and edit it, then the site is built with native Gutenberg blocks."
+msgstr "কয়েকটি প্রশ্নের উত্তর দিন। এআই একটি পরিকল্পনা দেবে, আপনি দেখে এডিট করবেন, তারপর সাইট নেটিভ গুটেনবার্গ ব্লক দিয়ে তৈরি হবে।"
+
+msgid "Business name"
+msgstr "ব্যবসার নাম"
+
+msgid "Describe your business or idea"
+msgstr "আপনার ব্যবসা বা আইডিয়া লিখুন"
+
+msgid "Category"
+msgstr "ক্যাটেগরি"
+
+msgid "Site language"
+msgstr "সাইটের ভাষা"
+
+msgid "English"
+msgstr "ইংরেজি"
+
+msgid "Bangla (বাংলা)"
+msgstr "বাংলা"
+
+msgid "Tone"
+msgstr "টোন"
+
+msgid "Pages you want"
+msgstr "যে পেজগুলো চান"
+
+msgid "One per line, e.g. Home, About, Services, Contact."
+msgstr "প্রতি লাইনে একটি, যেমন হোম, আমাদের সম্পর্কে, সেবা, যোগাযোগ।"
+
+msgid "Create my plan"
+msgstr "আমার পরিকল্পনা তৈরি করুন"
+
+msgid "The AI is planning your site…"
+msgstr "এআই আপনার সাইটের পরিকল্পনা করছে…"
+
+msgid "Review your site plan"
+msgstr "আপনার সাইটের পরিকল্পনা দেখুন"
+
+msgid "Edit anything below. Nothing is created until you press Build."
+msgstr "নিচে যেকোনো কিছু এডিট করুন। বিল্ড চাপার আগে কিছুই তৈরি হবে না।"
+
+msgid "Site title"
+msgstr "সাইটের শিরোনাম"
+
+msgid "Tagline"
+msgstr "ট্যাগলাইন"
+
+msgid "Page"
+msgstr "পেজ"
+
+msgid "sections"
+msgstr "সেকশন"
+
+msgid "Colours"
+msgstr "রং"
+
+msgid "Advanced: edit the plan as JSON"
+msgstr "অ্যাডভান্সড: পরিকল্পনা JSON আকারে এডিট করুন"
+
+msgid "Apply JSON"
+msgstr "JSON প্রয়োগ করুন"
+
+msgid "Building your pages…"
+msgstr "আপনার পেজগুলো তৈরি হচ্ছে…"
+
+msgid "Back"
+msgstr "পেছনে"
+
+msgid "Try again"
+msgstr "আবার চেষ্টা করুন"
+
+msgid "Your site is ready"
+msgstr "আপনার সাইট তৈরি হয়ে গেছে"
+
+msgid "View site"
+msgstr "সাইট দেখুন"
+
+msgid "Edit home page"
+msgstr "হোম পেজ এডিট করুন"
+
+msgid "Start over"
+msgstr "নতুন করে শুরু"
+
+msgid "AI plans used today"
+msgstr "আজ ব্যবহৃত এআই পরিকল্পনা"
+
+msgid "unlimited"
+msgstr "সীমাহীন"
+
+msgid "Provider"
+msgstr "প্রোভাইডার"
+
+msgid "Daily plan limit (0 = unlimited)"
+msgstr "দৈনিক পরিকল্পনার সীমা (০ = সীমাহীন)"
+
+msgid "Save settings"
+msgstr "সেটিংস সংরক্ষণ করুন"
+
+msgid "Settings saved."
+msgstr "সেটিংস সংরক্ষিত হয়েছে।"
+
+msgid "Test connection"
+msgstr "কানেকশন পরীক্ষা করুন"
+
+msgid "Connection works."
+msgstr "কানেকশন ঠিক আছে।"
+
+msgid "Leave empty to keep it."
+msgstr "রাখতে চাইলে ফাঁকা রাখুন।"
+
+msgid "Remove stored key"
+msgstr "সংরক্ষিত কী মুছুন"
+
+msgid "API key"
+msgstr "এপিআই কী"
+
+msgid "Model"
+msgstr "মডেল"
+
+msgid "Base URL"
+msgstr "বেজ ইউআরএল"
+
+msgid "not configured"
+msgstr "কনফিগার করা নেই"
+
+msgid "Connect your own AI agent"
+msgstr "আপনার নিজের এআই এজেন্ট কানেক্ট করুন"
+
+msgid "Other page builders (Pro)"
+msgstr "অন্যান্য পেজ বিল্ডার (প্রো)"
+
+msgid "The free plugin builds with Gutenberg only. Elementor, Bricks and Divi support is part of the paid Pro add-on."
+msgstr "ফ্রি প্লাগইন শুধু গুটেনবার্গ দিয়ে বানায়। Elementor, Bricks ও Divi সাপোর্ট পেইড প্রো অ্যাড-অনে আছে।"
+
+msgid "Pro"
+msgstr "প্রো"
+
+msgid "Available"
+msgstr "উপলব্ধ"
+
+msgid "Something went wrong"
+msgstr "কিছু একটা সমস্যা হয়েছে"
+
+msgid "Network error. Check your connection and try again."
+msgstr "নেটওয়ার্ক সমস্যা। ইন্টারনেট দেখে আবার চেষ্টা করুন।"
+
+msgid "Notes"
+msgstr "নোট"
+
+msgid "Copy"
+msgstr "কপি"
+
+msgid "Copied"
+msgstr "কপি হয়েছে"
+
+msgid "You are not allowed to do that."
+msgstr "আপনার এই কাজ করার অনুমতি নেই।"
+
+msgid "Daily AI generation limit reached (%d). It resets tomorrow, or raise the limit in AI Site Builder → Settings."
+msgstr "দৈনিক এআই জেনারেশনের সীমা (%d) শেষ। আগামীকাল রিসেট হবে, অথবা এআই সাইট বিল্ডার → সেটিংসে সীমা বাড়ান।"

@@ -1,0 +1,519 @@
+# Copyright (C) 2026 SoftoChain
+# This file is distributed under the GPL-2.0-or-later.
+msgid ""
+msgstr ""
+"Content-Transfer-Encoding: 8bit\n"
+"Content-Type: text/plain; charset=UTF-8\n"
+"Language-Team: LANGUAGE <LL@li.org>\n"
+"Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
+"MIME-Version: 1.0\n"
+"PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
+"POT-Creation-Date: 2026-12-17T14:12:16+00:00\n"
+"Project-Id-Version: SoftoChain AI Builder 1.0.0\n"
+"Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/softochain-ai-builder\n"
+"X-Domain: softochain-ai-builder\n"
+"X-Generator: WP-CLI 3.0.1\n"
+
+#. Plugin Name of the plugin
+#: softochain-ai-builder.php:3
+#: includes/class-abilities.php:40
+msgid "SoftoChain AI Builder"
+msgstr ""
+
+#. Plugin URI of the plugin
+#. Author URI of the plugin
+#: softochain-ai-builder.php:4
+#: softochain-ai-builder.php:10
+msgid "https://softochain.com/"
+msgstr ""
+
+#. Description of the plugin
+#: softochain-ai-builder.php:5
+msgid "Describe your business, review an AI-made site plan, and build a real WordPress site with native Gutenberg blocks. Bring your own AI (OpenAI, Claude, Gemini or any OpenAI-compatible API)."
+msgstr ""
+
+#. Author of the plugin
+#: softochain-ai-builder.php:9
+msgid "SoftoChain"
+msgstr ""
+
+#: includes/class-abilities.php:41
+msgid "Safe, whitelisted site-building actions that use only core Gutenberg blocks."
+msgstr ""
+
+#: includes/class-admin.php:37
+#: includes/class-admin.php:111
+#: includes/class-admin.php:220
+msgid "AI Site Builder"
+msgstr ""
+
+#: includes/class-admin.php:51
+#: includes/class-admin.php:171
+msgid "Build my site"
+msgstr ""
+
+#: includes/class-admin.php:52
+#: includes/class-admin.php:181
+msgid "AI provider"
+msgstr ""
+
+#: includes/class-admin.php:53
+msgid "Connect AI agents"
+msgstr ""
+
+#: includes/class-admin.php:54
+msgid "Pro builders"
+msgstr ""
+
+#: includes/class-admin.php:112
+msgid "can build your whole site with Gutenberg in a few minutes."
+msgstr ""
+
+#: includes/class-admin.php:114
+msgid "Start now"
+msgstr ""
+
+#: includes/class-admin.php:149
+msgid "Build my site with AI"
+msgstr ""
+
+#: includes/class-admin.php:150
+msgid "Answer a few questions. The AI proposes a plan, you review and edit it, then the site is built with native Gutenberg blocks."
+msgstr ""
+
+#: includes/class-admin.php:151
+msgid "Business name"
+msgstr ""
+
+#: includes/class-admin.php:152
+msgid "Describe your business or idea"
+msgstr ""
+
+#: includes/class-admin.php:153
+msgid "Category"
+msgstr ""
+
+#: includes/class-admin.php:154
+msgid "Site language"
+msgstr ""
+
+#: includes/class-admin.php:155
+msgid "English"
+msgstr ""
+
+#: includes/class-admin.php:156
+msgid "Bangla (বাংলা)"
+msgstr ""
+
+#: includes/class-admin.php:157
+msgid "Tone"
+msgstr ""
+
+#: includes/class-admin.php:158
+msgid "Pages you want"
+msgstr ""
+
+#: includes/class-admin.php:159
+msgid "One per line, e.g. Home, About, Services, Contact."
+msgstr ""
+
+#: includes/class-admin.php:160
+msgid "Create my plan"
+msgstr ""
+
+#: includes/class-admin.php:161
+msgid "The AI is planning your site…"
+msgstr ""
+
+#: includes/class-admin.php:162
+msgid "Review your site plan"
+msgstr ""
+
+#: includes/class-admin.php:163
+msgid "Edit anything below. Nothing is created until you press Build."
+msgstr ""
+
+#: includes/class-admin.php:164
+msgid "Site title"
+msgstr ""
+
+#: includes/class-admin.php:165
+msgid "Tagline"
+msgstr ""
+
+#: includes/class-admin.php:166
+msgid "Page"
+msgstr ""
+
+#: includes/class-admin.php:167
+msgid "sections"
+msgstr ""
+
+#: includes/class-admin.php:168
+msgid "Colours"
+msgstr ""
+
+#: includes/class-admin.php:169
+msgid "Advanced: edit the plan as JSON"
+msgstr ""
+
+#: includes/class-admin.php:170
+msgid "Apply JSON"
+msgstr ""
+
+#: includes/class-admin.php:172
+msgid "Building your pages…"
+msgstr ""
+
+#: includes/class-admin.php:173
+msgid "Back"
+msgstr ""
+
+#: includes/class-admin.php:174
+msgid "Try again"
+msgstr ""
+
+#: includes/class-admin.php:175
+msgid "Your site is ready"
+msgstr ""
+
+#: includes/class-admin.php:176
+msgid "View site"
+msgstr ""
+
+#: includes/class-admin.php:177
+msgid "Edit home page"
+msgstr ""
+
+#: includes/class-admin.php:178
+msgid "Start over"
+msgstr ""
+
+#: includes/class-admin.php:179
+msgid "AI plans used today"
+msgstr ""
+
+#: includes/class-admin.php:180
+msgid "unlimited"
+msgstr ""
+
+#: includes/class-admin.php:182
+msgid "Provider"
+msgstr ""
+
+#: includes/class-admin.php:183
+msgid "Daily plan limit (0 = unlimited)"
+msgstr ""
+
+#: includes/class-admin.php:184
+msgid "Save settings"
+msgstr ""
+
+#: includes/class-admin.php:185
+msgid "Settings saved."
+msgstr ""
+
+#: includes/class-admin.php:186
+msgid "Test connection"
+msgstr ""
+
+#: includes/class-admin.php:187
+msgid "Connection works."
+msgstr ""
+
+#: includes/class-admin.php:188
+msgid "A key is stored (ends in"
+msgstr ""
+
+#: includes/class-admin.php:189
+msgid "Leave empty to keep it."
+msgstr ""
+
+#: includes/class-admin.php:190
+msgid "Remove stored key"
+msgstr ""
+
+#: includes/class-admin.php:191
+msgid "API key"
+msgstr ""
+
+#: includes/class-admin.php:192
+msgid "Model"
+msgstr ""
+
+#: includes/class-admin.php:193
+msgid "Base URL"
+msgstr ""
+
+#: includes/class-admin.php:194
+msgid "Endpoint"
+msgstr ""
+
+#: includes/class-admin.php:195
+msgid "Token"
+msgstr ""
+
+#: includes/class-admin.php:196
+msgid "not configured"
+msgstr ""
+
+#: includes/class-admin.php:197
+msgid "Connect your own AI agent"
+msgstr ""
+
+#: includes/class-admin.php:198
+msgid "Other page builders (Pro)"
+msgstr ""
+
+#: includes/class-admin.php:199
+msgid "The free plugin builds with Gutenberg only. Elementor, Bricks and Divi support is part of the paid Pro add-on."
+msgstr ""
+
+#: includes/class-admin.php:200
+msgid "Pro"
+msgstr ""
+
+#: includes/class-admin.php:201
+msgid "Available"
+msgstr ""
+
+#: includes/class-admin.php:202
+msgid "Something went wrong"
+msgstr ""
+
+#: includes/class-admin.php:203
+msgid "Network error. Check your connection and try again."
+msgstr ""
+
+#: includes/class-admin.php:204
+msgid "Notes"
+msgstr ""
+
+#: includes/class-admin.php:205
+msgid "Copy"
+msgstr ""
+
+#: includes/class-admin.php:206
+msgid "Copied"
+msgstr ""
+
+#: includes/class-admin.php:218
+msgid "You do not have permission to access this page."
+msgstr ""
+
+#: includes/class-admin.php:221
+msgid "JavaScript is required for the AI Site Builder."
+msgstr ""
+
+#: includes/class-block-builder.php:297
+msgid "Email"
+msgstr ""
+
+#: includes/class-block-builder.php:301
+msgid "Phone"
+msgstr ""
+
+#: includes/class-block-builder.php:304
+msgid "Address"
+msgstr ""
+
+#: includes/class-block-builder.php:307
+msgid "Hours"
+msgstr ""
+
+#: includes/class-media.php:130
+msgid "Invalid image URL."
+msgstr ""
+
+#: includes/class-media.php:143
+msgid "The URL did not return a supported image."
+msgstr ""
+
+#: includes/class-plan-generator.php:36
+msgid "The selected AI provider is not configured. Open AI Site Builder → Settings, or switch to the Mock provider."
+msgstr ""
+
+#: includes/class-plan-generator.php:56
+msgid "The AI answer was not a valid site plan, even after one retry. Try again or change the provider."
+msgstr ""
+
+#: includes/class-prompt.php:55
+msgid "Please enter your business name."
+msgstr ""
+
+#: includes/class-prompt.php:58
+msgid "Please describe your business in a sentence or two."
+msgstr ""
+
+#: includes/class-rest-controller.php:134
+msgid "The selected AI provider is not configured."
+msgstr ""
+
+#: includes/class-settings.php:170
+msgid "Unknown AI provider."
+msgstr ""
+
+#. translators: %s: field name
+#: includes/class-settings.php:195
+#, php-format
+msgid "Invalid URL for %s. Use http(s)."
+msgstr ""
+
+#: includes/class-site-builder.php:37
+msgid "This page builder is part of SoftoChain AI Builder Pro. The free version builds with Gutenberg."
+msgstr ""
+
+#: includes/class-site-builder.php:43
+msgid "The site plan is not valid."
+msgstr ""
+
+#: includes/class-site-builder.php:128
+#: includes/class-site-builder.php:143
+msgid "Generated blocks failed validation."
+msgstr ""
+
+#: includes/class-site-builder.php:341
+#: includes/class-tools.php:490
+msgid "Primary menu"
+msgstr ""
+
+#. translators: %s: section type
+#: includes/class-site-builder.php:402
+#, php-format
+msgid "SoftoChain – %s"
+msgstr ""
+
+#: includes/class-tools.php:70
+msgid "Get site info"
+msgstr ""
+
+#: includes/class-tools.php:81
+msgid "Generate a site plan"
+msgstr ""
+
+#: includes/class-tools.php:89
+msgid "Validate a site plan"
+msgstr ""
+
+#: includes/class-tools.php:97
+msgid "Build the site from a plan"
+msgstr ""
+
+#: includes/class-tools.php:115
+msgid "Create a page from block markup"
+msgstr ""
+
+#: includes/class-tools.php:142
+msgid "Update a page"
+msgstr ""
+
+#: includes/class-tools.php:161
+msgid "Create a navigation menu"
+msgstr ""
+
+#: includes/class-tools.php:186
+msgid "Create a reusable block pattern"
+msgstr ""
+
+#: includes/class-tools.php:204
+msgid "Import an image into the Media Library"
+msgstr ""
+
+#: includes/class-tools.php:237
+msgid "You are not allowed to do that."
+msgstr ""
+
+#: includes/class-tools.php:329
+msgid "The content was rejected."
+msgstr ""
+
+#: includes/class-tools.php:388
+msgid "Page not found or not editable."
+msgstr ""
+
+#. translators: %d: daily limit
+#: includes/class-usage-limiter.php:65
+#, php-format
+msgid "Daily AI generation limit reached (%d). It resets tomorrow, or raise the limit in AI Site Builder → Settings."
+msgstr ""
+
+#: includes/providers/class-abstract-provider.php:67
+msgid "Could not reach the AI service: "
+msgstr ""
+
+#: includes/providers/class-abstract-provider.php:77
+msgid "The AI service rejected the API key or permissions. "
+msgstr ""
+
+#. translators: 1: HTTP status, 2: provider message
+#: includes/providers/class-abstract-provider.php:81
+#, php-format
+msgid "AI service error (HTTP %1$d). %2$s"
+msgstr ""
+
+#: includes/providers/class-abstract-provider.php:153
+msgid "This AI provider is not configured yet. Add its API key in AI Site Builder → Settings."
+msgstr ""
+
+#: includes/providers/class-anthropic-provider.php:32
+msgid "Anthropic Claude (API key)"
+msgstr ""
+
+#: includes/providers/class-anthropic-provider.php:41
+msgid "Needs an Anthropic API key from console.anthropic.com. A Claude.ai subscription login cannot be used for third-party apps."
+msgstr ""
+
+#: includes/providers/class-anthropic-provider.php:94
+#: includes/providers/class-gemini-provider.php:93
+#: includes/providers/class-openai-compatible-provider.php:119
+#: includes/providers/class-softochain-provider.php:95
+msgid "The AI service returned an empty answer."
+msgstr ""
+
+#: includes/providers/class-antigravity-provider.php:38
+msgid "Google Antigravity / Google sign-in (not available)"
+msgstr ""
+
+#: includes/providers/class-antigravity-provider.php:47
+msgid "Not available: there is no official public API that lets a WordPress plugin use an Antigravity or Google-account sign-in. Use a Gemini API key instead, or connect Antigravity as an MCP client to this site (see the Connect AI agents tab)."
+msgstr ""
+
+#: includes/providers/class-gemini-provider.php:32
+msgid "Google Gemini (API key)"
+msgstr ""
+
+#: includes/providers/class-gemini-provider.php:41
+msgid "Needs a Gemini API key from Google AI Studio (aistudio.google.com). A free tier exists."
+msgstr ""
+
+#: includes/providers/class-mock-provider.php:34
+msgid "Mock (offline demo, no key)"
+msgstr ""
+
+#: includes/providers/class-mock-provider.php:43
+msgid "Builds a sample plan from your answers without calling any AI. Use it to try the builder."
+msgstr ""
+
+#: includes/providers/class-openai-compatible-provider.php:32
+msgid "Own API (OpenAI-compatible)"
+msgstr ""
+
+#: includes/providers/class-openai-compatible-provider.php:41
+msgid "Works with any server that implements POST {base URL}/chat/completions (OpenRouter, Groq, Together, Ollama, LM Studio, vLLM, your own gateway)."
+msgstr ""
+
+#: includes/providers/class-openai-provider.php:32
+msgid "OpenAI / ChatGPT (API key)"
+msgstr ""
+
+#: includes/providers/class-openai-provider.php:41
+msgid "Needs an OpenAI API key from platform.openai.com. A ChatGPT Plus/Pro subscription login cannot be used: OpenAI does not offer third-party sign-in for it."
+msgstr ""
+
+#: includes/providers/class-softochain-provider.php:34
+msgid "SoftoChain AI (hosted)"
+msgstr ""
+
+#: includes/providers/class-softochain-provider.php:43
+msgid "Hosted by SoftoChain: no API key needed on SoftoChain hosting (a site token is added automatically). The hosted API is not live yet, so this option currently returns a built-in sample plan."
+msgstr ""

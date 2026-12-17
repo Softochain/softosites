@@ -1,0 +1,4 @@
+<?xml version="1.0"?>
+<phpunit bootstrap="tests/bootstrap.php" colors="true" beStrictAboutTestsThatDoNotTestAnything="true">
+  <testsuites><testsuite name="softochain-ai-builder"><directory suffix="Test.php">tests/unit</directory></testsuite></testsuites>
+</phpunit>

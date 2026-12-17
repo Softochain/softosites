@@ -1,0 +1,15 @@
+.softochain-aib .scaib-card{background:#fff;border:1px solid #dcdcde;border-radius:8px;padding:20px 24px;max-width:860px;margin:16px 0}
+.softochain-aib .scaib-field{margin:14px 0}
+.softochain-aib .scaib-label{display:block;font-weight:600;margin-bottom:4px}
+.softochain-aib .scaib-swatches{display:inline-flex;gap:6px;vertical-align:middle}
+.softochain-aib .scaib-swatch{width:26px;height:26px;border-radius:50%;border:1px solid rgba(0,0,0,.2);display:inline-block}
+.softochain-aib .scaib-page{border:1px solid #e0e0e0;border-radius:6px;padding:8px 12px;margin:8px 0}
+.softochain-aib .scaib-actions{margin-top:18px}
+.softochain-aib .scaib-busy{display:flex;align-items:center;gap:8px}
+.softochain-aib .scaib-busy .spinner{float:none;margin:0}
+.softochain-aib .scaib-code{padding:6px 10px;background:#f6f7f7;border:1px solid #dcdcde;border-radius:4px;word-break:break-all}
+.softochain-aib .scaib-badge{padding:2px 8px;border-radius:10px;font-size:12px}
+.softochain-aib .scaib-badge.ok{background:#d7f0dd}
+.softochain-aib .scaib-badge.locked{background:#f0e6c8}
+.softochain-aib .scaib-usage{color:#50575e}
+.softochain-aib .scaib-notice{margin:12px 0}
