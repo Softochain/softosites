@@ -54,7 +54,7 @@ one way, with no cycles; domain errors (e.g. `OrderError`) are answered with the
 ```text
 <!-- modules:graph:start -->
 ai → apps, catalog, content, core, db, rpc, tenancy
-api → ai, apps, auth, automations, cart, catalog, channels, content, core, custom-fields, customers, db, email, files, gift-cards, languages, orders, payments, pricing, privacy, rpc, store-import, storefront, tenancy, theme, webhooks
+api → ai, apps, auth, automations, cart, catalog, channels, content, core, custom-fields, customers, db, email, files, gift-cards, languages, orders, payments, pricing, privacy, rpc, softochain, store-import, storefront, tenancy, theme, webhooks
 apps → core, db, rpc, tenancy, theme, webhooks
 auth → content, core, db, tenancy
 automations → core, db, rpc, webhooks
@@ -78,6 +78,7 @@ payments → apps, core, customers, db, orders, rpc, webhooks
 pricing → core, db, rpc
 privacy → auth, automations, cart, core, custom-fields, customers, db, email, gift-cards, orders, rpc, tenancy, webhooks
 rpc → core
+softochain → auth, catalog, channels, content, core, db, tenancy
 store-import → catalog, content, core, custom-fields, db, rpc, theme, webhooks
 storefront → apps, auth, cart, catalog, channels, content, custom-fields, customers, db, email, languages, orders, rpc, tenancy, theme
 tenancy → channels, content, core, db, languages, rpc, webhooks

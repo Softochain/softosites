@@ -125,7 +125,7 @@ for (const [name, m] of mods) {
 // get no migration (so the migration check, finding no change, would pass) and would be missing from the privacy check.
 for (const [name, m] of mods) {
   for (const [file, source] of m.sources) {
-    const where = relative(root, file)
+    const where = relative(root, file).replaceAll('\\', '/')
     const allowed = /^modules\/[^/]+\/src\/[^/]+\.schema\.ts$/.test(where)
     if (!allowed && /\bpgTable\(/.test(source))
       errors.push(`${name}: ${where} defines a table but is not a *.schema.ts file, so it would get no migration`)
