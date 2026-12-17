@@ -45,6 +45,21 @@ class Admin extends \FOSSBilling\Api\AbstractApi
     }
 
     /** @param array<string, mixed> $data */
+    public function project_features(array $data = []): array
+    {
+        return $this->sites()->adminFeatures((int) ($data['id'] ?? 0));
+    }
+
+    /** @param array<string, mixed> $data `enabled`: true, false, or null/absent to release the override */
+    public function project_feature_set(array $data = []): array
+    {
+        $enabled = $data['enabled'] ?? null;
+        $enabled = $enabled === null || $enabled === '' ? null : filter_var($enabled, FILTER_VALIDATE_BOOLEAN);
+
+        return $this->sites()->adminSetFeature((int) ($data['id'] ?? 0), (string) ($data['feature'] ?? ''), $enabled);
+    }
+
+    /** @param array<string, mixed> $data */
     public function project_extend_preview(array $data = []): array
     {
         return $this->sites()->adminExtendPreview((int) ($data['id'] ?? 0), (int) ($data['hours'] ?? 0));

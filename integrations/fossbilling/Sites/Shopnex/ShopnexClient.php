@@ -115,6 +115,16 @@ final class ShopnexClient
     }
 
     /**
+     * Platform override of one feature. `null` clears it so the owner decides again.
+     *
+     * @return array<string, mixed>
+     */
+    public function setFeature(string $shopId, string $feature, ?bool $enabled, string $idempotencyKey): array
+    {
+        return $this->call('POST', '/shops/' . rawurlencode($shopId) . '/features', ['feature' => $feature, 'enabled' => $enabled], $idempotencyKey);
+    }
+
+    /**
      * @param array{ref: string, email: string, name: string} $owner
      * @return array<string, mixed>
      */

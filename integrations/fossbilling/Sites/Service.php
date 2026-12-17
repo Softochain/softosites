@@ -38,6 +38,9 @@ class Service implements InjectionAwareInterface
     public const string EXT = 'mod_sites';
 
     public const array KINDS = ['store', 'business', 'portfolio', 'wordpress'];
+
+    /** What a site is for. ShopNex turns the ecommerce features on only for `ecommerce` (the owner or an admin can change that later) */
+    public const array CATEGORIES = ['ecommerce', 'business', 'portfolio', 'blog', 'restaurant', 'education', 'nonprofit', 'other'];
     public const array PLANS = ['business', 'store', 'store_pro'];
     public const array LANGUAGES = ['bn', 'en'];
     public const array ROLLOUTS = ['allowlist', 'everyone'];
@@ -879,6 +882,56 @@ class Service implements InjectionAwareInterface
         return $this->toApi($row) + ['client_id' => $row['client_id'] !== null ? (int) $row['client_id'] : null];
     }
 
+    /**
+     * What the site's category is and which features are on, read live from ShopNex (the single source of truth).
+     *
+     * @return array<string, mixed>
+     */
+    public function adminFeatures(int $id): array
+    {
+        $row = $this->requireRow($id);
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId === '') {
+            throw new InformationException('This project has no ShopNex site yet.', null, self::ERR_STATE);
+        }
+        try {
+            $shop = $this->shopnex()->getShop($shopId);
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+
+        return [
+            'id' => $id,
+            'category' => (string) ($shop['category'] ?? self::categoryForKind((string) $row['kind'])),
+            'features' => is_array($shop['features'] ?? null) ? $shop['features'] : [],
+        ];
+    }
+
+    /**
+     * Platform override of a feature for one site: true or false forces it, null hands the choice back to the owner.
+     * Turning ecommerce off hides it and never deletes data.
+     *
+     * @return array<string, mixed>
+     */
+    public function adminSetFeature(int $id, string $feature, ?bool $enabled): array
+    {
+        if ($feature !== 'ecommerce') {
+            throw new InformationException('Unknown feature.', null, self::ERR_VALIDATION);
+        }
+        $row = $this->requireRow($id);
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId === '') {
+            throw new InformationException('This project has no ShopNex site yet.', null, self::ERR_STATE);
+        }
+        try {
+            $this->shopnex()->setFeature($shopId, $feature, $enabled, 'feature-' . $id . '-' . bin2hex(random_bytes(4)));
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+
+        return $this->adminFeatures($id);
+    }
+
     /** @return array<string, mixed> */
     public function adminSuspend(int $id): array
     {
@@ -1391,7 +1444,7 @@ class Service implements InjectionAwareInterface
      * Create the local row, then the ShopNex shop. A row whose provisioning failed is removed again, so no half-made
      * project is left behind.
      *
-     * @param array{kind: string, name: string, prompt: string, language: string} $input
+     * @param array{kind: string, category: string, name: string, prompt: string, language: string} $input
      * @param array{ref: string, email: string, name: string}|null $owner
      * @return array<string, mixed>
      */
@@ -1433,6 +1486,7 @@ class Service implements InjectionAwareInterface
             $shop = $this->shopnex()->createShop([
                 'project_no' => $projectNo,
                 'kind' => $input['kind'],
+                'category' => $input['category'],
                 'name' => $input['name'],
                 'prompt' => $input['prompt'],
                 'language' => $input['language'],
@@ -1475,13 +1529,19 @@ class Service implements InjectionAwareInterface
 
     /**
      * @param array<string, mixed> $data
-     * @return array{kind: string, name: string, prompt: string, language: string}
+     * @return array{kind: string, category: string, name: string, prompt: string, language: string}
      */
     private function validateCreateInput(array $data, bool $guest): array
     {
         $kind = strtolower(trim((string) ($data['kind'] ?? '')));
         if (!in_array($kind, self::KINDS, true)) {
             throw new InformationException('Please choose a site type.', null, self::ERR_VALIDATION);
+        }
+        $category = strtolower(trim((string) ($data['category'] ?? '')));
+        if ($category === '') {
+            $category = self::categoryForKind($kind);
+        } elseif (!in_array($category, self::CATEGORIES, true)) {
+            throw new InformationException('Please choose a valid website category.', null, self::ERR_VALIDATION);
         }
         $prompt = trim((string) ($data['prompt'] ?? ''));
         $len = mb_strlen($prompt);
@@ -1497,7 +1557,17 @@ class Service implements InjectionAwareInterface
             $name = trim(mb_substr(preg_replace('/\s+/u', ' ', $prompt) ?? $prompt, 0, 40));
         }
 
-        return ['kind' => $kind, 'name' => $name, 'prompt' => $prompt, 'language' => $language];
+        return ['kind' => $kind, 'category' => $category, 'name' => $name, 'prompt' => $prompt, 'language' => $language];
+    }
+
+    /** The category a caller gets when it sends only the old `kind` */
+    public static function categoryForKind(string $kind): string
+    {
+        return match ($kind) {
+            'store' => 'ecommerce',
+            'wordpress' => 'other',
+            default => $kind,
+        };
     }
 
     private function validateName(string $name): string

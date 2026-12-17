@@ -107,7 +107,7 @@ final class ShopnexSim
             }
             $id = 'shp_' . (++$this->seq);
             $this->shops[$id] = [
-                'shop_id' => $id, 'slug' => 'p' . $no, 'kind' => $b['kind'], 'name' => $b['name'], 'status' => 'trial', 'plan' => 'none',
+                'shop_id' => $id, 'slug' => 'p' . $no, 'kind' => $b['kind'], 'category' => $b['category'] ?? 'ecommerce', 'features' => ['ecommerce' => ['enabled' => ($b['category'] ?? 'ecommerce') === 'ecommerce', 'source' => 'category', 'locked' => false]], 'name' => $b['name'], 'status' => 'trial', 'plan' => 'none',
                 'preview_url' => 'https://p' . $no . '.sites.test', 'live_url' => null,
                 'trial_ends_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now() + ((int) $b['trial_hours']) * 3600),
                 'domains' => [], 'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now()), 'owner' => $b['owner'] ?? null,
@@ -143,6 +143,14 @@ final class ShopnexSim
                         $shop['plan'] = $b['plan'];
                         $shop['slug'] = $b['slug'] ?? $shop['slug'];
                         $shop['live_url'] = 'https://' . $shop['slug'] . '.sites.test';
+                        break;
+                    case 'features':
+                        $on = $b['enabled'] ?? null;
+                        $cat = $shop['category'] === 'ecommerce';
+                        $shop['features']['ecommerce'] = $on === null
+                            ? ['enabled' => $cat, 'source' => 'category', 'locked' => false]
+                            : ['enabled' => (bool) $on, 'source' => 'platform', 'locked' => true];
+                        $shop['feature_calls'][] = $b;
                         break;
                     case 'suspend':
                         $shop['status'] = 'suspended';
