@@ -28,6 +28,23 @@ canonical = timestamp + "\n" + nonce + "\n" + METHOD + "\n" + path + "\n" + sha2
   `sha256_hex("")` is `e3b0c442...b855`).
 - Compare signatures in constant time. Return `401 {"error":{"code":"bad_signature"}}` with no detail on failure.
 
+### Test vector
+
+A ShopNex implementation must reproduce this exactly (checked with Node `crypto` and PHP `hash_hmac`):
+
+```
+secret     = test-secret
+timestamp  = 1760000000
+nonce      = 00112233445566778899aabbccddeeff
+method     = POST
+path       = /api/softochain/shops
+body       = {"a":1}
+sha256(body)= 015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862
+signature  = 014c74e9620b3a3f182da8bf99deca9f7310b0ba8d267a47cc462ecf30b43406
+```
+
+The module sends a POST with no fields as the body `{}`, and a GET/DELETE with no body as the empty string.
+
 ## 2. Errors
 
 ```json

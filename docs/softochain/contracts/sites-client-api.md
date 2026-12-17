@@ -9,8 +9,9 @@ Status: v1, 2026-12-17. Shared by the S3 engineer (PHP, `integrations/fossbillin
 The boot response is built by the live `Spa` module, which this work does not edit. Instead:
 
 - `client/sites/flag` → `{ "enabled": boolean, "new_until": "2027-01-16" | null }`. `enabled` is true only when the
-  global setting `sites_enabled` is on **and** the logged-in client id is in the allowlist (an empty allowlist with
-  `sites_enabled` on means everyone; with `sites_enabled` off it is always false).
+  global setting `sites_enabled` is on, ShopNex URL and secret are set, **and** the logged-in client id is allowed by the
+  rollout: setting `rollout = allowlist` (the default) needs the client id in the allowlist (an empty allowlist means
+  nobody); `rollout = everyone` lets every client in. With `sites_enabled` off it is always false.
 - `guest/sites/flag` → `{ "public_build": boolean }` — true only when `sites_enabled` and `sites_public_build` are on.
 - If the module is not installed, FOSSBilling answers with an API error; the SPA treats **any error as `enabled:false`**
   and shows nothing. If a later `Spa` boot ever returns `sites_enabled`, the SPA uses it and skips the flag call.
@@ -73,7 +74,7 @@ interface DnsRecord { type: 'A' | 'CNAME' | 'TXT'; name: string; value: string }
 | `plans` | — | `{ list: SitePlan[] }` |
 | `create_preview` | `{ kind, name?, prompt, language?: 'bn'\|'en' }` | `SiteProject` (status `preview`) |
 | `sso_link` | `{ id, target?: 'builder'\|'admin' }` | `{ url, expires_in: 60 }` (open in a new tab) |
-| `domain_check` | `{ domain }` | `{ domain, own: boolean, registered: boolean, available: boolean, price: number\|null }` |
+| `domain_check` | `{ domain }` | `{ domain, own: boolean, registered: boolean, available: boolean, price: number\|null }` (`registered = !available`; `own = registered`: a registered domain can be connected as the customer's own; `price` only when available) |
 | `domain_attach` | `{ id, domain }` | `{ domain, status, records: DnsRecord[] }` (own domain) |
 | `domain_status` | `{ id }` | `{ domain, status, records: DnsRecord[] }` |
 | `usage` | `{ id }` | `SiteUsage` |

@@ -74,9 +74,11 @@ export async function buildThemes({ watch = false } = {}) {
 
 /** Runs the Tailwind CLI for one stylesheet: resolves when built, or (watching) returns the process */
 function tailwind(style, args, keepRunning = false) {
-  const bin = join(root, 'node_modules/.bin/tailwindcss')
-  const child = spawn(bin, ['-i', style.entry, '-o', style.out, ...args], {
+  const win = process.platform === 'win32' // SoftoChain: Windows needs the .cmd shim run through a shell
+  const bin = join(root, `node_modules/.bin/tailwindcss${win ? '.cmd' : ''}`)
+  const child = spawn(win ? `"${bin}"` : bin, ['-i', style.entry, '-o', style.out, ...args].map((a) => (win ? `"${a}"` : a)), {
     cwd: root,
+    shell: win,
     stdio: ['ignore', 'ignore', 'pipe'],
   })
   child.stderr.on('data', (data) => {
