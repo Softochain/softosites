@@ -128,7 +128,7 @@ Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 ```json
 { "domain": "rongbazar.com", "status": "pending",
   "records": [ { "type": "A", "name": "@", "value": "203.0.113.10" },
-               { "type": "TXT", "name": "_shopnex-challenge", "value": "sc-verify=abc123" } ] }
+               { "type": "TXT", "name": "_shopnex-challenge", "value": "abc123" } ] }
 ```
 ### GET `/shops/{shop_id}/domains/{domain}` → same shape with current `status`.
 ### DELETE `/shops/{shop_id}/domains/{domain}` → `{ "ok": true }`
@@ -160,3 +160,6 @@ payload = { "shop_id": "shp_..", "email": "a@b.com", "name": "..", "role": "owne
 FOSSBilling (`sites_project`) is the source of truth for ownership, orders and billing status. ShopNex is the source of
 truth for content and usage. The module never trusts a `shop_id` from the browser: it always loads the project by id +
 session client id and uses its own stored `shopnex_shop_id`.
+
+> Note (2026-12-17): the TXT record `value` is the raw verification token (no `sc-verify=` prefix), because the tenancy
+> domain service compares the DNS answer with the bare token. The `name` is relative to the customer's zone.
