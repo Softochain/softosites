@@ -12,6 +12,7 @@ const { auth } = await import('@shopnex/auth')
 const { shopMembers } = await import('@shopnex/tenancy/schema')
 const { shopDomains } = await import('@shopnex/tenancy/schema')
 const { eq } = await import('drizzle-orm')
+const { resolveStorefrontShop } = await import('@shopnex/tenancy')
 
 before(fx.prepareDatabase)
 beforeEach(fx.cleanup)
@@ -111,5 +112,62 @@ describe('A6 TLS ask', () => {
     } finally {
       delete process.env.TLS_ASK_TOKEN
     }
+  })
+})
+
+describe('host sync list (nginx)', () => {
+  const list = (token?: string) => softochainRoutes.request(`/tls/domains${token ? `?token=${token}` : ''}`)
+  const addDomain = (shopId: string, domain: string, verified = true) =>
+    db.insert(shopDomains).values({ id: crypto.randomUUID(), shopId, domain, verificationToken: 't', verifiedAt: verified ? new Date() : null } as never)
+  test('503 without a configured token, 401 with a wrong one', async () => {
+    delete process.env.TLS_ASK_TOKEN
+    assert.equal((await list('x')).status, 503)
+    process.env.TLS_ASK_TOKEN = 'sync-secret'
+    try {
+      assert.equal((await list()).status, 401)
+      assert.equal((await list('nope')).status, 401)
+    } finally {
+      delete process.env.TLS_ASK_TOKEN
+    }
+  })
+  test('lists verified domains of live and suspended shops, not pending ones or deleted shops', async () => {
+    const live = await mkShop()
+    const susp = await mkShop()
+    const gone = await mkShop()
+    await life.activate(live.shop_id, { plan: 'business', order_id: 1 } as never)
+    await life.activate(susp.shop_id, { plan: 'business', order_id: 2 } as never)
+    await life.suspend(susp.shop_id)
+    await life.activate(gone.shop_id, { plan: 'business', order_id: 3 } as never)
+    await addDomain(live.shop_id, 'live.example.com')
+    await addDomain(susp.shop_id, 'susp.example.com')
+    await addDomain(gone.shop_id, 'gone.example.com')
+    await addDomain(live.shop_id, 'pending.example.com', false)
+    await life.terminate(gone.shop_id)
+    process.env.TLS_ASK_TOKEN = 'sync-secret'
+    try {
+      const res = await list('sync-secret')
+      assert.equal(res.status, 200)
+      const body = (await res.json()) as { domains: { domain: string; status: string }[] }
+      assert.deepEqual(body.domains.map((d) => [d.domain, d.status]), [['live.example.com', 'live'], ['susp.example.com', 'suspended']])
+    } finally {
+      delete process.env.TLS_ASK_TOKEN
+    }
+  })
+})
+
+describe('custom host resolves the shop (nginx keeps the Host header)', () => {
+  test('verified custom domain -> its shop; pending, unknown, suspended handled; x-forwarded-host (set by nginx) works too', async () => {
+    const shop = await mkShop()
+    await life.activate(shop.shop_id, { plan: 'business', order_id: 7 } as never)
+    await db.insert(shopDomains).values({ id: crypto.randomUUID(), shopId: shop.shop_id, domain: 'mine.example.com', verificationToken: 't', verifiedAt: new Date() } as never)
+    await db.insert(shopDomains).values({ id: crypto.randomUUID(), shopId: shop.shop_id, domain: 'later.example.com', verificationToken: 't2' } as never)
+    const r = await resolveStorefrontShop(new Headers({ host: 'Mine.Example.com:443' }))
+    assert.equal(r.ok && r.shop.id, shop.shop_id)
+    const viaProxy = await resolveStorefrontShop(new Headers({ host: '127.0.0.1:4321', 'x-forwarded-host': 'mine.example.com' }))
+    assert.equal(viaProxy.ok && viaProxy.shop.id, shop.shop_id)
+    assert.deepEqual(await resolveStorefrontShop(new Headers({ host: 'later.example.com' })), { ok: false, reason: 'shop_not_found' })
+    assert.deepEqual(await resolveStorefrontShop(new Headers({ host: 'nobody.example.com' })), { ok: false, reason: 'shop_not_found' })
+    await life.suspend(shop.shop_id)
+    assert.deepEqual(await resolveStorefrontShop(new Headers({ host: 'mine.example.com' })), { ok: false, reason: 'shop_suspended' })
   })
 })

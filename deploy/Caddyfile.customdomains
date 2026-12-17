@@ -1,3 +1,5 @@
+# OPTIONAL / UNUSED for SoftoChain (decision 2026-12-17): the owner's server runs HestiaCP nginx + Podman, so SoftoSites is
+# served by deploy/nginx (start the container with PROXY=none). This file stays for installs that use the bundled Caddy.
 # Any other host (a customer's own domain) on 443: Caddy asks /api/tls/allowed before it requests a certificate, so only
 # verified domains of live shops get one. Same routing as the main site. Imported by the Caddyfile in multi mode with DOMAIN.
 # Not validated with a Caddy binary on this machine (none installed); check with `caddy validate` before deploying.

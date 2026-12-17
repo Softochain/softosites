@@ -47,3 +47,22 @@ export async function isHostAllowed(conn: Conn, input: string | null | undefined
     .where(and(eq(shopDomains.domain, host), isNotNull(shopDomains.verifiedAt)))
   return !!domain && (await shopIsLive(conn, domain.shopId))
 }
+
+export type SyncDomain = { domain: string; shop_id: string; status: 'live' | 'suspended' }
+
+/**
+ * Domains the host's nginx must serve: verified, shop not deleted. `suspended` (also expired) tells the host to add a
+ * noindex header; the storefront itself already answers those with the "closed" page.
+ * The host-side sync script (deploy/nginx/softosites-sync-domains.sh) installs what is listed and removes the rest.
+ */
+export async function listSyncDomains(conn: Conn): Promise<SyncDomain[]> {
+  const rows = await conn
+    .select({ domain: shopDomains.domain, shopId: shopDomains.shopId, status: softochainShops.status })
+    .from(shopDomains)
+    .leftJoin(softochainShops, eq(softochainShops.shopId, shopDomains.shopId))
+    .where(isNotNull(shopDomains.verifiedAt))
+  return rows
+    .filter((r) => r.status !== 'deleted' && normalizeHost(r.domain))
+    .map((r) => ({ domain: r.domain, shop_id: r.shopId, status: r.status === 'suspended' || r.status === 'expired' ? ('suspended' as const) : ('live' as const) }))
+    .sort((a, b) => a.domain.localeCompare(b.domain))
+}

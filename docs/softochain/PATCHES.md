@@ -15,3 +15,6 @@ upstream releases stay mergeable. Base: upstream tag v0.19.0.
 | 2026-12-17 | templates/storefront/src/core/theme.ts | A1 | `shopClosed` page for a 403 with reason (suspended / preview ended / deleted) |
 | 2026-12-17 | deploy/Caddyfile, deploy/start.sh, new deploy/Caddyfile.customdomains | A6 | On-demand TLS `ask` for customers' own domains (config reviewed, not validated: no caddy binary here) |
 | 2026-12-17 | scripts/modules-check.mjs | — | Windows path separator fix; docs/architecture.md regenerated |
+| 2026-12-17 | deploy/start.sh | A6 | `PROXY=none` skips Caddy and `STOREFRONT_HOST` sets the storefront's bind address, so host nginx can reach both apps (owner chose nginx). Defaults unchanged |
+| 2026-12-17 | deploy/Caddyfile, Caddyfile.apps, Caddyfile.customdomains, Caddyfile.shops | A6 | Comment only: marked optional/unused for SoftoChain |
+| 2026-12-17 | (no core code change) | A6 | Checked: storefront resolves the shop from the custom host already; the admin resolves the shop from the session and stays under `/admin`, so `/site-admin` is an nginx alias, not a core patch |

@@ -122,9 +122,14 @@ announce_ready &
 disown
 
 (cd apps/admin-ui && PORT=$ADMIN_PORT node server.mjs) &
-(cd templates/storefront && HOST=127.0.0.1 PORT=$STOREFRONT_PORT \
+(cd templates/storefront && HOST="${STOREFRONT_HOST:-127.0.0.1}" PORT=$STOREFRONT_PORT \
   SHOPNEX_URL="http://localhost:$ADMIN_PORT" SHOPNEX_PUBLIC_URL="$APP_URL" node dist/server/entry.mjs) &
-caddy run --config deploy/Caddyfile --adapter caddyfile &
+# SoftoChain: PROXY=none leaves out Caddy. The host's nginx (deploy/nginx) then talks to the admin (ADMIN_PORT) and the
+# storefront (STOREFRONT_PORT) directly: publish both on the host's loopback and set STOREFRONT_HOST=0.0.0.0 so the
+# storefront answers on the container's interface. Caddy stays the default for everyone else.
+if [ "$PROXY" != "none" ]; then
+  caddy run --config deploy/Caddyfile --adapter caddyfile &
+fi
 
 wait -n
 exit 1

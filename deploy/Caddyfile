@@ -1,3 +1,5 @@
+# OPTIONAL / UNUSED for SoftoChain (decision 2026-12-17): the owner's server runs HestiaCP nginx + Podman, so SoftoSites is
+# served by deploy/nginx (start the container with PROXY=none). This file stays for installs that use the bundled Caddy.
 # One public port in front of both apps. Admin, API and hosted checkout go to the admin app;
 # everything else (/, /products, /collections, /pages, theme assets…) is the storefront.
 # SITE_ADDRESS and AUTO_HTTPS_OPT come from start.sh: with DOMAIN set Caddy serves that host and gets

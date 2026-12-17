@@ -22,6 +22,14 @@ One product, sold from the SoftoChain customer dashboard with the same login:
 
 ## 2. URLs
 
+> **Deployment decision 2026-12-17 (owner): nginx, not Caddy, and the existing server.** SoftoSites runs in Podman on the
+> HestiaCP server (156.67.26.202) behind HestiaCP's nginx. The admin dashboard and every shop live under
+> **`aisitebuilder.softochain.com`** (`APP_URL` and `ROOT_DOMAIN` both set to it; wildcard certificate by DNS-01). A customer
+> adds their own domain in the Sites module; after DNS verification the shop is served at `customerdomain.com` and its admin at
+> `customerdomain.com/site-admin` (same host; an alias for `/admin`). All of it is in `deploy/nginx/` (README there). Wherever
+> this plan says `app.softochain.com`, `<ROOT>` or Caddy below, read `aisitebuilder.softochain.com` and nginx. Caddy files stay
+> in `deploy/` as optional and unused.
+
 `<ROOT>` = a separate root domain for customer sites, **to be bought** (proposal: `softochain.site`). Keeping
 customer sites off `softochain.com` protects the main domain if someone builds a scam page on a free preview.
 
@@ -47,7 +55,7 @@ Customer ──login──► FOSSBilling (billing.softochain.com)
                       │  domain bought ──► Spaceship API sets DNS ──► ShopNex domain added + verified
                       ▼
                   ShopNex (fork) on new VPS, Docker Compose
-                    ├─ Caddy: wildcard *.<ROOT> (DNS-01 via Cloudflare) + on-demand TLS for custom domains
+                    ├─ nginx (HestiaCP, on the host): wildcard *.aisitebuilder.softochain.com (DNS-01) + one certificate/server block per verified custom domain (deploy/nginx)
                     ├─ admin-ui (React/TanStack) : admin, AI builder app page, checkout, API
                     ├─ storefront (Astro + Liquid themes): every shop, chosen by host name
                     ├─ PostgreSQL (all shops, every row keyed by shop_id)
@@ -61,8 +69,8 @@ Customer ──login──► FOSSBilling (billing.softochain.com)
 | Many shops, one install | `TENANCY_MODE=multi`, shop resolved by storefront host | `modules/tenancy/src/config.ts`, `resolve.ts` |
 | Shop subdomains | `<slug>.ROOT_DOMAIN`; slug is random `shop-xxxxxxxx` | `modules/tenancy/src/provisioning.ts` |
 | Custom domains | DNS TXT verify `_shopnex-challenge.<domain>`, 20 per shop | `modules/tenancy/src/domains.ts` |
-| Wildcard SSL | Caddy `*.ROOT` needs DNS-01 plugin (`SITE_TLS_FILE`) or a CDN | `deploy/start.sh` |
-| Custom-domain SSL | **Not present** (no `on_demand_tls` in Caddyfiles) | `deploy/Caddyfile*` |
+| Wildcard SSL | Caddy `*.ROOT` needs DNS-01 plugin (`SITE_TLS_FILE`) or a CDN. With nginx: `deploy/nginx/issue-wildcard-cert.sh` (acme.sh + DNS-01) | `deploy/start.sh`, `deploy/nginx` |
+| Custom-domain SSL | Upstream: not present. SoftoChain: nginx block + certificate per verified domain, created by `deploy/nginx/softosites-sync-domains.sh` from `GET /api/tls/domains` (Caddy `ask` variant kept, unused) | `deploy/nginx`, `modules/softochain/src/tls.ts` |
 | Per-shop theme | `shop_themes.draft` / `.published` JSON + `files` | `modules/theme/src/theme.schema.ts` |
 | Themes | 5 Liquid themes, Shopify-style `sections/`, `templates/`, `locales/` | `templates/storefront/themes/` |
 | Manual payments (COD, bank) | provider `manual`, staff mark paid | `modules/payments/src/payments.schema.ts` |
@@ -86,7 +94,7 @@ patch is listed in `docs/softochain/PATCHES.md` with the reason, so upstream upd
 | A3 | Plan limits: products, staff, AI edits per day, custom domains | tenancy | yes |
 | A4 | SSO: `/api/sso/fossbilling?token=` — verify HMAC/Ed25519 signed, 60 s, one-time token; create or log in user | auth | yes, small |
 | A5 | Provisioning API for FOSSBilling: create / suspend / unsuspend / terminate / change plan | new module `softochain` | no (new module) |
-| A6 | On-demand TLS: Caddy `on_demand_tls { ask <app>/api/tls/allowed }` + endpoint that says yes only for verified domains | deploy + small route | yes, small |
+| A6 | Custom-domain TLS: **nginx** (default): host sync script reads `/api/tls/domains`, issues the certificate, writes the server block. Caddy `on_demand_tls { ask … /api/tls/allowed }` kept as optional | deploy + small route | yes, small |
 | A7 | BD defaults: BDT, `bn` language + Bangla locale files, Bangla fonts in themes, ৳ formatting check | settings, themes | maybe |
 | A8 | Branding: SoftoChain name, logo, colours, emails; hide sign-up (sign-up only via FOSSBilling); "Back to SoftoChain" link | admin-ui | yes, small |
 | B1 | PiPra payments app (bKash/Nagad/Rocket/Upay) | new app | no |
@@ -222,13 +230,13 @@ Rough total to public launch: **8–10 weeks**, faster if phases 3–5 run in pa
 ## 8. Production checklist
 
 - **Server**: separate VPS (4 GB RAM to start), Docker Compose, Postgres with daily dump; staging compose beside it.
-- **DNS/SSL**: `<ROOT>` on Cloudflare DNS (free) so Caddy can do the wildcard via DNS-01; on-demand TLS with `ask`.
+- **DNS/SSL**: the wildcard `*.aisitebuilder.softochain.com` needs DNS-01 at whoever hosts the DNS of softochain.com (acme.sh plugin, or delegate that one sub-zone to Cloudflare); customer domains use HTTP-01 per domain (nginx + certbot).
 - **Backups**: nightly Postgres dump + uploads to Google Drive with rclone (same setup as the hosting backups),
   14-day retention, monthly restore test.
 - **Monitoring**: Uptime Kuma for `app.`, a test shop and checkout; error tracking (GlitchTip or Sentry); disk/RAM alerts.
 - **Security**: `SETUP_TOKEN` (upstream PR open) so nobody claims a fresh install; super-admin with 2FA; secrets
-  only in `.env` on the server; rate limits on login, AI and sign-up; Caddy `ask` endpoint so SSL is issued only for
-  verified domains.
+  only in `.env` on the server; rate limits on login, AI and sign-up; certificates are requested only for domains in
+  ShopNex's verified list (`/api/tls/domains`, token-protected; the `/api/tls/*` and `/api/softochain/*` paths are 404 on shop and customer hosts).
 - **Abuse**: preview sites `noindex`, demo checkout only; report-abuse link; phishing keywords check on publish;
   super-admin suspend button.
 - **Tests**: unit tests (existing `pnpm test`), e2e with Playwright (existing `e2e/`) extended for preview,

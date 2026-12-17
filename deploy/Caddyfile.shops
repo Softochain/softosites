@@ -1,3 +1,5 @@
+# OPTIONAL / UNUSED for SoftoChain (decision 2026-12-17): the owner's server runs HestiaCP nginx + Podman, so SoftoSites is
+# served by deploy/nginx (start the container with PROXY=none). This file stays for installs that use the bundled Caddy.
 # Loaded when the admin has its own host (start.sh sets SHOP_HOSTS_CADDYFILE and ADMIN_HOST: ADMIN_HOST, or in multi
 # mode DOMAIN / the host of APP_URL). The admin is served there; on any other host (a shop's <slug>.ROOT_DOMAIN, a
 # mistyped subdomain) /admin goes there instead, so those never show an admin page. The checkout and the API stay on

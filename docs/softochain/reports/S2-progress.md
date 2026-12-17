@@ -23,3 +23,9 @@
 - Usage `visitors_7d` / `orders_7d` stay null (no analytics yet).
 - Nothing deployed; server 156.67.26.202 untouched; nothing pushed to shopnex-ai/*.
 - Dev-server gotcha: the admin dev server must be started with the root `.env` exported and `DATABASE_URL=pglite:K:/SoftoSites/.data/pg`, else it falls back to Postgres (ECONNREFUSED) or answers 503 "not configured".
+
+## Addendum 2026-12-17: nginx instead of Caddy (owner decision)
+- Default proxy is now HestiaCP nginx (`deploy/nginx/`, README there). Caddy files are marked optional/unused. `deploy/start.sh` got `PROXY=none` and `STOREFRONT_HOST`.
+- Core check: storefront resolves the shop from a verified custom host (tests in `modules/softochain/tests/sso-tls.test.ts`); admin resolves from session and stays under `/admin`, so `/site-admin` is an nginx alias. No core code patch.
+- New `GET /api/tls/domains` (token required) feeds `softosites-sync-domains.sh`.
+- Validated: script logic with fake nginx/certbot (13 tests); real `nginx -t` in `nginx:stable-alpine` with dummy certs (`validate-with-container.sh`). NOT validated: real certificate issue, Hestia's nginx include layout, runtime traffic, systemd timer.

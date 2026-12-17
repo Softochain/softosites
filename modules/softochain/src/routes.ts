@@ -18,7 +18,7 @@ import { safeEqualHex, sha256Hex, sign } from './signing'
 import { SsoError, ssoLogin } from './sso'
 import { softochainIdempotency, softochainNonces } from './softochain.schema'
 import { startSweeper } from './sweeper'
-import { isHostAllowed } from './tls'
+import { isHostAllowed, listSyncDomains } from './tls'
 
 const log = createLogger('softochain')
 export const API_VERSION = '1.0.0'
@@ -207,6 +207,14 @@ api.get('/tls/allowed', async (c) => {
   if (need && !safeEqualHex(c.req.query('token') ?? '', need)) return c.text('unauthorized', 401)
   const allowed = await isHostAllowed(db, c.req.query('domain'))
   return allowed ? c.text('ok', 200) : c.text('not allowed', 404)
+})
+
+// The host's nginx sync script reads this (cron/systemd timer, every minute). Token required: no TLS_ASK_TOKEN, no list.
+api.get('/tls/domains', async (c) => {
+  const need = tlsAskToken()
+  if (!need) return c.text('not configured', 503)
+  if (!safeEqualHex(c.req.query('token') ?? c.req.header('x-sync-token') ?? '', need)) return c.text('unauthorized', 401)
+  return c.json({ domains: await listSyncDomains(db) }, 200, { 'cache-control': 'no-store' })
 })
 
 export const softochainRoutes = api

@@ -1,0 +1,8 @@
+[Unit]
+Description=Reconcile nginx with ShopNex's verified customer domains
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/softosites/nginx.env
+ExecStart=/opt/softosites/deploy/nginx/softosites-sync-domains.sh

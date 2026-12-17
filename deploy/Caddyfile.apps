@@ -1,3 +1,5 @@
+# OPTIONAL / UNUSED for SoftoChain (decision 2026-12-17): the owner's server runs HestiaCP nginx + Podman, so SoftoSites is
+# served by deploy/nginx (start the container with PROXY=none). This file stays for installs that use the bundled Caddy.
 # The bundled apps on their own subdomains of DOMAIN, proxied over the compose network. Imported by the
 # Caddyfile only when DOMAIN is set. An app that isn't running (the cj and shippo profiles are off by default) answers 502.
 stripe.{$DOMAIN} {

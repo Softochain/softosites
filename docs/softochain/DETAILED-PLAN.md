@@ -17,6 +17,14 @@ we ship without breaking the live business.
 | Payments | PiPra mobile wallets only (bKash/Nagad/Rocket/Upay personal) |
 | **Risk found** | `K:\softochain-storefront` has **259 uncommitted changes**, and the live `spa/` has many hand-made backups (`spa.prev-*`, `spa.bak-*`). The local source may not equal what is live. **Before any SPA change: commit/branch the current tree, build it, and diff the build against live `spa/`** (task S0). |
 
+### Deployment addendum (2026-12-17, owner decision): nginx + Podman on the existing server
+
+- Proxy: **HestiaCP's nginx** (not Caddy). ShopNex runs in Podman with `PROXY=none`, admin on `127.0.0.1:3001`, storefront on `127.0.0.1:4321`.
+- Platform host `aisitebuilder.softochain.com` = admin dashboard + shop subdomains (`p10234.aisitebuilder.softochain.com`, `<name>.aisitebuilder.softochain.com`).
+- Customer's own domain: added in the Sites module (Domain tab) -> DNS records shown -> verified -> served at `customer.com`; shop admin at `customer.com/site-admin`.
+- Events: "domain verified / removed" reach the host by **pull**, not push (the container cannot run host commands): a systemd timer runs `softosites-sync-domains.sh` every minute, which reads `GET /api/tls/domains` and adds/removes server blocks. Worst-case delay about 1 minute plus certificate issuing (seconds).
+- Everything for this lives in `deploy/nginx/` (see its README). Not yet run on the server: staging first, as in section 4.
+
 ## 1. Customer journeys (what the customer sees)
 
 ### J1 — New visitor, no account

@@ -163,3 +163,23 @@ session client id and uses its own stored `shopnex_shop_id`.
 
 > Note (2026-12-17): the TXT record `value` is the raw verification token (no `sc-verify=` prefix), because the tenancy
 > domain service compares the DNS answer with the bare token. The `name` is relative to the customer's zone.
+
+## 7. Custom domains on the server (nginx) — added 2026-12-17
+
+- **Serving**: HestiaCP's nginx on the host, one server block per verified custom domain (`deploy/nginx/`). Caddy is not used.
+- **Same host for shop and admin**: after verification the shop is at `https://<domain>/` and its admin at
+  `https://<domain>/site-admin`. `/site-admin` is an nginx alias that redirects to `/admin` on the same host (the admin app is
+  built with `/admin` paths; a different prefix would need changes across the whole admin UI). nginx passes the visitor's `Host`
+  and sets `X-Forwarded-Host` to it, so tenancy resolves the shop from the host (`resolveStorefrontShop`, covered by tests).
+- **Events "domain verified" / "domain removed"**: no push call. The host runs `softosites-sync-domains.sh` (systemd timer, every
+  minute), which calls `GET /api/tls/domains` and reconciles nginx: issue certificate + write block for each listed domain, remove
+  blocks (and certificates) of domains no longer listed. A domain becomes `verified` when the customer's DNS proof is found (the
+  `domains/{domain}` status call or the verifier); it disappears from the list on `DELETE /shops/{id}/domains/{domain}`, when the
+  shop is terminated (`deleted`), or when the shop is deleted. A suspended or expired shop stays listed with `"status":"suspended"`
+  and its block gets `X-Robots-Tag: noindex`.
+- `GET /api/tls/domains?token=<TLS_ASK_TOKEN>` (or header `x-sync-token`) -> `{"domains":[{"domain":"rongbazar.com","shop_id":"shp_…","status":"live|suspended"}]}`,
+  sorted, `Cache-Control: no-store`. `503` when `TLS_ASK_TOKEN` is not set (no token, no list), `401` on a wrong token. It is meant
+  for loopback (`127.0.0.1:3001`); nginx answers `404` for `/api/tls/` and `/api/softochain/` on shop and customer hosts.
+- `GET /api/tls/allowed?domain=` (Caddy on-demand TLS) still exists for the optional Caddy setup.
+- The A record to show customers is the server's public IP (`SOFTOCHAIN_SERVER_IP`, 156.67.26.202 for the existing server); the
+  TXT record is unchanged (section 4, domains).

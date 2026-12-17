@@ -1,0 +1,15 @@
+# managed-by: softosites
+# domain: @@DOMAIN@@   phase: certificate request (port 80 only; replaced by the full block once the certificate exists)
+server {
+    listen 80;
+    listen [::]:80;
+    server_name @@DOMAIN@@;
+
+    location ^~ /.well-known/acme-challenge/ {
+        root @@ACME_WEBROOT@@;
+        default_type text/plain;
+    }
+    location / {
+        return 404;
+    }
+}
