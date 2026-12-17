@@ -90,9 +90,9 @@ patch is listed in `docs/softochain/PATCHES.md` with the reason, so upstream upd
 | B1 | PiPra payments app (bKash/Nagad/Rocket/Upay) | new app | no |
 | B2 | COD + delivery charge zones (inside/outside Dhaka) | shipping settings / app | check |
 | B3 | Courier app: Steadfast, Pathao (create parcel, tracking) | new app | no |
-| C1 | AI builder app page: chat + live preview, edits `shop_themes.draft`, publish | new app (embedded) | no |
+| C1 | AI builder app page: no-login start at `/build?q=`, live build steps, chat + voice input, click-to-edit preview, desktop/mobile toggle, edits `shop_themes.draft`, publish; later: build from a screenshot/link of a liked site | new app (embedded) | no |
 | C2 | Section library: our Liquid sections (hero, services, products, offer, testimonial, team, contact, footer…) with schemas | themes | no |
-| C3 | 10 store themes + 3 business/portfolio themes (no cart) | themes | no |
+| C3 | 10 store themes + 3 business/portfolio themes (no cart), then presets for BD business types (coaching, pharmacy, tailor, parlour, doctor, restaurant, election candidate…), each Elegant + Modern animated | themes | no |
 | C4 | Asset handling: logo → favicon + palette, photo placement, image resize (exists) | AI app | no |
 | C5 | Daily AI usage limit per plan; cost logging | AI app + A3 | no |
 | D1 | FOSSBilling "SoftoSites" server module (PHP): provisioning calls + "Open builder" SSO button | FOSSBilling | n/a |
@@ -144,7 +144,8 @@ Their prices (seen 2026-12-17, yearly price shown per month): Website ৳333/mo 
 
 | Plan | For | Includes |
 |---|---|---|
-| Free preview | everyone | 24 h live on `p<no>.<ROOT>`, 20 AI edits, demo checkout only |
+| Free preview | everyone | 24 h live on `p<no>.<ROOT>`, 20 AI edits, demo checkout only (vigit.me gives 14 days: owner to decide 24 h vs 7/14 days) |
+| Business Site + Booking | parlour, doctor, coaching | Business Site + B4 booking, SMS reminder |
 | Business Site | company / portfolio | subdomain + custom domain, pages, contact form, X AI edits/day |
 | Online Store | shops | + products, orders, COD + bKash/Nagad, courier, X products |
 | Store Pro | bigger shops | more products/staff/AI, custom sections |
@@ -159,6 +160,7 @@ Domain sold separately (current price list), auto-connected.
 | 1 Prove the base | Run ShopNex multi mode locally | 2 shops, COD order, BDT + Bangla, custom domain on local DNS, data isolated; written test report | 1–2 days |
 | 2 Platform core | A1–A8 | Trial/suspend/limits/SSO/on-demand TLS working with tests | 1–1.5 weeks |
 | 3 BD commerce | B1–B3 | Real PiPra payment and Steadfast parcel on staging | 1 week |
+| 3b Extra apps | B4–B7 | Booking with bKash advance + SMS reminder, digital download, QR menu, bio-link working on staging | 2 weeks (after launch is fine) |
 | 4 Themes | C2–C3 | Section library + 3 store + 1 business theme, mobile + Bangla checked | 1–2 weeks (parallel) |
 | 5 AI builder | C1, C4, C5 | Chat → full site in < 30 s, edits in < 5 s, undo, publish, daily limit | 1.5–2 weeks |
 | 6 Billing link | D1–D4 | Buy in FOSSBilling → site live; unpaid → suspended; domain bought → connected with SSL | 1 week |
