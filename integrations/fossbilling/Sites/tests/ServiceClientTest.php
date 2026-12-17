@@ -1,0 +1,349 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Box\Mod\Sites\Tests;
+
+use FOSSBilling\InformationException;
+
+final class ServiceClientTest extends SitesTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->configure(['allowlist' => [7, 8]]);
+    }
+
+    private function expectCode(int $code, callable $fn): void
+    {
+        try {
+            $fn();
+            self::fail('expected InformationException ' . $code);
+        } catch (InformationException $e) {
+            self::assertSame($code, $e->getCode(), $e->getMessage());
+        }
+    }
+
+    public function testCreatePreviewProvisionsShopAndStoresIt(): void
+    {
+        $p = $this->create();
+
+        self::assertSame('preview', $p['status']);
+        self::assertSame('store', $p['kind']);
+        self::assertSame('Rong Bazar', $p['name']);
+        self::assertSame(24, $p['hours_left']);
+        self::assertStringStartsWith('https://p', (string) $p['preview_url']);
+        self::assertGreaterThanOrEqual(10001, $p['project_no']);
+        self::assertNull($p['plan']);
+        self::assertNull($p['live_url']);
+
+        $call = $this->shopnex->calls[0];
+        self::assertSame('/api/softochain/shops', $call['path']);
+        self::assertSame($p['project_no'], $call['body']['project_no']);
+        self::assertSame(24, $call['body']['trial_hours']);
+        self::assertSame('BDT', $call['body']['currency']);
+        self::assertSame(['ref' => 'fb_client_7', 'email' => 'rahim@example.test', 'name' => 'Rahim Uddin'], $call['body']['owner']);
+        self::assertSame('create-' . $p['project_no'], FakeTransport::headerMap($this->transport->requests[0]['headers'])['idempotency-key']);
+    }
+
+    public function testShopNexDownLeavesNoHalfMadeProjectAndShowsAFriendlyError(): void
+    {
+        $this->shopnex->mode = 'down';
+
+        $this->expectCode(7103, fn () => $this->create());
+
+        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+    }
+
+    public function testShopNex503IsAlsoFriendlyAndLeavesNothing(): void
+    {
+        $this->shopnex->mode = '500';
+
+        try {
+            $this->create();
+            self::fail('expected exception');
+        } catch (InformationException $e) {
+            self::assertSame(7103, $e->getCode());
+            self::assertStringNotContainsString('maintenance', $e->getMessage());
+            self::assertStringNotContainsString('shopnex', strtolower($e->getMessage()));
+        }
+        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+    }
+
+    public function testShopNexLimitMapsToCode7104(): void
+    {
+        $this->shopnex->mode = '422';
+        $this->expectCode(7104, fn () => $this->create());
+    }
+
+    public function testFlagOffBlocksEveryClientCall(): void
+    {
+        $this->configure(['enabled' => false]);
+        foreach ([
+            fn () => $this->service->listForClient(7),
+            fn () => $this->service->getForClient(7, 1),
+            fn () => $this->service->createPreviewForClient(7, ['kind' => 'store', 'prompt' => 'x shop']),
+            fn () => $this->service->ssoLink(7, 1, 'builder'),
+            fn () => $this->service->domainCheck(7, 'example.com'),
+            fn () => $this->service->domainAttach(7, 1, 'example.com'),
+            fn () => $this->service->domainStatus(7, 1),
+            fn () => $this->service->usage(7, 1),
+            fn () => $this->service->rename(7, 1, 'x'),
+            fn () => $this->service->deletePreview(7, 1),
+            fn () => $this->service->claim(7, str_repeat('a', 48)),
+        ] as $call) {
+            $this->expectCode(7101, $call);
+        }
+        self::assertSame([], $this->shopnex->calls, 'ShopNex must not be contacted while the flag is off');
+    }
+
+    public function testClientOutsideTheAllowlistIsBlocked(): void
+    {
+        $this->configure(['allowlist' => [7]]);
+        $this->expectCode(7101, fn () => $this->service->createPreviewForClient(8, ['kind' => 'store', 'prompt' => 'my shop']));
+    }
+
+    public function testOwnershipOtherClientsGetNotFoundOnEveryCall(): void
+    {
+        $mine = $this->create(7);
+        $id = $mine['id'];
+        $callsBefore = count($this->shopnex->calls);
+
+        foreach ([
+            fn () => $this->service->getForClient(8, $id),
+            fn () => $this->service->ssoLink(8, $id, 'builder'),
+            fn () => $this->service->domainAttach(8, $id, 'example.com'),
+            fn () => $this->service->domainStatus(8, $id),
+            fn () => $this->service->usage(8, $id),
+            fn () => $this->service->rename(8, $id, 'hijacked'),
+            fn () => $this->service->deletePreview(8, $id),
+        ] as $call) {
+            $this->expectCode(7102, $call);
+        }
+
+        self::assertSame($callsBefore, count($this->shopnex->calls), 'no ShopNex call may be made for a foreign project');
+        self::assertSame('Rong Bazar', $this->project($id)['name']);
+        self::assertSame([], $this->service->listForClient(8)['list']);
+        self::assertCount(1, $this->service->listForClient(7)['list']);
+    }
+
+    public function testProjectIdMustBePositive(): void
+    {
+        $this->expectCode(7102, fn () => $this->service->getForClient(7, 0));
+    }
+
+    public function testValidation(): void
+    {
+        foreach ([
+            ['kind' => 'weird', 'prompt' => 'my shop'],
+            ['kind' => 'store', 'prompt' => 'ab'],
+            ['kind' => 'store', 'prompt' => str_repeat('x', 2001)],
+            ['kind' => 'store', 'prompt' => 'my shop', 'language' => 'fr'],
+            ['kind' => 'store', 'prompt' => 'my shop', 'name' => str_repeat('n', 81)],
+        ] as $data) {
+            $this->expectCode(7105, fn () => $this->service->createPreviewForClient(7, $data));
+        }
+    }
+
+    public function testNameDefaultsToStartOfPromptAndControlCharsAreStripped(): void
+    {
+        $p = $this->service->createPreviewForClient(7, ['kind' => 'business', 'prompt' => "Dhaka   coaching\n centre for HSC"]);
+        self::assertSame('Dhaka coaching centre for HSC', $p['name']);
+        $r = $this->service->rename(7, $p['id'], "New\x00 name\x1F");
+        self::assertSame('New name', $r['name']);
+    }
+
+    public function testSqlInjectionLikeInputIsStoredAsPlainText(): void
+    {
+        $p = $this->service->createPreviewForClient(7, ['kind' => 'store', 'prompt' => "x'); DROP TABLE sites_project;--", 'name' => "Bob'); DROP TABLE sites_project;--"]);
+        self::assertSame("Bob'); DROP TABLE sites_project;--", $p['name']);
+        self::assertSame(1, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+    }
+
+    public function testActivePreviewLimitPerClient(): void
+    {
+        for ($i = 0; $i < 10; ++$i) {
+            $this->create();
+        }
+        $this->expectCode(7104, fn () => $this->create());
+    }
+
+    public function testExpiredPreviewIsReportedAsExpiredEvenBeforeCronRuns(): void
+    {
+        $p = $this->create();
+        $this->now += 25 * 3600;
+
+        $again = $this->service->getForClient(7, $p['id']);
+
+        self::assertSame('expired', $again['status']);
+        self::assertNull($again['hours_left']);
+        self::assertSame('preview', $this->project($p['id'])['status']);
+    }
+
+    public function testHoursLeftRoundsUp(): void
+    {
+        $p = $this->create();
+        $this->now += 3600 + 60;
+        self::assertSame(23, $this->service->getForClient(7, $p['id'])['hours_left']);
+    }
+
+    public function testSsoLinkIsSignedShortLivedAndPointsToTheBuilder(): void
+    {
+        $p = $this->create();
+
+        $link = $this->service->ssoLink(7, $p['id'], 'builder');
+
+        self::assertSame(60, $link['expires_in']);
+        $parts = parse_url($link['url']);
+        self::assertSame('app.shopnex.test', $parts['host']);
+        self::assertSame('/api/sso/fossbilling', $parts['path']);
+        parse_str($parts['query'], $q);
+        self::assertSame('/builder/p' . $p['project_no'], $q['next']);
+        [$payloadB64, $sig] = explode('.', $q['token']);
+        $payload = json_decode(base64_decode(strtr($payloadB64, '-_', '+/')), true);
+        self::assertSame('shp_1', $payload['shop_id']);
+        self::assertSame('rahim@example.test', $payload['email']);
+        self::assertSame(60, $payload['exp'] - $payload['iat']);
+        self::assertSame(rtrim(strtr(base64_encode(hash_hmac('sha256', $payloadB64, self::SECRET, true)), '+/', '-_'), '='), $sig);
+        self::assertSame('/admin', $this->query($this->service->ssoLink(7, $p['id'], 'admin')['url'])['next']);
+    }
+
+    /** @return array<string, string> */
+    private function query(string $url): array
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $q);
+
+        return $q;
+    }
+
+    public function testSsoLinkRejectsUnknownTargetAndExpiredSite(): void
+    {
+        $p = $this->create();
+        $this->expectCode(7105, fn () => $this->service->ssoLink(7, $p['id'], 'database'));
+        $this->now += 30 * 3600;
+        $this->expectCode(7106, fn () => $this->service->ssoLink(7, $p['id'], 'builder'));
+    }
+
+    public function testDeletePreviewCallsShopNexAndHidesTheProject(): void
+    {
+        $p = $this->create();
+        $this->service->deletePreview(7, $p['id']);
+
+        self::assertSame([], $this->shopnex->shops);
+        self::assertSame([], $this->service->listForClient(7)['list']);
+        $this->expectCode(7102, fn () => $this->service->getForClient(7, $p['id']));
+    }
+
+    public function testDeleteKeepsProjectWhenShopNexIsDown(): void
+    {
+        $p = $this->create();
+        $this->shopnex->mode = 'down';
+
+        $this->expectCode(7103, fn () => $this->service->deletePreview(7, $p['id']));
+
+        self::assertSame('preview', $this->project($p['id'])['status']);
+    }
+
+    public function testLiveSiteCannotBeDeletedByTheCustomer(): void
+    {
+        $p = $this->create();
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 55 WHERE id = :id", ['id' => $p['id']]);
+        $this->expectCode(7106, fn () => $this->service->deletePreview(7, $p['id']));
+    }
+
+    public function testDomainAttachNeedsALiveSiteAndValidDomain(): void
+    {
+        $p = $this->create();
+        $this->expectCode(7106, fn () => $this->service->domainAttach(7, $p['id'], 'shop.example.com'));
+
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 55 WHERE id = :id", ['id' => $p['id']]);
+        foreach (['not a domain', 'http://example.com', 'example', '-bad.com', 'a..com', str_repeat('a', 70) . '.com'] as $bad) {
+            $this->expectCode(7105, fn () => $this->service->domainAttach(7, $p['id'], $bad));
+        }
+
+        $res = $this->service->domainAttach(7, $p['id'], 'Shop.Example.COM');
+        self::assertSame('shop.example.com', $res['domain']);
+        self::assertSame('pending', $res['status']);
+        self::assertSame('A', $res['records'][0]['type']);
+        self::assertSame('shop.example.com', $this->project($p['id'])['domain']);
+
+        $status = $this->service->domainStatus(7, $p['id']);
+        self::assertSame('verified', $status['status']);
+        self::assertSame('verified', $this->project($p['id'])['domain_status']);
+    }
+
+    public function testSameDomainCannotBeConnectedToTwoSites(): void
+    {
+        $a = $this->create(7);
+        $b = $this->create(8);
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 55 WHERE id IN (:a, :b)", ['a' => $a['id'], 'b' => $b['id']]);
+        $this->service->domainAttach(7, $a['id'], 'shop.example.com');
+        $this->expectCode(7106, fn () => $this->service->domainAttach(8, $b['id'], 'shop.example.com'));
+    }
+
+    public function testUsageStoresTodayAndFallsBackToStoredNumbersWhenShopNexIsDown(): void
+    {
+        $p = $this->create();
+
+        $u = $this->service->usage(7, $p['id']);
+        self::assertSame(2, $u['ai_builds_today']);
+        self::assertSame(20, $u['ai_edits_limit']);
+        self::assertSame(140, $u['visitors_7d']);
+        self::assertSame(11, $u['history'][0]['ai_edits']);
+
+        $this->shopnex->mode = 'down';
+        $fallback = $this->service->usage(7, $p['id']);
+        self::assertSame(11, $fallback['ai_edits_today']);
+        self::assertNull($fallback['ai_edits_limit']);
+        self::assertNull($fallback['visitors_7d']);
+    }
+
+    public function testPlansListOnlySitesProductsWithPrices(): void
+    {
+        $this->insertPlanProduct('business', 3990.0);
+        $this->insertPlanProduct('store', 9990.0);
+        $this->db->execute("INSERT INTO product (title, type, status, config) VALUES ('Hosting', 'hosting', 'enabled', '{}')");
+        $this->db->execute("INSERT INTO product (title, type, status, config) VALUES ('Other custom', 'custom', 'enabled', '{\"x\":1}')");
+        $this->db->execute("INSERT INTO product (title, type, status, config) VALUES ('Off plan', 'custom', 'disabled', '{\"sites_plan\":\"store_pro\"}')");
+
+        $list = $this->service->plans()['list'];
+
+        self::assertSame(['business', 'store'], array_column($list, 'key'));
+        self::assertSame(3990.0, $list[0]['price']);
+        self::assertSame('BDT', $list[0]['currency']);
+        self::assertSame('1Y', $list[0]['period']);
+        self::assertSame(['One', 'Two'], $list[0]['features']);
+    }
+
+    public function testClaimGuestPreviewAfterLogin(): void
+    {
+        $this->configure(['public_build' => true, 'allowlist' => [7, 8]]);
+        $this->routes['https://challenges.cloudflare.com'] = fn (): array => ['status' => 200, 'headers' => [], 'body' => '{"success":true}', 'error' => null];
+        $guest = $this->service->createGuestPreview('203.0.113.9', ['kind' => 'business', 'prompt' => 'Dental clinic in Mirpur', 'turnstile_token' => 'tok']);
+
+        self::assertMatchesRegularExpression('/^[a-f0-9]{48}$/', $guest['claim_token']);
+        $row = $this->db->fetchRow('SELECT * FROM sites_project WHERE project_no = :n', ['n' => $guest['project_no']]);
+        self::assertNull($row['client_id']);
+        self::assertNotSame($guest['claim_token'], $row['claim_token_hash'], 'only a hash of the token is stored');
+        self::assertSame(hash('sha256', $guest['claim_token']), $row['claim_token_hash']);
+        self::assertNull($this->shopnex->shops['shp_1']['owner']);
+
+        $this->expectCode(7102, fn () => $this->service->claim(7, str_repeat('0', 48)));
+        $claimed = $this->service->claim(7, $guest['claim_token']);
+
+        self::assertSame($row['id'] + 0, $claimed['id']);
+        self::assertSame('rahim@example.test', $this->shopnex->shops['shp_1']['owner']['email']);
+        self::assertSame(7, (int) $this->project($claimed['id'])['client_id']);
+        self::assertNull($this->project($claimed['id'])['claim_token_hash']);
+        $this->expectCode(7102, fn () => $this->service->claim(8, $guest['claim_token']));
+    }
+
+    public function testClaimRefusesAnAlreadyOwnedOrExpiredPreview(): void
+    {
+        $this->configure(['public_build' => true, 'allowlist' => [7, 8]]);
+        $this->routes['https://challenges.cloudflare.com'] = fn (): array => ['status' => 200, 'headers' => [], 'body' => '{"success":true}', 'error' => null];
+        $guest = $this->service->createGuestPreview('203.0.113.9', ['kind' => 'business', 'prompt' => 'Dental clinic', 'turnstile_token' => 'tok']);
+        $this->now += 30 * 3600;
+        $this->expectCode(7102, fn () => $this->service->claim(7, $guest['claim_token']));
+    }
+}

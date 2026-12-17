@@ -1,0 +1,129 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Box\Mod\Sites\Tests;
+
+use Box\Mod\Sites\Api\Admin as AdminApi;
+use Box\Mod\Sites\Api\Client as ClientApi;
+use Box\Mod\Sites\Api\Guest as GuestApi;
+use FOSSBilling\InformationException;
+
+final class ApiTest extends SitesTestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+        $this->configure(['allowlist' => [7], 'public_build' => true]);
+        $this->routes['https://challenges.cloudflare.com'] = fn (): array => ['status' => 200, 'headers' => [], 'body' => '{"success":true}', 'error' => null];
+    }
+
+    private function client(?int $clientId): ClientApi
+    {
+        $api = new ClientApi();
+        $di = new \Pimple\Container();
+        if ($clientId !== null) {
+            $di['loggedin_client'] = (object) ['id' => $clientId];
+        }
+        $api->setDi($di);
+        $api->setService($this->service);
+
+        return $api;
+    }
+
+    public function testClientCallsNeedALoggedInClient(): void
+    {
+        try {
+            $this->client(null)->get_list([]);
+            self::fail('expected exception');
+        } catch (InformationException $e) {
+            self::assertSame(201, $e->getCode());
+        }
+    }
+
+    public function testFlagNeverThrowsForAllowedOrBlockedClients(): void
+    {
+        self::assertTrue($this->client(7)->flag()['enabled']);
+        self::assertFalse($this->client(8)->flag()['enabled']);
+    }
+
+    public function testFullClientRoundTripThroughTheApiLayer(): void
+    {
+        $api = $this->client(7);
+
+        $created = $api->create_preview(['kind' => 'store', 'prompt' => 'Online saree shop', 'name' => 'Saree House']);
+        self::assertSame('Saree House', $api->get(['id' => $created['id']])['name']);
+        self::assertCount(1, $api->get_list()['list']);
+        self::assertSame(60, $api->sso_link(['id' => (string) $created['id']])['expires_in']);
+        self::assertSame('New', $api->rename(['id' => $created['id'], 'name' => 'New'])['name']);
+        self::assertTrue($api->delete_preview(['id' => $created['id']])['ok']);
+    }
+
+    /** @return iterable<string, array{0: mixed}> */
+    public static function badIds(): iterable
+    {
+        yield 'array' => [[1]];
+        yield 'negative string' => ['-1'];
+        yield 'sql' => ['1 OR 1=1'];
+        yield 'float' => [1.5];
+        yield 'missing' => [null];
+    }
+
+    #[\PHPUnit\Framework\Attributes\DataProvider('badIds')]
+    public function testIdParameterMustBeADigitString(mixed $id): void
+    {
+        $this->expectException(InformationException::class);
+        $this->client(7)->get(['id' => $id]);
+    }
+
+    public function testBlockedClientGetsFlagOffErrorOnEveryMethod(): void
+    {
+        $api = $this->client(8);
+        foreach (['get_list', 'plans', 'create_preview', 'domain_check', 'claim'] as $method) {
+            try {
+                $api->$method(['kind' => 'store', 'prompt' => 'abc def', 'domain' => 'example.com', 'claim_token' => str_repeat('a', 48)]);
+                self::fail($method . ' should have been blocked');
+            } catch (InformationException $e) {
+                self::assertSame(7101, $e->getCode(), $method);
+            }
+        }
+    }
+
+    public function testGuestApi(): void
+    {
+        $guest = new GuestApi();
+        $di = new \Pimple\Container();
+        $di['request'] = new class () {
+            public function getClientIp(): string
+            {
+                return '198.51.100.7';
+            }
+        };
+        $guest->setDi($di);
+        $guest->setService($this->service);
+
+        self::assertSame(['public_build' => true], $guest->flag());
+        $r = $guest->create_preview(['kind' => 'business', 'prompt' => 'Law firm in Dhaka', 'turnstile_token' => 'x']);
+        self::assertArrayHasKey('claim_token', $r);
+        self::assertSame([], $guest->plans()['list']);
+
+        $this->configure(['public_build' => false]);
+        $guest->setService($this->service);
+        self::assertSame(['public_build' => false], $guest->flag());
+        $this->expectException(InformationException::class);
+        $guest->create_preview(['kind' => 'business', 'prompt' => 'Law firm in Dhaka', 'turnstile_token' => 'x']);
+    }
+
+    public function testAdminApiSettingsNeverReturnSecrets(): void
+    {
+        $api = new AdminApi();
+        $api->setDi($this->di);
+        $api->setService($this->service);
+
+        $json = (string) json_encode($api->settings_get());
+        self::assertStringNotContainsString(self::SECRET, $json);
+        self::assertTrue($api->settings_save(['preview_hours' => 72]));
+        self::assertSame(72, $api->settings_get()['preview_hours']);
+        self::assertSame(['created' => ['business', 'store', 'store_pro'], 'existing' => []], $api->plan_products_create());
+    }
+}

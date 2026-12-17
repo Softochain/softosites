@@ -1,0 +1,170 @@
+{% extends request.ajax ? 'layout_blank.html.twig' : 'layout_default.html.twig' %}
+
+{% block meta_title %}{{ 'Websites (Sites)'|trans }}{% endblock %}
+
+{% set active_menu = 'order' %}
+
+{% block breadcrumbs %}
+    <ul class="breadcrumb">
+        <li class="breadcrumb-item">
+            <a href="{{ '/'|url(area: 'admin') }}">
+                <svg class="icon"><use href="#home"/></svg>
+            </a>
+        </li>
+        <li class="breadcrumb-item active" aria-current="page">{{ 'Websites (Sites)'|trans }}</li>
+    </ul>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3" id="sites-app">
+    <div class="col-12" id="sites-error" hidden>
+        <div class="alert alert-danger mb-0" role="alert" id="sites-error-text"></div>
+    </div>
+
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">{{ 'Projects'|trans }}</h3>
+                <div class="ms-auto d-flex gap-2">
+                    <select class="form-select form-select-sm" id="sites-filter-status" aria-label="{{ 'Status'|trans }}">
+                        <option value="">{{ 'All statuses'|trans }}</option>
+                        <option value="preview">preview</option>
+                        <option value="live">live</option>
+                        <option value="suspended">suspended</option>
+                        <option value="expired">expired</option>
+                        <option value="deleted">deleted</option>
+                    </select>
+                    <input type="search" class="form-control form-control-sm" id="sites-filter-q" placeholder="{{ 'Name, domain, project no, client id'|trans }}">
+                </div>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table table-hover">
+                    <thead>
+                        <tr>
+                            <th>{{ 'Project'|trans }}</th>
+                            <th>{{ 'Client'|trans }}</th>
+                            <th>{{ 'Status'|trans }}</th>
+                            <th>{{ 'Plan / Order'|trans }}</th>
+                            <th>{{ 'Preview ends'|trans }}</th>
+                            <th class="w-1"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="sites-tbody">
+                        <tr><td colspan="6" class="text-center text-secondary py-4">{{ 'Loading...'|trans }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-12">
+        <div class="card">
+            <div class="card-header">
+                <h3 class="card-title">{{ 'ShopNex sync queue'|trans }}</h3>
+                <p class="card-subtitle ms-3 mb-0">{{ 'Calls to ShopNex that failed and are retried automatically by cron.'|trans }}</p>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-vcenter card-table">
+                    <thead>
+                        <tr>
+                            <th>#</th>
+                            <th>{{ 'Project'|trans }}</th>
+                            <th>{{ 'Action'|trans }}</th>
+                            <th>{{ 'Status'|trans }}</th>
+                            <th>{{ 'Attempts'|trans }}</th>
+                            <th>{{ 'Last error'|trans }}</th>
+                            <th class="w-1"></th>
+                        </tr>
+                    </thead>
+                    <tbody id="sites-jobs-tbody">
+                        <tr><td colspan="7" class="text-center text-secondary py-4">{{ 'Loading...'|trans }}</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const byId = (id) => document.getElementById(id);
+    const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+    const showError = (msg) => {
+        byId('sites-error-text').textContent = msg || '';
+        byId('sites-error').hidden = !msg;
+    };
+    const notify = (msg) => { if (window.FOSSBilling && FOSSBilling.message) FOSSBilling.message(msg, 'success'); };
+    const fail = (err) => showError(err && err.message ? err.message : 'Request failed');
+
+    const loadProjects = () => {
+        FOSSBilling.api.admin.get('sites/project_list', {
+            status: byId('sites-filter-status').value,
+            q: byId('sites-filter-q').value,
+        }, (res) => {
+            showError('');
+            const rows = (res.list || []).map((p) => {
+                const actions = [];
+                if (p.status === 'live' || p.status === 'preview') {
+                    actions.push('<button type="button" class="btn btn-sm btn-outline-danger" data-act="suspend" data-id="' + esc(p.id) + '">Suspend</button>');
+                }
+                if (p.status === 'suspended') {
+                    actions.push('<button type="button" class="btn btn-sm btn-outline-success" data-act="unsuspend" data-id="' + esc(p.id) + '">Unsuspend</button>');
+                }
+                if (p.status === 'preview' || p.status === 'expired') {
+                    actions.push('<button type="button" class="btn btn-sm btn-outline-primary" data-act="extend" data-id="' + esc(p.id) + '">Extend</button>');
+                }
+                const link = p.live_url || p.preview_url;
+                const name = link
+                    ? '<a href="' + esc(link) + '" target="_blank" rel="noopener noreferrer">' + esc(p.name) + '</a>'
+                    : esc(p.name);
+                return '<tr><td>' + name + '<div class="text-secondary small">p' + esc(p.project_no) + ' &middot; ' + esc(p.kind) + '</div></td>'
+                    + '<td>' + esc(p.client_id === null ? 'guest' : '#' + p.client_id) + '</td>'
+                    + '<td><span class="badge bg-secondary-lt">' + esc(p.status) + '</span></td>'
+                    + '<td>' + esc(p.plan || '-') + (p.order_id ? ' &middot; order #' + esc(p.order_id) : '') + '</td>'
+                    + '<td>' + esc(p.preview_expires_at || '-') + '</td>'
+                    + '<td class="text-nowrap">' + actions.join(' ') + '</td></tr>';
+            });
+            byId('sites-tbody').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="6" class="text-center text-secondary py-4">No projects yet.</td></tr>';
+        }, fail);
+    };
+
+    const loadJobs = () => {
+        FOSSBilling.api.admin.get('sites/job_list', {}, (res) => {
+            const rows = (res.list || []).map((j) => '<tr><td>' + esc(j.id) + '</td><td>#' + esc(j.project_id) + '</td><td>' + esc(j.action) + '</td>'
+                + '<td><span class="badge bg-secondary-lt">' + esc(j.status) + '</span></td><td>' + esc(j.attempts) + '</td>'
+                + '<td class="text-secondary small">' + esc(j.last_error || '') + '</td>'
+                + '<td>' + (j.status === 'failed' ? '<button type="button" class="btn btn-sm btn-outline-primary" data-job="' + esc(j.id) + '">Retry</button>' : '') + '</td></tr>');
+            byId('sites-jobs-tbody').innerHTML = rows.length ? rows.join('') : '<tr><td colspan="7" class="text-center text-secondary py-4">Queue is empty.</td></tr>';
+        }, fail);
+    };
+
+    byId('sites-tbody').addEventListener('click', (ev) => {
+        const btn = ev.target.closest('button[data-act]');
+        if (!btn) return;
+        const id = Number(btn.dataset.id);
+        const act = btn.dataset.act;
+        if (act === 'extend') {
+            const hours = window.prompt('Extend the preview by how many hours (1-720)?', '168');
+            if (!hours) return;
+            FOSSBilling.api.admin.post('sites/project_extend_preview', { id, hours: Number(hours) }, () => { notify('Preview extended'); loadProjects(); }, fail);
+            return;
+        }
+        if (!window.confirm('Are you sure? This changes the customer\'s site now.')) return;
+        FOSSBilling.api.admin.post('sites/project_' + act, { id }, () => { notify('Done'); loadProjects(); }, fail);
+    });
+
+    byId('sites-jobs-tbody').addEventListener('click', (ev) => {
+        const btn = ev.target.closest('button[data-job]');
+        if (!btn) return;
+        FOSSBilling.api.admin.post('sites/job_retry', { id: Number(btn.dataset.job) }, () => { notify('Job queued again'); loadJobs(); }, fail);
+    });
+
+    byId('sites-filter-status').addEventListener('change', loadProjects);
+    let timer = null;
+    byId('sites-filter-q').addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(loadProjects, 300); });
+
+    loadProjects();
+    loadJobs();
+});
+</script>
+{% endblock %}

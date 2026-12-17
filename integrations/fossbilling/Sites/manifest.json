@@ -1,0 +1,10 @@
+{
+  "id": "sites",
+  "type": "mod",
+  "name": "Sites (AI Website Builder)",
+  "description": "SoftoSites: AI website and store builder. Free previews, paid plans, domains and single sign-on, provisioned on the ShopNex platform through a signed API.",
+  "version": "1.0.0",
+  "author": "SoftoChain",
+  "author_url": "https://softochain.com",
+  "homepage": "https://softochain.com"
+}

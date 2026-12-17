@@ -1,0 +1,1862 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * FOSSBilling Sites Module - Service
+ *
+ * SoftoSites: AI website and store builder. Previews, paid plans, domains and single sign-on are provisioned on the
+ * ShopNex platform through a signed API (docs/softochain/contracts/provisioning-api.md). FOSSBilling stays the source
+ * of truth for ownership, orders and billing status. Additive only: own tables, no core or existing-module edits.
+ *
+ * @copyright SoftoChain (https://softochain.com)
+ * @license   Apache-2.0
+ */
+
+namespace Box\Mod\Sites;
+
+use Box\Mod\Sites\Db\DbalDb;
+use Box\Mod\Sites\Db\DbInterface;
+use Box\Mod\Sites\Shopnex\CurlHttpTransport;
+use Box\Mod\Sites\Shopnex\HttpTransportInterface;
+use Box\Mod\Sites\Shopnex\ShopnexClient;
+use Box\Mod\Sites\Shopnex\ShopnexException;
+use FOSSBilling\InformationException;
+use FOSSBilling\InjectionAwareInterface;
+use Pimple\Container;
+
+require_once __DIR__ . '/Db/DbInterface.php';
+require_once __DIR__ . '/Db/NamedParams.php';
+require_once __DIR__ . '/Db/DbalDb.php';
+require_once __DIR__ . '/Shopnex/HttpTransportInterface.php';
+require_once __DIR__ . '/Shopnex/CurlHttpTransport.php';
+require_once __DIR__ . '/Shopnex/ShopnexException.php';
+require_once __DIR__ . '/Shopnex/ShopnexClient.php';
+
+class Service implements InjectionAwareInterface
+{
+    public const string EXT = 'mod_sites';
+
+    public const array KINDS = ['store', 'business', 'portfolio', 'wordpress'];
+    public const array PLANS = ['business', 'store', 'store_pro'];
+    public const array LANGUAGES = ['bn', 'en'];
+    public const array ROLLOUTS = ['allowlist', 'everyone'];
+
+    public const int ERR_DISABLED = 7101;
+    public const int ERR_NOT_FOUND = 7102;
+    public const int ERR_UNAVAILABLE = 7103;
+    public const int ERR_LIMIT = 7104;
+    public const int ERR_VALIDATION = 7105;
+    public const int ERR_STATE = 7106;
+    public const int ERR_TURNSTILE = 7107;
+
+    public const int MAX_PREVIEWS_PER_CLIENT = 10;
+    public const int GUEST_PREVIEWS_PER_IP_PER_DAY = 3;
+    public const int DEFAULT_PREVIEW_HOURS = 24;
+    public const int MAX_JOB_ATTEMPTS = 8;
+    public const int JOB_BATCH = 20;
+    public const int JOB_LEASE_SECONDS = 300;
+    public const string TURNSTILE_URL = 'https://challenges.cloudflare.com/turnstile/v0/siteverify';
+
+    /** Minutes to wait before retry number N (1-based); the last value repeats. */
+    private const array JOB_BACKOFF_MINUTES = [1, 5, 15, 60, 360];
+
+    private const string DOMAIN_REGEX = '/^(?=.{4,190}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/';
+    private const string SLUG_REGEX = '/^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$/';
+
+    protected ?Container $di = null;
+    private ?DbInterface $db = null;
+    private ?HttpTransportInterface $transport = null;
+
+    /** @var (callable(): int)|null */
+    private $clock = null;
+
+    /** @var array<string, mixed>|null */
+    private ?array $settingsCache = null;
+
+    public function setDi(Container $di): void
+    {
+        $this->di = $di;
+    }
+
+    public function getDi(): ?Container
+    {
+        return $this->di;
+    }
+
+    public function setDb(DbInterface $db): void
+    {
+        $this->db = $db;
+    }
+
+    public function setHttpTransport(HttpTransportInterface $transport): void
+    {
+        $this->transport = $transport;
+    }
+
+    /** @param callable(): int $clock unix seconds */
+    public function setClock(callable $clock): void
+    {
+        $this->clock = $clock;
+    }
+
+    public function getModulePermissions(): array
+    {
+        return [
+            'manage_settings' => [],
+            'manage_projects' => [],
+        ];
+    }
+
+    // ---------------------------------------------------------------------
+    // Lifecycle
+    // ---------------------------------------------------------------------
+
+    public function install(): bool
+    {
+        $this->ensureTables();
+
+        return true;
+    }
+
+    public function uninstall(): bool
+    {
+        // Tables are kept on purpose: they hold customers' projects and the retry queue.
+        return true;
+    }
+
+    public function ensureTables(): void
+    {
+        $db = $this->db();
+        if ($db->isSqlite()) {
+            $statements = [
+                'CREATE TABLE IF NOT EXISTS sites_project (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    client_id INTEGER DEFAULT NULL,
+                    project_no INTEGER NOT NULL UNIQUE,
+                    kind TEXT NOT NULL,
+                    name TEXT NOT NULL DEFAULT \'\',
+                    prompt TEXT DEFAULT NULL,
+                    language TEXT NOT NULL DEFAULT \'bn\',
+                    shopnex_shop_id TEXT DEFAULT NULL,
+                    slug TEXT DEFAULT NULL,
+                    status TEXT NOT NULL DEFAULT \'preview\',
+                    preview_expires_at TEXT DEFAULT NULL,
+                    order_id INTEGER DEFAULT NULL,
+                    plan TEXT DEFAULT NULL,
+                    domain TEXT DEFAULT NULL,
+                    domain_status TEXT NOT NULL DEFAULT \'none\',
+                    preview_url TEXT DEFAULT NULL,
+                    live_url TEXT DEFAULT NULL,
+                    thumbnail_url TEXT DEFAULT NULL,
+                    claim_token_hash TEXT DEFAULT NULL,
+                    created_ip_hash TEXT DEFAULT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )',
+                'CREATE INDEX IF NOT EXISTS idx_sites_project_client ON sites_project (client_id, status)',
+                'CREATE INDEX IF NOT EXISTS idx_sites_project_expiry ON sites_project (status, preview_expires_at)',
+                'CREATE INDEX IF NOT EXISTS idx_sites_project_order ON sites_project (order_id)',
+                'CREATE INDEX IF NOT EXISTS idx_sites_project_claim ON sites_project (claim_token_hash)',
+                'CREATE INDEX IF NOT EXISTS idx_sites_project_ip ON sites_project (created_ip_hash, created_at)',
+                'CREATE TABLE IF NOT EXISTS sites_usage (
+                    project_id INTEGER NOT NULL,
+                    day TEXT NOT NULL,
+                    ai_builds INTEGER NOT NULL DEFAULT 0,
+                    ai_edits INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY (project_id, day)
+                )',
+                'CREATE TABLE IF NOT EXISTS sites_job (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    project_id INTEGER NOT NULL,
+                    action TEXT NOT NULL,
+                    payload TEXT DEFAULT NULL,
+                    status TEXT NOT NULL DEFAULT \'pending\',
+                    attempts INTEGER NOT NULL DEFAULT 0,
+                    last_error TEXT DEFAULT NULL,
+                    next_attempt_at TEXT NOT NULL,
+                    created_at TEXT NOT NULL,
+                    updated_at TEXT NOT NULL
+                )',
+                'CREATE INDEX IF NOT EXISTS idx_sites_job_due ON sites_job (status, next_attempt_at)',
+            ];
+        } else {
+            $statements = [
+                'CREATE TABLE IF NOT EXISTS sites_project (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    client_id BIGINT DEFAULT NULL,
+                    project_no INT UNSIGNED NOT NULL,
+                    kind VARCHAR(16) NOT NULL,
+                    name VARCHAR(120) NOT NULL DEFAULT \'\',
+                    prompt TEXT DEFAULT NULL,
+                    language VARCHAR(2) NOT NULL DEFAULT \'bn\',
+                    shopnex_shop_id VARCHAR(64) DEFAULT NULL,
+                    slug VARCHAR(64) DEFAULT NULL,
+                    status VARCHAR(16) NOT NULL DEFAULT \'preview\',
+                    preview_expires_at DATETIME DEFAULT NULL,
+                    order_id BIGINT DEFAULT NULL,
+                    plan VARCHAR(16) DEFAULT NULL,
+                    domain VARCHAR(190) DEFAULT NULL,
+                    domain_status VARCHAR(16) NOT NULL DEFAULT \'none\',
+                    preview_url VARCHAR(255) DEFAULT NULL,
+                    live_url VARCHAR(255) DEFAULT NULL,
+                    thumbnail_url VARCHAR(255) DEFAULT NULL,
+                    claim_token_hash CHAR(64) DEFAULT NULL,
+                    created_ip_hash CHAR(64) DEFAULT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL,
+                    PRIMARY KEY (id),
+                    UNIQUE KEY uq_sites_project_no (project_no),
+                    KEY idx_sites_project_client (client_id, status),
+                    KEY idx_sites_project_expiry (status, preview_expires_at),
+                    KEY idx_sites_project_order (order_id),
+                    KEY idx_sites_project_claim (claim_token_hash),
+                    KEY idx_sites_project_ip (created_ip_hash, created_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+                'CREATE TABLE IF NOT EXISTS sites_usage (
+                    project_id BIGINT UNSIGNED NOT NULL,
+                    day DATE NOT NULL,
+                    ai_builds INT UNSIGNED NOT NULL DEFAULT 0,
+                    ai_edits INT UNSIGNED NOT NULL DEFAULT 0,
+                    PRIMARY KEY (project_id, day)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+                'CREATE TABLE IF NOT EXISTS sites_job (
+                    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+                    project_id BIGINT UNSIGNED NOT NULL,
+                    action VARCHAR(24) NOT NULL,
+                    payload TEXT DEFAULT NULL,
+                    status VARCHAR(12) NOT NULL DEFAULT \'pending\',
+                    attempts INT UNSIGNED NOT NULL DEFAULT 0,
+                    last_error VARCHAR(255) DEFAULT NULL,
+                    next_attempt_at DATETIME NOT NULL,
+                    created_at DATETIME NOT NULL,
+                    updated_at DATETIME NOT NULL,
+                    PRIMARY KEY (id),
+                    KEY idx_sites_job_due (status, next_attempt_at)
+                ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci',
+            ];
+        }
+
+        foreach ($statements as $sql) {
+            $db->execute($sql);
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Settings and feature flag
+    // ---------------------------------------------------------------------
+
+    /**
+     * Normalized settings. The secrets are returned here for server-side use only; never pass this array to a client.
+     *
+     * @return array<string, mixed>
+     */
+    public function getSettings(): array
+    {
+        if ($this->settingsCache !== null) {
+            return $this->settingsCache;
+        }
+
+        $raw = [];
+        if ($this->di !== null && isset($this->di['mod_service'])) {
+            try {
+                $ext = $this->di['mod_service']('Extension');
+                if (is_object($ext) && method_exists($ext, 'getConfig')) {
+                    $loaded = $ext->getConfig(self::EXT);
+                    $raw = is_array($loaded) ? $loaded : [];
+                }
+            } catch (\Throwable $e) {
+                self::log($this->di, 'Sites settings could not be read: ' . $e->getMessage());
+            }
+        }
+
+        $allowlist = [];
+        $listRaw = $raw['allowlist'] ?? [];
+        if (is_string($listRaw)) {
+            $listRaw = preg_split('/[\s,;]+/', $listRaw) ?: [];
+        }
+        if (is_array($listRaw)) {
+            foreach ($listRaw as $id) {
+                if (is_int($id) || (is_string($id) && ctype_digit(trim($id)))) {
+                    $n = (int) $id;
+                    if ($n > 0) {
+                        $allowlist[$n] = $n;
+                    }
+                }
+            }
+        }
+
+        $rollout = (string) ($raw['rollout'] ?? 'allowlist');
+        $hours = (int) ($raw['preview_hours'] ?? self::DEFAULT_PREVIEW_HOURS);
+
+        $this->settingsCache = [
+            'enabled' => !empty($raw['enabled']),
+            'public_build' => !empty($raw['public_build']),
+            'rollout' => in_array($rollout, self::ROLLOUTS, true) ? $rollout : 'allowlist',
+            'allowlist' => array_values($allowlist),
+            'shopnex_url' => trim((string) ($raw['shopnex_url'] ?? '')),
+            'shopnex_secret' => (string) ($raw['shopnex_secret'] ?? ''),
+            'allow_http' => !empty($raw['allow_http']),
+            'turnstile_sitekey' => trim((string) ($raw['turnstile_sitekey'] ?? '')),
+            'turnstile_secret' => (string) ($raw['turnstile_secret'] ?? ''),
+            'preview_hours' => max(1, min(336, $hours > 0 ? $hours : self::DEFAULT_PREVIEW_HOURS)),
+            'new_until' => $this->validDate((string) ($raw['new_until'] ?? '')),
+        ];
+
+        return $this->settingsCache;
+    }
+
+    /** Settings that are safe to show in the admin UI: secrets are reported as set / not set only. @return array<string, mixed> */
+    public function getPublicSettings(): array
+    {
+        $s = $this->getSettings();
+
+        return [
+            'enabled' => $s['enabled'],
+            'public_build' => $s['public_build'],
+            'rollout' => $s['rollout'],
+            'allowlist' => $s['allowlist'],
+            'shopnex_url' => $s['shopnex_url'],
+            'shopnex_secret_set' => $s['shopnex_secret'] !== '',
+            'allow_http' => $s['allow_http'],
+            'turnstile_sitekey' => $s['turnstile_sitekey'],
+            'turnstile_secret_set' => $s['turnstile_secret'] !== '',
+            'preview_hours' => $s['preview_hours'],
+            'new_until' => $s['new_until'],
+            'configured' => $this->isConfigured(),
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     */
+    public function saveSettings(array $data): bool
+    {
+        if ($this->di === null || !isset($this->di['mod_service'])) {
+            throw new InformationException('Extension service is unavailable.', null, 500);
+        }
+        $current = $this->getSettings();
+
+        $url = array_key_exists('shopnex_url', $data) ? trim((string) $data['shopnex_url']) : $current['shopnex_url'];
+        $allowHttp = array_key_exists('allow_http', $data) ? $this->toBool($data['allow_http']) : $current['allow_http'];
+        if ($url !== '') {
+            $this->assertShopnexUrl($url, $allowHttp);
+        }
+
+        $secret = $current['shopnex_secret'];
+        if (isset($data['shopnex_secret']) && trim((string) $data['shopnex_secret']) !== '') {
+            $secret = trim((string) $data['shopnex_secret']);
+            if (strlen($secret) < 24) {
+                throw new InformationException('The shared secret must be at least 24 characters.', null, self::ERR_VALIDATION);
+            }
+        }
+        $turnstileSecret = $current['turnstile_secret'];
+        if (isset($data['turnstile_secret']) && trim((string) $data['turnstile_secret']) !== '') {
+            $turnstileSecret = trim((string) $data['turnstile_secret']);
+        }
+
+        $rollout = array_key_exists('rollout', $data) ? (string) $data['rollout'] : $current['rollout'];
+        if (!in_array($rollout, self::ROLLOUTS, true)) {
+            throw new InformationException('Rollout must be allowlist or everyone.', null, self::ERR_VALIDATION);
+        }
+
+        $allowlist = $current['allowlist'];
+        if (array_key_exists('allowlist', $data)) {
+            $allowlist = $this->parseIdList($data['allowlist']);
+        }
+
+        $hours = array_key_exists('preview_hours', $data) ? (int) $data['preview_hours'] : $current['preview_hours'];
+        if ($hours < 1 || $hours > 336) {
+            throw new InformationException('Preview hours must be between 1 and 336.', null, self::ERR_VALIDATION);
+        }
+
+        $newUntil = array_key_exists('new_until', $data) ? trim((string) $data['new_until']) : (string) ($current['new_until'] ?? '');
+        if ($newUntil !== '' && $this->validDate($newUntil) === null) {
+            throw new InformationException('New badge date must look like 2027-01-31.', null, self::ERR_VALIDATION);
+        }
+
+        $enabled = array_key_exists('enabled', $data) ? $this->toBool($data['enabled']) : $current['enabled'];
+        if ($enabled && ($url === '' || $secret === '')) {
+            throw new InformationException('Set the ShopNex URL and shared secret before turning Sites on.', null, self::ERR_VALIDATION);
+        }
+
+        $extService = $this->di['mod_service']('Extension');
+        $extService->setConfig([
+            'ext' => self::EXT,
+            'enabled' => $enabled,
+            'public_build' => array_key_exists('public_build', $data) ? $this->toBool($data['public_build']) : $current['public_build'],
+            'rollout' => $rollout,
+            'allowlist' => $allowlist,
+            'shopnex_url' => $url,
+            'shopnex_secret' => $secret,
+            'allow_http' => $allowHttp,
+            'turnstile_sitekey' => array_key_exists('turnstile_sitekey', $data) ? trim((string) $data['turnstile_sitekey']) : $current['turnstile_sitekey'],
+            'turnstile_secret' => $turnstileSecret,
+            'preview_hours' => $hours,
+            'new_until' => $newUntil,
+        ]);
+        $this->settingsCache = null;
+
+        return true;
+    }
+
+    public function isConfigured(): bool
+    {
+        $s = $this->getSettings();
+
+        return $s['shopnex_url'] !== '' && $s['shopnex_secret'] !== '';
+    }
+
+    /** The global switch, ignoring who is asking. */
+    public function isEnabled(): bool
+    {
+        $s = $this->getSettings();
+
+        return $s['enabled'] === true && $this->isConfigured();
+    }
+
+    public function isEnabledForClient(int $clientId): bool
+    {
+        if ($clientId <= 0 || !$this->isEnabled()) {
+            return false;
+        }
+        $s = $this->getSettings();
+        if ($s['rollout'] === 'everyone') {
+            return true;
+        }
+
+        return in_array($clientId, $s['allowlist'], true);
+    }
+
+    public function isPublicBuildEnabled(): bool
+    {
+        return $this->isEnabled() && $this->getSettings()['public_build'] === true;
+    }
+
+    public function requireEnabledForClient(int $clientId): void
+    {
+        if (!$this->isEnabledForClient($clientId)) {
+            throw new InformationException('Sites is not available', null, self::ERR_DISABLED);
+        }
+    }
+
+    public function requirePublicBuild(): void
+    {
+        if (!$this->isPublicBuildEnabled()) {
+            throw new InformationException('Sites is not available', null, self::ERR_DISABLED);
+        }
+    }
+
+    /** @return array{enabled: bool, new_until: ?string} */
+    public function clientFlag(int $clientId): array
+    {
+        $enabled = $this->isEnabledForClient($clientId);
+
+        return ['enabled' => $enabled, 'new_until' => $enabled ? $this->getSettings()['new_until'] : null];
+    }
+
+    // ---------------------------------------------------------------------
+    // Client / guest operations
+    // ---------------------------------------------------------------------
+
+    /** @return array<string, mixed> */
+    public function listForClient(int $clientId): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $rows = $this->db()->fetchAll(
+            "SELECT * FROM sites_project WHERE client_id = :cid AND status <> 'deleted' ORDER BY id DESC",
+            ['cid' => $clientId]
+        );
+
+        return ['list' => array_map(fn (array $r): array => $this->toApi($r), $rows)];
+    }
+
+    /** @return array<string, mixed> */
+    public function getForClient(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        return $this->toApi($this->requireOwnedRow($clientId, $id));
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function createPreviewForClient(int $clientId, array $data): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $input = $this->validateCreateInput($data, false);
+
+        $active = (int) $this->db()->fetchOne(
+            "SELECT COUNT(*) FROM sites_project WHERE client_id = :cid AND status IN ('preview', 'live', 'suspended')",
+            ['cid' => $clientId]
+        );
+        if ($active >= self::MAX_PREVIEWS_PER_CLIENT) {
+            throw new InformationException('You have reached the limit of active sites. Delete a preview first.', null, self::ERR_LIMIT);
+        }
+
+        $owner = $this->ownerForClient($clientId);
+        $row = $this->provisionPreview($input, $clientId, $owner, null, null);
+
+        return $this->toApi($row);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array{project_no: int, preview_url: ?string, hours_left: ?int, claim_token: string}
+     */
+    public function createGuestPreview(string $ip, array $data): array
+    {
+        $this->requirePublicBuild();
+        $input = $this->validateCreateInput($data, true);
+
+        if (!$this->verifyTurnstile((string) ($data['turnstile_token'] ?? ''), $ip)) {
+            throw new InformationException('Human check failed. Please try again.', null, self::ERR_TURNSTILE);
+        }
+
+        $ipHash = hash('sha256', 'sites-ip|' . $ip);
+        $since = $this->utc($this->now() - 86400);
+        $recent = (int) $this->db()->fetchOne(
+            'SELECT COUNT(*) FROM sites_project WHERE created_ip_hash = :h AND created_at >= :since',
+            ['h' => $ipHash, 'since' => $since]
+        );
+        if ($recent >= self::GUEST_PREVIEWS_PER_IP_PER_DAY) {
+            throw new InformationException('Too many previews today. Please try again tomorrow or log in.', null, self::ERR_LIMIT);
+        }
+
+        $claimToken = bin2hex(random_bytes(24));
+        $row = $this->provisionPreview($input, null, null, hash('sha256', $claimToken), $ipHash);
+
+        $api = $this->toApi($row);
+
+        return [
+            'project_no' => (int) $row['project_no'],
+            'preview_url' => $api['preview_url'],
+            'hours_left' => $api['hours_left'],
+            'claim_token' => $claimToken,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function claim(int $clientId, string $claimToken): array
+    {
+        $this->requireEnabledForClient($clientId);
+        if (!preg_match('/^[a-f0-9]{48}$/', $claimToken)) {
+            throw new InformationException('This preview can no longer be claimed.', null, self::ERR_NOT_FOUND);
+        }
+        $row = $this->db()->fetchRow(
+            "SELECT * FROM sites_project WHERE claim_token_hash = :h AND client_id IS NULL AND status = 'preview' LIMIT 1",
+            ['h' => hash('sha256', $claimToken)]
+        );
+        if ($row === null || $this->effectiveStatus($row) !== 'preview' || (string) ($row['shopnex_shop_id'] ?? '') === '') {
+            throw new InformationException('This preview can no longer be claimed.', null, self::ERR_NOT_FOUND);
+        }
+
+        $owner = $this->ownerForClient($clientId);
+        try {
+            $this->shopnex()->claim((string) $row['shopnex_shop_id'], $owner, 'claim-' . $row['id']);
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+
+        $this->db()->execute(
+            'UPDATE sites_project SET client_id = :cid, claim_token_hash = NULL, updated_at = :now WHERE id = :id AND client_id IS NULL',
+            ['cid' => $clientId, 'now' => $this->utc(), 'id' => $row['id']]
+        );
+
+        return $this->toApi($this->requireOwnedRow($clientId, (int) $row['id']));
+    }
+
+    /** @return array{url: string, expires_in: int} */
+    public function ssoLink(int $clientId, int $id, string $target): array
+    {
+        $this->requireEnabledForClient($clientId);
+        if (!in_array($target, ['builder', 'admin'], true)) {
+            throw new InformationException('Unknown target.', null, self::ERR_VALIDATION);
+        }
+        $row = $this->requireOwnedRow($clientId, $id);
+        $status = $this->effectiveStatus($row);
+        if (!in_array($status, ['preview', 'live'], true) || (string) ($row['shopnex_shop_id'] ?? '') === '') {
+            throw new InformationException('This site cannot be opened right now.', null, self::ERR_STATE);
+        }
+
+        $owner = $this->ownerForClient($clientId);
+        $slug = (string) ($row['slug'] ?: 'p' . $row['project_no']);
+        $next = $target === 'admin' ? '/admin' : '/builder/' . $slug;
+
+        $client = $this->shopnex();
+        $token = $client->ssoToken([
+            'shop_id' => (string) $row['shopnex_shop_id'],
+            'email' => $owner['email'],
+            'name' => $owner['name'],
+            'role' => 'owner',
+        ]);
+
+        return ['url' => $client->ssoUrl($token, $next), 'expires_in' => ShopnexClient::SSO_TTL_SECONDS];
+    }
+
+    /**
+     * @return array{domain: string, own: bool, registered: bool, available: bool, price: ?float}
+     */
+    public function domainCheck(int $clientId, string $domain): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $domain = $this->validateDomain($domain);
+        [$sld, $tld] = explode('.', $domain, 2);
+
+        $available = false;
+        $price = null;
+        if ($this->di !== null && isset($this->di['api_guest'])) {
+            try {
+                $guest = $this->di['api_guest'];
+                $available = (bool) $guest->servicedomain_check(['sld' => $sld, 'tld' => '.' . $tld]);
+                if ($available) {
+                    foreach ((array) $guest->servicedomain_tlds([]) as $t) {
+                        if (is_array($t) && ltrim((string) ($t['tld'] ?? ''), '.') === $tld && isset($t['price_registration'])) {
+                            $price = (float) $t['price_registration'];
+                            break;
+                        }
+                    }
+                }
+            } catch (\Throwable $e) {
+                self::log($this->di, 'Sites domain_check failed for ' . $domain . ': ' . $e->getMessage());
+                throw new InformationException('Domain check is unavailable right now. Try again in a minute.', null, self::ERR_UNAVAILABLE);
+            }
+        }
+
+        return [
+            'domain' => $domain,
+            'own' => !$available,
+            'registered' => !$available,
+            'available' => $available,
+            'price' => $price,
+        ];
+    }
+
+    /**
+     * @return array{domain: string, status: string, records: list<array<string, string>>}
+     */
+    public function domainAttach(int $clientId, int $id, string $domain): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $domain = $this->validateDomain($domain);
+        if ($this->effectiveStatus($row) !== 'live' || (string) ($row['shopnex_shop_id'] ?? '') === '') {
+            throw new InformationException('Go live with a plan before connecting a domain.', null, self::ERR_STATE);
+        }
+        $taken = $this->db()->fetchOne(
+            "SELECT COUNT(*) FROM sites_project WHERE domain = :d AND id <> :id AND status <> 'deleted'",
+            ['d' => $domain, 'id' => $id]
+        );
+        if ((int) $taken > 0) {
+            throw new InformationException('This domain is already connected to another site.', null, self::ERR_STATE);
+        }
+
+        try {
+            $res = $this->shopnex()->addDomain((string) $row['shopnex_shop_id'], $domain, 'domain-' . $id . '-' . bin2hex(random_bytes(4)));
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+
+        $status = $this->normalizeDomainStatus((string) ($res['status'] ?? 'pending'));
+        $this->db()->execute(
+            'UPDATE sites_project SET domain = :d, domain_status = :s, updated_at = :now WHERE id = :id',
+            ['d' => $domain, 's' => $status, 'now' => $this->utc(), 'id' => $id]
+        );
+
+        return ['domain' => $domain, 'status' => $status, 'records' => $this->normalizeRecords($res['records'] ?? [])];
+    }
+
+    /**
+     * @return array{domain: string, status: string, records: list<array<string, string>>}
+     */
+    public function domainStatus(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $domain = (string) ($row['domain'] ?? '');
+        if ($domain === '' || (string) ($row['shopnex_shop_id'] ?? '') === '') {
+            return ['domain' => '', 'status' => 'none', 'records' => []];
+        }
+
+        try {
+            $res = $this->shopnex()->getDomain((string) $row['shopnex_shop_id'], $domain);
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+        $status = $this->normalizeDomainStatus((string) ($res['status'] ?? 'pending'));
+        if ($status !== $row['domain_status']) {
+            $this->db()->execute(
+                'UPDATE sites_project SET domain_status = :s, updated_at = :now WHERE id = :id',
+                ['s' => $status, 'now' => $this->utc(), 'id' => $id]
+            );
+        }
+
+        return ['domain' => $domain, 'status' => $status, 'records' => $this->normalizeRecords($res['records'] ?? [])];
+    }
+
+    /** @return array<string, mixed> */
+    public function usage(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        $today = gmdate('Y-m-d', $this->now());
+
+        if ($shopId !== '') {
+            try {
+                $res = $this->shopnex()->usage($shopId, 7);
+                $builds = max(0, (int) ($res['ai_builds_today'] ?? 0));
+                $edits = max(0, (int) ($res['ai_edits_today'] ?? 0));
+                $this->saveUsageDay($id, $today, $builds, $edits);
+
+                return [
+                    'ai_builds_today' => $builds,
+                    'ai_builds_limit' => isset($res['ai_builds_limit']) ? (int) $res['ai_builds_limit'] : null,
+                    'ai_edits_today' => $edits,
+                    'ai_edits_limit' => isset($res['ai_edits_limit']) ? (int) $res['ai_edits_limit'] : null,
+                    'visitors_7d' => isset($res['visitors_7d']) ? (int) $res['visitors_7d'] : null,
+                    'orders_7d' => isset($res['orders_7d']) ? (int) $res['orders_7d'] : null,
+                    'history' => $this->usageHistory($id),
+                ];
+            } catch (ShopnexException $e) {
+                self::log($this->di, 'Sites usage fell back to stored numbers for project #' . $id . ': ' . $e->getErrorCode());
+            }
+        }
+
+        $todayRow = $this->db()->fetchRow('SELECT ai_builds, ai_edits FROM sites_usage WHERE project_id = :p AND day = :d', ['p' => $id, 'd' => $today]);
+
+        return [
+            'ai_builds_today' => (int) ($todayRow['ai_builds'] ?? 0),
+            'ai_builds_limit' => null,
+            'ai_edits_today' => (int) ($todayRow['ai_edits'] ?? 0),
+            'ai_edits_limit' => null,
+            'visitors_7d' => null,
+            'orders_7d' => null,
+            'history' => $this->usageHistory($id),
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function rename(int $clientId, int $id, string $name): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $this->requireOwnedRow($clientId, $id);
+        $name = $this->validateName($name);
+        if ($name === '') {
+            throw new InformationException('Please enter a name.', null, self::ERR_VALIDATION);
+        }
+        $this->db()->execute(
+            'UPDATE sites_project SET name = :n, updated_at = :now WHERE id = :id AND client_id = :cid',
+            ['n' => $name, 'now' => $this->utc(), 'id' => $id, 'cid' => $clientId]
+        );
+
+        return $this->toApi($this->requireOwnedRow($clientId, $id));
+    }
+
+    /** @return array{ok: bool} */
+    public function deletePreview(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $status = $this->effectiveStatus($row);
+        if (!in_array($status, ['preview', 'expired'], true) || (int) ($row['order_id'] ?? 0) > 0) {
+            throw new InformationException('Only a preview can be deleted. Contact support for a live site.', null, self::ERR_STATE);
+        }
+
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId !== '') {
+            try {
+                $this->shopnex()->deleteShop($shopId, 'delete-' . $id . '-' . bin2hex(random_bytes(4)));
+            } catch (ShopnexException $e) {
+                if ($e->getHttpStatus() !== 404) {
+                    throw $this->customerError($e);
+                }
+            }
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET status = 'deleted', updated_at = :now WHERE id = :id AND client_id = :cid",
+            ['now' => $this->utc(), 'id' => $id, 'cid' => $clientId]
+        );
+
+        return ['ok' => true];
+    }
+
+    /**
+     * Plans for the go-live step, read from products that carry config sites_plan.
+     *
+     * @return array{list: list<array<string, mixed>>}
+     */
+    public function plans(): array
+    {
+        $rows = $this->db()->fetchAll(
+            "SELECT p.id, p.title, p.config, p.status, pp.type AS pay_type, pp.once_price, pp.a_price, pp.a_enabled
+             FROM product p LEFT JOIN product_payment pp ON pp.id = p.product_payment_id
+             WHERE p.type = 'custom' AND p.status = 'enabled' ORDER BY p.id ASC"
+        );
+        $currency = (string) ($this->db()->fetchOne('SELECT code FROM currency WHERE is_default = 1 LIMIT 1') ?: 'BDT');
+
+        $list = [];
+        foreach ($rows as $r) {
+            $cfg = json_decode((string) ($r['config'] ?? ''), true);
+            $key = is_array($cfg) ? (string) ($cfg['sites_plan'] ?? '') : '';
+            if (!in_array($key, self::PLANS, true)) {
+                continue;
+            }
+            $price = (float) ($r['a_price'] ?? 0);
+            if ($price <= 0 && (string) ($r['pay_type'] ?? '') === 'once') {
+                $price = (float) ($r['once_price'] ?? 0);
+            }
+            $features = [];
+            foreach ((array) ($cfg['sites_features'] ?? []) as $f) {
+                if (is_string($f) && $f !== '') {
+                    $features[] = $f;
+                }
+            }
+            $list[] = [
+                'key' => $key,
+                'product_id' => (int) $r['id'],
+                'name' => (string) $r['title'],
+                'description' => (string) ($cfg['sites_description'] ?? ''),
+                'price' => $price,
+                'currency' => $currency,
+                'period' => '1Y',
+                'features' => $features,
+            ];
+        }
+
+        return ['list' => $list];
+    }
+
+    // ---------------------------------------------------------------------
+    // Admin operations
+    // ---------------------------------------------------------------------
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     */
+    public function adminList(array $data): array
+    {
+        $page = max(1, (int) ($data['page'] ?? 1));
+        $perPage = max(1, min(100, (int) ($data['per_page'] ?? 25)));
+        $where = ['1 = 1'];
+        $params = [];
+        $status = (string) ($data['status'] ?? '');
+        if ($status !== '') {
+            if (!in_array($status, ['preview', 'live', 'suspended', 'expired', 'deleted'], true)) {
+                throw new InformationException('Unknown status filter.', null, self::ERR_VALIDATION);
+            }
+            $where[] = 'status = :status';
+            $params['status'] = $status;
+        }
+        $q = trim((string) ($data['q'] ?? ''));
+        if ($q !== '') {
+            $where[] = '(name LIKE :q OR domain LIKE :q OR CAST(project_no AS CHAR) = :exact OR CAST(client_id AS CHAR) = :exact)';
+            $params['q'] = '%' . str_replace(['%', '_', '\\'], '', $q) . '%';
+            $params['exact'] = $q;
+        }
+        $whereSql = implode(' AND ', $where);
+        $total = (int) $this->db()->fetchOne('SELECT COUNT(*) FROM sites_project WHERE ' . $whereSql, $params);
+        $rows = $this->db()->fetchAll(
+            'SELECT * FROM sites_project WHERE ' . $whereSql . ' ORDER BY id DESC LIMIT ' . $perPage . ' OFFSET ' . (($page - 1) * $perPage),
+            $params
+        );
+
+        return [
+            'list' => array_map(fn (array $r): array => $this->toApi($r) + ['client_id' => $r['client_id'] !== null ? (int) $r['client_id'] : null], $rows),
+            'total' => $total,
+            'page' => $page,
+            'per_page' => $perPage,
+        ];
+    }
+
+    /** @return array<string, mixed> */
+    public function adminGet(int $id): array
+    {
+        $row = $this->requireRow($id);
+
+        return $this->toApi($row) + ['client_id' => $row['client_id'] !== null ? (int) $row['client_id'] : null];
+    }
+
+    /** @return array<string, mixed> */
+    public function adminSuspend(int $id): array
+    {
+        $row = $this->requireRow($id);
+        if (!in_array((string) $row['status'], ['live', 'preview'], true)) {
+            throw new InformationException('Only a live or preview site can be suspended.', null, self::ERR_STATE);
+        }
+        $this->callShopnexNow($row, 'suspend');
+        $this->setStatus($id, 'suspended');
+
+        return $this->adminGet($id);
+    }
+
+    /** @return array<string, mixed> */
+    public function adminUnsuspend(int $id): array
+    {
+        $row = $this->requireRow($id);
+        if ((string) $row['status'] !== 'suspended') {
+            throw new InformationException('This site is not suspended.', null, self::ERR_STATE);
+        }
+        $this->callShopnexNow($row, 'unsuspend');
+        $this->setStatus($id, (int) ($row['order_id'] ?? 0) > 0 ? 'live' : 'preview');
+
+        return $this->adminGet($id);
+    }
+
+    /** @return array<string, mixed> */
+    public function adminExtendPreview(int $id, int $hours): array
+    {
+        $row = $this->requireRow($id);
+        if ($hours < 1 || $hours > 720) {
+            throw new InformationException('Hours must be between 1 and 720.', null, self::ERR_VALIDATION);
+        }
+        if (!in_array((string) $row['status'], ['preview', 'expired'], true)) {
+            throw new InformationException('Only a preview can be extended.', null, self::ERR_STATE);
+        }
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId === '') {
+            throw new InformationException('This project has no ShopNex site yet.', null, self::ERR_STATE);
+        }
+        try {
+            $res = $this->shopnex()->extendPreview($shopId, $hours, 'extend-' . $id . '-' . bin2hex(random_bytes(4)));
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+        $expires = $this->parseIso((string) ($res['trial_ends_at'] ?? ''));
+        if ($expires === null) {
+            $expires = max($this->now(), $this->parseSql((string) ($row['preview_expires_at'] ?? '')) ?? 0) + $hours * 3600;
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET status = 'preview', preview_expires_at = :e, updated_at = :now WHERE id = :id",
+            ['e' => $this->utc($expires), 'now' => $this->utc(), 'id' => $id]
+        );
+
+        return $this->adminGet($id);
+    }
+
+    /** @return array{ok: bool, version: string} */
+    public function testConnection(): array
+    {
+        try {
+            $res = $this->shopnex()->health();
+        } catch (ShopnexException $e) {
+            throw new InformationException('ShopNex did not accept the connection: ' . $e->getErrorCode(), null, self::ERR_UNAVAILABLE);
+        }
+
+        return ['ok' => (bool) ($res['ok'] ?? false), 'version' => (string) ($res['version'] ?? '')];
+    }
+
+    /** @return array<string, mixed> */
+    public function adminJobs(int $limit = 50): array
+    {
+        $limit = max(1, min(200, $limit));
+        $rows = $this->db()->fetchAll(
+            "SELECT id, project_id, action, status, attempts, last_error, next_attempt_at, created_at FROM sites_job ORDER BY (status = 'pending') DESC, id DESC LIMIT " . $limit
+        );
+
+        return ['list' => $rows];
+    }
+
+    /** @return array{ok: bool} */
+    public function adminRetryJob(int $jobId): array
+    {
+        $n = $this->db()->execute(
+            "UPDATE sites_job SET status = 'pending', attempts = 0, next_attempt_at = :now, updated_at = :now WHERE id = :id AND status = 'failed'",
+            ['now' => $this->utc(), 'id' => $jobId]
+        );
+        if ($n < 1) {
+            throw new InformationException('Only a failed job can be retried.', null, self::ERR_STATE);
+        }
+
+        return ['ok' => true];
+    }
+
+    /**
+     * Idempotently create the three plan products (disabled and hidden, no price) through the normal admin product API.
+     * Existing products are never modified.
+     *
+     * @return array{created: list<string>, existing: list<string>}
+     */
+    public function createPlanProducts(): array
+    {
+        if ($this->di === null || !isset($this->di['api_admin'])) {
+            throw new InformationException('The admin API is unavailable.', null, 500);
+        }
+        $api = $this->di['api_admin'];
+
+        $existing = [];
+        foreach ($this->db()->fetchAll("SELECT config FROM product WHERE type = 'custom'") as $r) {
+            $cfg = json_decode((string) ($r['config'] ?? ''), true);
+            if (is_array($cfg) && in_array((string) ($cfg['sites_plan'] ?? ''), self::PLANS, true)) {
+                $existing[(string) $cfg['sites_plan']] = true;
+            }
+        }
+
+        $definitions = [
+            'business' => ['title' => 'Business Site', 'features' => ['Subdomain and custom domain', 'Pages and contact form', 'AI edits every day']],
+            'store' => ['title' => 'Online Store', 'features' => ['Products and orders', 'COD and mobile wallets', 'Courier support']],
+            'store_pro' => ['title' => 'Store Pro', 'features' => ['More products and staff', 'More AI edits', 'Custom sections']],
+        ];
+
+        $categoryId = $this->ensureProductCategory($api);
+        $created = [];
+        $found = [];
+        foreach ($definitions as $key => $def) {
+            if (isset($existing[$key])) {
+                $found[] = $key;
+                continue;
+            }
+            $productId = (int) $api->product_prepare([
+                'title' => $def['title'],
+                'type' => 'custom',
+                'product_category_id' => $categoryId,
+            ]);
+            $api->product_update([
+                'id' => $productId,
+                'status' => 'disabled',
+                'hidden' => 1,
+                'config' => ['sites_plan' => $key, 'sites_features' => $def['features']],
+            ]);
+            $created[] = $key;
+        }
+
+        return ['created' => $created, 'existing' => $found];
+    }
+
+    // ---------------------------------------------------------------------
+    // Events (every hook is wrapped so a ShopNex or module fault can never break order or cron processing)
+    // ---------------------------------------------------------------------
+
+    public static function onAfterAdminOrderActivate(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'activate');
+    }
+
+    public static function onAfterAdminOrderSuspend(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'suspend');
+    }
+
+    public static function onAfterAdminOrderUnsuspend(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'unsuspend');
+    }
+
+    public static function onAfterAdminOrderCancel(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'cancel');
+    }
+
+    public static function onBeforeAdminCronRun(\Box_Event $event): void
+    {
+        $di = $event->getDi();
+        if ($di === null || !isset($di['mod_service'])) {
+            return;
+        }
+        try {
+            $service = $di['mod_service']('Sites');
+            if ($service instanceof self) {
+                $service->runCron();
+            }
+        } catch (\Throwable $e) {
+            self::log($di, 'Sites cron hook failed: ' . $e->getMessage());
+        }
+    }
+
+    private static function dispatchOrderEvent(\Box_Event $event, string $kind): void
+    {
+        $di = $event->getDi();
+        if ($di === null || !isset($di['mod_service'])) {
+            return;
+        }
+        $params = $event->getParameters();
+        $orderId = (int) (is_array($params) ? ($params['id'] ?? 0) : 0);
+        if ($orderId <= 0) {
+            return;
+        }
+        try {
+            $service = $di['mod_service']('Sites');
+            if ($service instanceof self) {
+                $service->handleOrderEvent($orderId, $kind);
+            }
+        } catch (\Throwable $e) {
+            self::log($di, 'Sites order ' . $kind . ' hook failed for order #' . $orderId . ': ' . $e->getMessage());
+        }
+    }
+
+    /**
+     * React to an order lifecycle change. Never throws for ShopNex faults: the change is applied locally and a retry
+     * job is queued.
+     */
+    public function handleOrderEvent(int $orderId, string $kind): void
+    {
+        if ($kind === 'activate') {
+            $this->onOrderActivated($orderId);
+
+            return;
+        }
+
+        $project = $this->db()->fetchRow('SELECT * FROM sites_project WHERE order_id = :o ORDER BY id DESC LIMIT 1', ['o' => $orderId]);
+        if ($project === null) {
+            return;
+        }
+        $id = (int) $project['id'];
+
+        switch ($kind) {
+            case 'suspend':
+                $this->setStatus($id, 'suspended');
+                $this->syncOrQueue($project, 'suspend', []);
+                break;
+            case 'unsuspend':
+                $this->setStatus($id, 'live');
+                $this->syncOrQueue($project, 'unsuspend', []);
+                break;
+            case 'cancel':
+                $this->setStatus($id, 'deleted');
+                $this->syncOrQueue($project, 'terminate', []);
+                break;
+        }
+    }
+
+    private function onOrderActivated(int $orderId): void
+    {
+        $order = $this->db()->fetchRow('SELECT id, client_id, product_id, config FROM client_order WHERE id = :id', ['id' => $orderId]);
+        if ($order === null) {
+            return;
+        }
+        $product = $this->db()->fetchRow('SELECT config FROM product WHERE id = :id', ['id' => $order['product_id']]);
+        $productCfg = $product !== null ? json_decode((string) ($product['config'] ?? ''), true) : null;
+        $plan = is_array($productCfg) ? (string) ($productCfg['sites_plan'] ?? '') : '';
+        if (!in_array($plan, self::PLANS, true)) {
+            return;
+        }
+
+        $orderCfg = json_decode((string) ($order['config'] ?? ''), true);
+        $projectId = is_array($orderCfg) ? (int) ($orderCfg['sites_project_id'] ?? 0) : 0;
+        if ($projectId <= 0) {
+            self::log($this->di, 'Sites plan order #' . $orderId . ' has no sites_project_id; nothing to activate.');
+
+            return;
+        }
+
+        $project = $this->requireRowOrNull($projectId);
+        if ($project === null || (int) ($project['client_id'] ?? 0) !== (int) $order['client_id']) {
+            self::log($this->di, 'Sites plan order #' . $orderId . ' does not match an owned project; ignored.');
+
+            return;
+        }
+        $linked = (int) ($project['order_id'] ?? 0);
+        if ($linked > 0 && $linked !== $orderId && in_array((string) $project['status'], ['live', 'suspended'], true)) {
+            self::log($this->di, 'Sites project #' . $projectId . ' already has order #' . $linked . '; order #' . $orderId . ' left unlinked.');
+
+            return;
+        }
+        if ((string) $project['status'] === 'deleted') {
+            self::log($this->di, 'Sites project #' . $projectId . ' was deleted; order #' . $orderId . ' needs manual handling.');
+
+            return;
+        }
+
+        $slug = is_array($orderCfg) && is_string($orderCfg['sites_slug'] ?? null) && preg_match(self::SLUG_REGEX, $orderCfg['sites_slug']) === 1
+            ? $orderCfg['sites_slug'] : null;
+        $domain = is_array($orderCfg) && is_string($orderCfg['sites_domain'] ?? null) && preg_match(self::DOMAIN_REGEX, strtolower($orderCfg['sites_domain'])) === 1
+            ? strtolower($orderCfg['sites_domain']) : null;
+
+        $this->db()->execute(
+            "UPDATE sites_project SET status = 'live', order_id = :o, plan = :p, preview_expires_at = NULL, updated_at = :now WHERE id = :id",
+            ['o' => $orderId, 'p' => $plan, 'now' => $this->utc(), 'id' => $projectId]
+        );
+        $this->syncOrQueue($project, 'activate', [
+            'plan' => $plan,
+            'order_id' => $orderId,
+            'slug' => $slug,
+            'custom_domain' => $domain,
+        ]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Cron: retry queue and preview expiry
+    // ---------------------------------------------------------------------
+
+    /** @return array{expired: int, jobs_done: int, jobs_retry: int, jobs_failed: int} */
+    public function runCron(): array
+    {
+        $expired = $this->db()->execute(
+            "UPDATE sites_project SET status = 'expired', updated_at = :now
+             WHERE status = 'preview' AND preview_expires_at IS NOT NULL AND preview_expires_at < :now",
+            ['now' => $this->utc()]
+        );
+
+        $stats = ['expired' => $expired, 'jobs_done' => 0, 'jobs_retry' => 0, 'jobs_failed' => 0];
+        if (!$this->isConfigured()) {
+            return $stats;
+        }
+
+        $due = $this->db()->fetchAll(
+            "SELECT * FROM sites_job WHERE status = 'pending' AND next_attempt_at <= :now ORDER BY id ASC LIMIT " . self::JOB_BATCH,
+            ['now' => $this->utc()]
+        );
+        foreach ($due as $job) {
+            $leased = $this->db()->execute(
+                "UPDATE sites_job SET next_attempt_at = :lease, updated_at = :now WHERE id = :id AND status = 'pending' AND next_attempt_at = :seen",
+                [
+                    'lease' => $this->utc($this->now() + self::JOB_LEASE_SECONDS),
+                    'now' => $this->utc(),
+                    'id' => $job['id'],
+                    'seen' => $job['next_attempt_at'],
+                ]
+            );
+            if ($leased !== 1) {
+                continue;
+            }
+            $outcome = $this->runJob($job);
+            $stats['jobs_' . $outcome]++;
+        }
+
+        return $stats;
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     * @return 'done'|'retry'|'failed'
+     */
+    private function runJob(array $job): string
+    {
+        $jobId = (int) $job['id'];
+        $attempts = (int) $job['attempts'] + 1;
+        $project = $this->requireRowOrNull((int) $job['project_id']);
+        $payload = json_decode((string) ($job['payload'] ?? ''), true);
+        $payload = is_array($payload) ? $payload : [];
+
+        if ($project === null || (string) ($project['shopnex_shop_id'] ?? '') === '') {
+            $this->finishJob($jobId, 'failed', $attempts, 'Project or ShopNex site not found');
+
+            return 'failed';
+        }
+
+        try {
+            $res = $this->performRemote($project, (string) $job['action'], $payload, 'job-' . $jobId);
+            $this->applyShopResponse((int) $project['id'], (string) $job['action'], $res);
+            $this->finishJob($jobId, 'done', $attempts, null);
+
+            return 'done';
+        } catch (ShopnexException $e) {
+            $final = !$e->isRetryable() || $attempts >= self::MAX_JOB_ATTEMPTS;
+            if ($final) {
+                self::log($this->di, 'Sites job #' . $jobId . ' (' . $job['action'] . ') failed for good: ' . $e->getErrorCode());
+                $this->finishJob($jobId, 'failed', $attempts, $e->getErrorCode() . ': ' . $e->getMessage());
+
+                return 'failed';
+            }
+            $wait = self::JOB_BACKOFF_MINUTES[min($attempts, count(self::JOB_BACKOFF_MINUTES)) - 1] * 60;
+            $this->db()->execute(
+                "UPDATE sites_job SET attempts = :a, last_error = :err, next_attempt_at = :next, updated_at = :now WHERE id = :id",
+                [
+                    'a' => $attempts,
+                    'err' => mb_substr($e->getErrorCode() . ': ' . $e->getMessage(), 0, 250),
+                    'next' => $this->utc($this->now() + $wait),
+                    'now' => $this->utc(),
+                    'id' => $jobId,
+                ]
+            );
+
+            return 'retry';
+        } catch (\Throwable $e) {
+            self::log($this->di, 'Sites job #' . $jobId . ' crashed: ' . $e->getMessage());
+            $this->finishJob($jobId, 'failed', $attempts, 'internal error');
+
+            return 'failed';
+        }
+    }
+
+    // ---------------------------------------------------------------------
+    // Internals
+    // ---------------------------------------------------------------------
+
+    /**
+     * Try the remote call now; on any failure queue it so it is retried by cron. Never throws for ShopNex faults.
+     *
+     * @param array<string, mixed> $project
+     * @param array<string, mixed> $payload
+     */
+    private function syncOrQueue(array $project, string $action, array $payload): void
+    {
+        $id = (int) $project['id'];
+        if ((string) ($project['shopnex_shop_id'] ?? '') === '' || !$this->isConfigured()) {
+            self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued: ShopNex site or settings missing.');
+            $this->enqueueJob($id, $action, $payload, 'Not configured');
+
+            return;
+        }
+        try {
+            $res = $this->performRemote($project, $action, $payload, $action . '-' . $id . '-' . bin2hex(random_bytes(6)));
+            $this->applyShopResponse($id, $action, $res);
+        } catch (ShopnexException $e) {
+            self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued after ShopNex error: ' . $e->getErrorCode());
+            $this->enqueueJob($id, $action, $payload, $e->getErrorCode() . ': ' . $e->getMessage());
+        } catch (\InvalidArgumentException $e) {
+            self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued: ' . $e->getMessage());
+            $this->enqueueJob($id, $action, $payload, $e->getMessage());
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $project
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function performRemote(array $project, string $action, array $payload, string $key): array
+    {
+        $client = $this->shopnex();
+        $shopId = (string) $project['shopnex_shop_id'];
+
+        return match ($action) {
+            'activate' => $client->activate(
+                $shopId,
+                (string) ($payload['plan'] ?? ''),
+                (int) ($payload['order_id'] ?? 0),
+                isset($payload['slug']) ? (string) $payload['slug'] : null,
+                isset($payload['custom_domain']) ? (string) $payload['custom_domain'] : null,
+                $key
+            ),
+            'suspend' => $client->suspend($shopId, $key),
+            'unsuspend' => $client->unsuspend($shopId, $key),
+            'terminate' => $client->terminate($shopId, $key),
+            'plan' => $client->changePlan($shopId, (string) ($payload['plan'] ?? ''), $key),
+            default => throw new \InvalidArgumentException('Unknown job action ' . $action),
+        };
+    }
+
+    /** @param array<string, mixed> $res */
+    private function applyShopResponse(int $projectId, string $action, array $res): void
+    {
+        if ($action !== 'activate') {
+            return;
+        }
+        $liveUrl = isset($res['live_url']) && is_string($res['live_url']) ? mb_substr($res['live_url'], 0, 255) : null;
+        $slug = isset($res['slug']) && is_string($res['slug']) ? mb_substr($res['slug'], 0, 64) : null;
+        $this->db()->execute(
+            'UPDATE sites_project SET live_url = COALESCE(:l, live_url), slug = COALESCE(:s, slug), updated_at = :now WHERE id = :id',
+            ['l' => $liveUrl, 's' => $slug, 'now' => $this->utc(), 'id' => $projectId]
+        );
+    }
+
+    /** @param array<string, mixed> $payload */
+    private function enqueueJob(int $projectId, string $action, array $payload, string $error): void
+    {
+        $now = $this->utc();
+        $this->db()->execute(
+            "INSERT INTO sites_job (project_id, action, payload, status, attempts, last_error, next_attempt_at, created_at, updated_at)
+             VALUES (:p, :a, :pl, 'pending', 0, :e, :next, :now, :now)",
+            [
+                'p' => $projectId,
+                'a' => $action,
+                'pl' => (string) json_encode($payload, JSON_UNESCAPED_SLASHES),
+                'e' => mb_substr($error, 0, 250),
+                'next' => $this->utc($this->now() + 60),
+                'now' => $now,
+            ]
+        );
+    }
+
+    private function finishJob(int $jobId, string $status, int $attempts, ?string $error): void
+    {
+        $this->db()->execute(
+            'UPDATE sites_job SET status = :s, attempts = :a, last_error = :e, updated_at = :now WHERE id = :id',
+            ['s' => $status, 'a' => $attempts, 'e' => $error !== null ? mb_substr($error, 0, 250) : null, 'now' => $this->utc(), 'id' => $jobId]
+        );
+    }
+
+    /**
+     * Admin actions are synchronous so the admin sees the failure instead of getting a silent queue.
+     *
+     * @param array<string, mixed> $row
+     */
+    private function callShopnexNow(array $row, string $action): void
+    {
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId === '') {
+            return;
+        }
+        try {
+            $this->performRemote($row, $action, [], $action . '-' . $row['id'] . '-' . bin2hex(random_bytes(4)));
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+    }
+
+    /**
+     * Create the local row, then the ShopNex shop. A row whose provisioning failed is removed again, so no half-made
+     * project is left behind.
+     *
+     * @param array{kind: string, name: string, prompt: string, language: string} $input
+     * @param array{ref: string, email: string, name: string}|null $owner
+     * @return array<string, mixed>
+     */
+    private function provisionPreview(array $input, ?int $clientId, ?array $owner, ?string $claimHash, ?string $ipHash): array
+    {
+        $hours = $this->getSettings()['preview_hours'];
+        $now = $this->now();
+        $id = 0;
+        $projectNo = 0;
+        for ($attempt = 0; $attempt < 6; $attempt++) {
+            $projectNo = $this->nextProjectNo();
+            try {
+                $this->db()->execute(
+                    "INSERT INTO sites_project (client_id, project_no, kind, name, prompt, language, status, preview_expires_at, claim_token_hash, created_ip_hash, created_at, updated_at)
+                     VALUES (:cid, :no, :kind, :name, :prompt, :lang, 'preview', :exp, :claim, :ip, :now, :now)",
+                    [
+                        'cid' => $clientId,
+                        'no' => $projectNo,
+                        'kind' => $input['kind'],
+                        'name' => $input['name'],
+                        'prompt' => $input['prompt'],
+                        'lang' => $input['language'],
+                        'exp' => $this->utc($now + $hours * 3600),
+                        'claim' => $claimHash,
+                        'ip' => $ipHash,
+                        'now' => $this->utc($now),
+                    ]
+                );
+                $id = $this->db()->lastInsertId();
+                break;
+            } catch (\Throwable $e) {
+                if (!self::isDuplicateKey($e) || $attempt === 5) {
+                    throw $e;
+                }
+            }
+        }
+
+        try {
+            $shop = $this->shopnex()->createShop([
+                'project_no' => $projectNo,
+                'kind' => $input['kind'],
+                'name' => $input['name'],
+                'prompt' => $input['prompt'],
+                'language' => $input['language'],
+                'currency' => 'BDT',
+                'trial_hours' => $hours,
+                'owner' => $owner,
+            ], 'create-' . $projectNo);
+        } catch (ShopnexException $e) {
+            $this->db()->execute('DELETE FROM sites_project WHERE id = :id', ['id' => $id]);
+            self::log($this->di, 'Sites create_preview failed for project_no ' . $projectNo . ': ' . $e->getErrorCode());
+            throw $this->customerError($e);
+        }
+
+        if ((string) ($shop['shop_id'] ?? '') === '') {
+            $this->db()->execute('DELETE FROM sites_project WHERE id = :id', ['id' => $id]);
+            throw new InformationException('The site could not be created. Please try again in a minute.', null, self::ERR_UNAVAILABLE);
+        }
+
+        $expires = $this->parseIso((string) ($shop['trial_ends_at'] ?? ''));
+        $this->db()->execute(
+            'UPDATE sites_project SET shopnex_shop_id = :sid, slug = :slug, preview_url = :url, preview_expires_at = :exp, updated_at = :now WHERE id = :id',
+            [
+                'sid' => mb_substr((string) ($shop['shop_id'] ?? ''), 0, 64),
+                'slug' => isset($shop['slug']) ? mb_substr((string) $shop['slug'], 0, 64) : null,
+                'url' => isset($shop['preview_url']) ? mb_substr((string) $shop['preview_url'], 0, 255) : null,
+                'exp' => $this->utc($expires ?? ($now + $hours * 3600)),
+                'now' => $this->utc(),
+                'id' => $id,
+            ]
+        );
+        return $this->requireRow($id);
+    }
+
+    private function nextProjectNo(): int
+    {
+        $max = (int) $this->db()->fetchOne('SELECT COALESCE(MAX(project_no), 10000) FROM sites_project');
+
+        return max(10000, $max) + random_int(1, 37);
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array{kind: string, name: string, prompt: string, language: string}
+     */
+    private function validateCreateInput(array $data, bool $guest): array
+    {
+        $kind = strtolower(trim((string) ($data['kind'] ?? '')));
+        if (!in_array($kind, self::KINDS, true)) {
+            throw new InformationException('Please choose a site type.', null, self::ERR_VALIDATION);
+        }
+        $prompt = trim((string) ($data['prompt'] ?? ''));
+        $len = mb_strlen($prompt);
+        if ($len < 3 || $len > 2000) {
+            throw new InformationException('Describe your business in 3 to 2000 characters.', null, self::ERR_VALIDATION);
+        }
+        $language = strtolower(trim((string) ($data['language'] ?? 'bn')));
+        if (!in_array($language, self::LANGUAGES, true)) {
+            throw new InformationException('Language must be bn or en.', null, self::ERR_VALIDATION);
+        }
+        $name = $this->validateName((string) ($data['name'] ?? ''));
+        if ($name === '') {
+            $name = trim(mb_substr(preg_replace('/\s+/u', ' ', $prompt) ?? $prompt, 0, 40));
+        }
+
+        return ['kind' => $kind, 'name' => $name, 'prompt' => $prompt, 'language' => $language];
+    }
+
+    private function validateName(string $name): string
+    {
+        $name = trim(preg_replace('/[\x00-\x1F\x7F\s]+/u', ' ', $name) ?? '');
+        if (mb_strlen($name) > 80) {
+            throw new InformationException('The name can be at most 80 characters.', null, self::ERR_VALIDATION);
+        }
+
+        return $name;
+    }
+
+    private function validateDomain(string $domain): string
+    {
+        $domain = strtolower(trim($domain));
+        if (preg_match(self::DOMAIN_REGEX, $domain) !== 1) {
+            throw new InformationException('Enter a domain such as example.com.', null, self::ERR_VALIDATION);
+        }
+
+        return $domain;
+    }
+
+    /** @return array{ref: string, email: string, name: string} */
+    private function ownerForClient(int $clientId): array
+    {
+        $c = $this->db()->fetchRow('SELECT email, first_name, last_name FROM client WHERE id = :id', ['id' => $clientId]);
+        if ($c === null || trim((string) $c['email']) === '') {
+            throw new InformationException('Your account needs an email address first.', null, self::ERR_VALIDATION);
+        }
+        $name = trim((string) ($c['first_name'] ?? '') . ' ' . (string) ($c['last_name'] ?? ''));
+
+        return ['ref' => 'fb_client_' . $clientId, 'email' => (string) $c['email'], 'name' => $name !== '' ? $name : (string) $c['email']];
+    }
+
+    /** @return array<string, mixed> */
+    private function requireOwnedRow(int $clientId, int $id): array
+    {
+        $row = $clientId > 0 && $id > 0
+            ? $this->db()->fetchRow('SELECT * FROM sites_project WHERE id = :id AND client_id = :cid', ['id' => $id, 'cid' => $clientId])
+            : null;
+        if ($row === null || (string) $row['status'] === 'deleted') {
+            throw new InformationException('Site not found', null, self::ERR_NOT_FOUND);
+        }
+
+        return $row;
+    }
+
+    /** @return array<string, mixed> */
+    private function requireRow(int $id): array
+    {
+        $row = $this->requireRowOrNull($id);
+        if ($row === null) {
+            throw new InformationException('Site not found', null, self::ERR_NOT_FOUND);
+        }
+
+        return $row;
+    }
+
+    /** @return array<string, mixed>|null */
+    private function requireRowOrNull(int $id): ?array
+    {
+        return $id > 0 ? $this->db()->fetchRow('SELECT * FROM sites_project WHERE id = :id', ['id' => $id]) : null;
+    }
+
+    private function setStatus(int $id, string $status): void
+    {
+        $this->db()->execute('UPDATE sites_project SET status = :s, updated_at = :now WHERE id = :id', ['s' => $status, 'now' => $this->utc(), 'id' => $id]);
+    }
+
+    /** @param array<string, mixed> $row */
+    private function effectiveStatus(array $row): string
+    {
+        $status = (string) $row['status'];
+        if ($status === 'preview') {
+            $exp = $this->parseSql((string) ($row['preview_expires_at'] ?? ''));
+            if ($exp !== null && $exp < $this->now()) {
+                return 'expired';
+            }
+        }
+
+        return $status;
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     * @return array<string, mixed>
+     */
+    private function toApi(array $row): array
+    {
+        $status = $this->effectiveStatus($row);
+        $exp = $this->parseSql((string) ($row['preview_expires_at'] ?? ''));
+        $hoursLeft = null;
+        if ($status === 'preview' && $exp !== null) {
+            $hoursLeft = max(0, (int) ceil(($exp - $this->now()) / 3600));
+        }
+        $planRaw = (string) ($row['plan'] ?? '');
+
+        return [
+            'id' => (int) $row['id'],
+            'project_no' => (int) $row['project_no'],
+            'name' => (string) $row['name'],
+            'kind' => (string) $row['kind'],
+            'status' => $status,
+            'preview_url' => self::nullIfEmpty($row['preview_url'] ?? null),
+            'live_url' => self::nullIfEmpty($row['live_url'] ?? null),
+            'domain' => self::nullIfEmpty($row['domain'] ?? null),
+            'domain_status' => (string) ($row['domain_status'] ?? 'none'),
+            'plan' => in_array($planRaw, self::PLANS, true) ? $planRaw : null,
+            'order_id' => (int) ($row['order_id'] ?? 0) > 0 ? (int) $row['order_id'] : null,
+            'preview_expires_at' => $exp !== null && $status === 'preview' ? gmdate('Y-m-d\TH:i:s\Z', $exp) : null,
+            'hours_left' => $hoursLeft,
+            'thumbnail_url' => self::nullIfEmpty($row['thumbnail_url'] ?? null),
+            'created_at' => $this->isoFromSql((string) $row['created_at']),
+            'updated_at' => $this->isoFromSql((string) $row['updated_at']),
+        ];
+    }
+
+    private function customerError(ShopnexException $e): InformationException
+    {
+        if ($e->isRetryable()) {
+            return new InformationException('The site service is busy. Please try again in a minute.', null, self::ERR_UNAVAILABLE);
+        }
+        $code = match ($e->getErrorCode()) {
+            'limit_reached' => self::ERR_LIMIT,
+            'not_found' => self::ERR_NOT_FOUND,
+            'conflict' => self::ERR_STATE,
+            'validation_failed' => self::ERR_VALIDATION,
+            default => self::ERR_UNAVAILABLE,
+        };
+        $message = match ($code) {
+            self::ERR_LIMIT => 'Your plan limit has been reached.',
+            self::ERR_NOT_FOUND => 'Site not found',
+            self::ERR_STATE => 'This action is not possible in the current state of the site.',
+            self::ERR_VALIDATION => 'Some details are not valid. Please check and try again.',
+            default => 'The site service could not complete this. Please try again later.',
+        };
+
+        return new InformationException($message, null, $code);
+    }
+
+    private function verifyTurnstile(string $token, string $ip): bool
+    {
+        $secret = $this->getSettings()['turnstile_secret'];
+        if ($secret === '' || $token === '' || strlen($token) > 2048) {
+            return false;
+        }
+        $body = http_build_query(['secret' => $secret, 'response' => $token, 'remoteip' => $ip]);
+        $res = $this->transport()->request('POST', self::TURNSTILE_URL, ['Content-Type: application/x-www-form-urlencoded', 'Accept: application/json'], $body, 10, 5);
+        if ($res['error'] !== null || $res['status'] !== 200) {
+            return false;
+        }
+        $decoded = json_decode($res['body'], true);
+
+        return is_array($decoded) && ($decoded['success'] ?? false) === true;
+    }
+
+    private function saveUsageDay(int $projectId, string $day, int $builds, int $edits): void
+    {
+        $sql = $this->db()->isSqlite()
+            ? 'INSERT INTO sites_usage (project_id, day, ai_builds, ai_edits) VALUES (:p, :d, :b, :e)
+               ON CONFLICT(project_id, day) DO UPDATE SET ai_builds = excluded.ai_builds, ai_edits = excluded.ai_edits'
+            : 'INSERT INTO sites_usage (project_id, day, ai_builds, ai_edits) VALUES (:p, :d, :b, :e)
+               ON DUPLICATE KEY UPDATE ai_builds = VALUES(ai_builds), ai_edits = VALUES(ai_edits)';
+        $this->db()->execute($sql, ['p' => $projectId, 'd' => $day, 'b' => $builds, 'e' => $edits]);
+    }
+
+    /** @return list<array{day: string, ai_builds: int, ai_edits: int}> */
+    private function usageHistory(int $projectId): array
+    {
+        $rows = $this->db()->fetchAll(
+            'SELECT day, ai_builds, ai_edits FROM sites_usage WHERE project_id = :p ORDER BY day DESC LIMIT 14',
+            ['p' => $projectId]
+        );
+
+        return array_map(
+            static fn (array $r): array => ['day' => substr((string) $r['day'], 0, 10), 'ai_builds' => (int) $r['ai_builds'], 'ai_edits' => (int) $r['ai_edits']],
+            array_reverse($rows)
+        );
+    }
+
+    /** @param mixed $records @return list<array{type: string, name: string, value: string}> */
+    private function normalizeRecords(mixed $records): array
+    {
+        $out = [];
+        foreach (is_array($records) ? $records : [] as $r) {
+            if (!is_array($r)) {
+                continue;
+            }
+            $type = strtoupper((string) ($r['type'] ?? ''));
+            if (!in_array($type, ['A', 'CNAME', 'TXT'], true)) {
+                continue;
+            }
+            $out[] = ['type' => $type, 'name' => mb_substr((string) ($r['name'] ?? ''), 0, 190), 'value' => mb_substr((string) ($r['value'] ?? ''), 0, 255)];
+        }
+
+        return $out;
+    }
+
+    private function normalizeDomainStatus(string $status): string
+    {
+        return in_array($status, ['pending', 'verified', 'failed'], true) ? $status : 'pending';
+    }
+
+    private function assertShopnexUrl(string $url, bool $allowHttp): void
+    {
+        $parts = parse_url($url);
+        $scheme = is_array($parts) ? strtolower((string) ($parts['scheme'] ?? '')) : '';
+        $path = is_array($parts) ? (string) ($parts['path'] ?? '') : '';
+        $ok = is_array($parts) && ($scheme === 'https' || ($scheme === 'http' && $allowHttp))
+            && (string) ($parts['host'] ?? '') !== '' && ($path === '' || $path === '/')
+            && !isset($parts['query'], $parts['fragment'], $parts['user']);
+        if (!$ok) {
+            throw new InformationException('The ShopNex URL must be an https address such as https://app.example.com', null, self::ERR_VALIDATION);
+        }
+    }
+
+    /** @return list<int> */
+    private function parseIdList(mixed $raw): array
+    {
+        if (is_string($raw)) {
+            $raw = preg_split('/[\s,;]+/', $raw) ?: [];
+        }
+        $out = [];
+        foreach (is_array($raw) ? $raw : [] as $v) {
+            $s = trim((string) $v);
+            if ($s === '') {
+                continue;
+            }
+            if (!ctype_digit($s) || (int) $s <= 0) {
+                throw new InformationException('The allowlist must contain client ids (numbers) only.', null, self::ERR_VALIDATION);
+            }
+            $out[(int) $s] = (int) $s;
+        }
+
+        return array_values($out);
+    }
+
+    private function toBool(mixed $v): bool
+    {
+        return filter_var($v, FILTER_VALIDATE_BOOLEAN);
+    }
+
+    private function validDate(string $s): ?string
+    {
+        $s = trim($s);
+        if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $s) !== 1) {
+            return null;
+        }
+        $d = \DateTimeImmutable::createFromFormat('Y-m-d', $s);
+
+        return $d !== false && $d->format('Y-m-d') === $s ? $s : null;
+    }
+
+    private function ensureProductCategory(object $api): int
+    {
+        $id = $this->db()->fetchOne("SELECT id FROM product_category WHERE title = 'Websites' ORDER BY id ASC LIMIT 1");
+        if ($id !== null && (int) $id > 0) {
+            return (int) $id;
+        }
+
+        return (int) $api->product_category_create(['title' => 'Websites']);
+    }
+
+    private function shopnex(): ShopnexClient
+    {
+        $s = $this->getSettings();
+
+        return new ShopnexClient($this->transport(), (string) $s['shopnex_url'], (string) $s['shopnex_secret'], $this->clock);
+    }
+
+    private function transport(): HttpTransportInterface
+    {
+        if ($this->transport === null) {
+            $this->transport = new CurlHttpTransport($this->getSettings()['allow_http'] === true);
+        }
+
+        return $this->transport;
+    }
+
+    private function db(): DbInterface
+    {
+        if ($this->db !== null) {
+            return $this->db;
+        }
+        if ($this->di !== null && isset($this->di['em']) && method_exists($this->di['em'], 'getConnection')) {
+            $this->db = new DbalDb($this->di['em']->getConnection());
+
+            return $this->db;
+        }
+
+        throw new InformationException('Database is unavailable.', null, 500);
+    }
+
+    private function now(): int
+    {
+        return $this->clock !== null ? ($this->clock)() : time();
+    }
+
+    private function utc(?int $ts = null): string
+    {
+        return gmdate('Y-m-d H:i:s', $ts ?? $this->now());
+    }
+
+    private function parseSql(string $s): ?int
+    {
+        if ($s === '') {
+            return null;
+        }
+        $d = \DateTimeImmutable::createFromFormat('Y-m-d H:i:s', substr($s, 0, 19), new \DateTimeZone('UTC'));
+
+        return $d !== false ? $d->getTimestamp() : null;
+    }
+
+    private function parseIso(string $s): ?int
+    {
+        if ($s === '') {
+            return null;
+        }
+        try {
+            return (new \DateTimeImmutable($s))->getTimestamp();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    private function isoFromSql(string $s): string
+    {
+        $ts = $this->parseSql($s);
+
+        return $ts !== null ? gmdate('Y-m-d\TH:i:s\Z', $ts) : '';
+    }
+
+    private static function nullIfEmpty(mixed $v): ?string
+    {
+        $s = (string) ($v ?? '');
+
+        return $s === '' ? null : $s;
+    }
+
+    private static function isDuplicateKey(\Throwable $e): bool
+    {
+        $m = strtolower($e->getMessage());
+
+        return str_contains($m, 'duplicate') || str_contains($m, 'unique constraint') || str_contains($m, 'unique failed');
+    }
+
+    private static function log(?Container $di, string $message): void
+    {
+        if ($di !== null && isset($di['logger'])) {
+            try {
+                $di['logger']->setChannel('sites')->warning($message);
+
+                return;
+            } catch (\Throwable) {
+                error_log($message);
+
+                return;
+            }
+        }
+        error_log($message);
+    }
+}

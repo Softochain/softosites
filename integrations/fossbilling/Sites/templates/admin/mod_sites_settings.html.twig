@@ -1,0 +1,184 @@
+{% extends request.ajax ? 'layout_blank.html.twig' : 'layout_default.html.twig' %}
+
+{% block meta_title %}{{ 'Sites Settings'|trans }}{% endblock %}
+
+{% set active_menu = 'system' %}
+
+{% block breadcrumbs %}
+    <ul class="breadcrumb">
+        <li class="breadcrumb-item">
+            <a href="{{ '/'|url(area: 'admin') }}">
+                <svg class="icon"><use href="#home"/></svg>
+            </a>
+        </li>
+        <li class="breadcrumb-item">
+            <a href="{{ 'system'|url(area: 'admin') }}">{{ 'Settings'|trans }}</a>
+        </li>
+        <li class="breadcrumb-item active" aria-current="page">{{ 'Sites Settings'|trans }}</li>
+    </ul>
+{% endblock %}
+
+{% block content %}
+<div class="row g-3" id="sites-settings-app">
+    <div class="col-12" id="sset-error" hidden>
+        <div class="alert alert-danger mb-0" role="alert" id="sset-error-text"></div>
+    </div>
+
+    <div class="col-12 col-lg-8">
+        <form class="card" id="sset-form" autocomplete="off">
+            <div class="card-header"><h3 class="card-title">{{ 'Rollout'|trans }}</h3></div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="sset-enabled">
+                        <span class="form-check-label">{{ 'Sites is on (customers in the rollout can see Websites)'|trans }}</span>
+                    </label>
+                    <small class="text-secondary">{{ 'Off by default. When off, the dashboard looks exactly as before.'|trans }}</small>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="sset-rollout">{{ 'Who can see it'|trans }}</label>
+                    <select class="form-select" id="sset-rollout">
+                        <option value="allowlist">{{ 'Only the client ids below'|trans }}</option>
+                        <option value="everyone">{{ 'Every customer'|trans }}</option>
+                    </select>
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="sset-allowlist">{{ 'Client id allowlist (comma separated)'|trans }}</label>
+                    <input type="text" class="form-control" id="sset-allowlist" placeholder="1, 17, 42">
+                </div>
+                <div class="mb-3">
+                    <label class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="sset-public">
+                        <span class="form-check-label">{{ 'Public /build page is on (no login needed to start a preview)'|trans }}</span>
+                    </label>
+                </div>
+                <div class="row g-3 mb-3">
+                    <div class="col-md-6">
+                        <label class="form-label" for="sset-hours">{{ 'Preview length (hours, 1-336)'|trans }}</label>
+                        <input type="number" min="1" max="336" class="form-control" id="sset-hours">
+                    </div>
+                    <div class="col-md-6">
+                        <label class="form-label" for="sset-new">{{ 'Show the New badge until (YYYY-MM-DD)'|trans }}</label>
+                        <input type="text" class="form-control" id="sset-new" placeholder="2027-01-31">
+                    </div>
+                </div>
+            </div>
+
+            <div class="card-header border-top"><h3 class="card-title">{{ 'ShopNex connection'|trans }}</h3></div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label" for="sset-url">{{ 'ShopNex URL'|trans }}</label>
+                    <input type="url" class="form-control" id="sset-url" placeholder="https://app.softochain.com">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="sset-secret">{{ 'Shared secret'|trans }} <span class="badge bg-secondary-lt" id="sset-secret-state"></span></label>
+                    <input type="password" class="form-control" id="sset-secret" placeholder="{{ 'Leave empty to keep the current secret'|trans }}" autocomplete="new-password">
+                    <small class="text-secondary">{{ 'Minimum 24 characters. Stored encrypted by FOSSBilling and never shown again.'|trans }}</small>
+                </div>
+                <div class="mb-3">
+                    <label class="form-check form-switch">
+                        <input class="form-check-input" type="checkbox" id="sset-http">
+                        <span class="form-check-label">{{ 'Allow plain http (testing only, never in production)'|trans }}</span>
+                    </label>
+                </div>
+            </div>
+
+            <div class="card-header border-top"><h3 class="card-title">{{ 'Human check (Cloudflare Turnstile) for /build'|trans }}</h3></div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <label class="form-label" for="sset-ts-site">{{ 'Site key'|trans }}</label>
+                    <input type="text" class="form-control" id="sset-ts-site">
+                </div>
+                <div class="mb-3">
+                    <label class="form-label" for="sset-ts-secret">{{ 'Secret key'|trans }} <span class="badge bg-secondary-lt" id="sset-ts-state"></span></label>
+                    <input type="password" class="form-control" id="sset-ts-secret" placeholder="{{ 'Leave empty to keep the current key'|trans }}" autocomplete="new-password">
+                </div>
+            </div>
+
+            <div class="card-footer d-flex gap-2">
+                <button type="submit" class="btn btn-primary">{{ 'Save'|trans }}</button>
+                <button type="button" class="btn btn-outline-secondary" id="sset-test">{{ 'Test connection'|trans }}</button>
+                <span class="ms-2 align-self-center text-secondary" id="sset-test-result"></span>
+            </div>
+        </form>
+    </div>
+
+    <div class="col-12 col-lg-4">
+        <div class="card">
+            <div class="card-header"><h3 class="card-title">{{ 'Plan products'|trans }}</h3></div>
+            <div class="card-body">
+                <p class="text-secondary">{{ 'Creates the three plan products (Business Site, Online Store, Store Pro) as hidden and disabled products without a price. Existing products are never changed. Set the price and enable them under Products.'|trans }}</p>
+                <button type="button" class="btn btn-outline-primary" id="sset-products">{{ 'Create plan products'|trans }}</button>
+                <div class="mt-2 text-secondary" id="sset-products-result"></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+document.addEventListener('DOMContentLoaded', () => {
+    const byId = (id) => document.getElementById(id);
+    const showError = (msg) => {
+        byId('sset-error-text').textContent = msg || '';
+        byId('sset-error').hidden = !msg;
+    };
+    const notify = (msg) => { if (window.FOSSBilling && FOSSBilling.message) FOSSBilling.message(msg, 'success'); };
+    const fail = (err) => showError(err && err.message ? err.message : 'Request failed');
+
+    const load = () => {
+        FOSSBilling.api.admin.get('sites/settings_get', {}, (s) => {
+            showError('');
+            byId('sset-enabled').checked = !!s.enabled;
+            byId('sset-rollout').value = s.rollout;
+            byId('sset-allowlist').value = (s.allowlist || []).join(', ');
+            byId('sset-public').checked = !!s.public_build;
+            byId('sset-hours').value = s.preview_hours;
+            byId('sset-new').value = s.new_until || '';
+            byId('sset-url').value = s.shopnex_url || '';
+            byId('sset-http').checked = !!s.allow_http;
+            byId('sset-secret').value = '';
+            byId('sset-secret-state').textContent = s.shopnex_secret_set ? 'set' : 'not set';
+            byId('sset-ts-site').value = s.turnstile_sitekey || '';
+            byId('sset-ts-secret').value = '';
+            byId('sset-ts-state').textContent = s.turnstile_secret_set ? 'set' : 'not set';
+        }, fail);
+    };
+
+    byId('sset-form').addEventListener('submit', (ev) => {
+        ev.preventDefault();
+        if (byId('sset-enabled').checked && byId('sset-rollout').value === 'everyone'
+            && !window.confirm('Every customer will see Websites. Continue?')) {
+            return;
+        }
+        FOSSBilling.api.admin.post('sites/settings_save', {
+            enabled: byId('sset-enabled').checked,
+            rollout: byId('sset-rollout').value,
+            allowlist: byId('sset-allowlist').value,
+            public_build: byId('sset-public').checked,
+            preview_hours: Number(byId('sset-hours').value),
+            new_until: byId('sset-new').value,
+            shopnex_url: byId('sset-url').value,
+            shopnex_secret: byId('sset-secret').value,
+            allow_http: byId('sset-http').checked,
+            turnstile_sitekey: byId('sset-ts-site').value,
+            turnstile_secret: byId('sset-ts-secret').value,
+        }, () => { notify('Saved'); load(); }, fail);
+    });
+
+    byId('sset-test').addEventListener('click', () => {
+        byId('sset-test-result').textContent = '...';
+        FOSSBilling.api.admin.post('sites/test_connection', {}, (r) => {
+            byId('sset-test-result').textContent = r.ok ? 'Connected' + (r.version ? ' (ShopNex ' + r.version + ')' : '') : 'ShopNex answered but is not ready';
+        }, (err) => { byId('sset-test-result').textContent = err && err.message ? err.message : 'Failed'; });
+    });
+
+    byId('sset-products').addEventListener('click', () => {
+        FOSSBilling.api.admin.post('sites/plan_products_create', {}, (r) => {
+            byId('sset-products-result').textContent = 'Created: ' + (r.created.join(', ') || 'none') + '. Already there: ' + (r.existing.join(', ') || 'none') + '.';
+        }, fail);
+    });
+
+    load();
+});
+</script>
+{% endblock %}
