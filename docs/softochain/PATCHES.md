@@ -17,4 +17,10 @@ upstream releases stay mergeable. Base: upstream tag v0.19.0.
 | 2026-12-17 | scripts/modules-check.mjs | — | Windows path separator fix; docs/architecture.md regenerated |
 | 2026-12-17 | deploy/start.sh | A6 | `PROXY=none` skips Caddy and `STOREFRONT_HOST` sets the storefront's bind address, so host nginx can reach both apps (owner chose nginx). Defaults unchanged |
 | 2026-12-17 | deploy/Caddyfile, Caddyfile.apps, Caddyfile.customdomains, Caddyfile.shops | A6 | Comment only: marked optional/unused for SoftoChain |
+| 2026-12-17 | modules/rpc/src/index.ts | F1 | Route-gate registry (`addRouteGate`/`checkRouteGates`); `admin` and `adminOrToken` call it after resolving the shop. No gate registered = no effect |
+| 2026-12-17 | modules/storefront/src/storefront.procedures.ts | F1 | Same gate call in the shop-resolving middleware (ecommerce storefront routes 404 when the feature is off) |
+| 2026-12-17 | modules/api/src/router.ts | F1 | Mounts `admin.features` (get / set / setPlatform) from the softochain module |
+| 2026-12-17 | modules/db/migrations/0063_softochain_features.sql (+meta) | F1 | Additive: `category`, `features`, `feature_overrides` columns on softochain_shops |
+| 2026-12-17 | apps/admin-ui: components/admin/{nav.ts,use-nav-filter.ts}, routes/admin/{route,index}.tsx, routeTree.gen.ts, new lib/features.ts, components/admin/feature-off.tsx, screens/settings/features-card.tsx, screens/home/site-home.tsx, routes/admin/settings/features.tsx | F1 | Hide ecommerce nav when off, show an "ecommerce is off" card on ecommerce paths, site home instead of the shop dashboard, Settings → Features toggle |
+| 2026-12-17 | docs/architecture.md | F1 | Regenerated (softochain now depends on rpc) |
 | 2026-12-17 | (no core code change) | A6 | Checked: storefront resolves the shop from the custom host already; the admin resolves the shop from the session and stays under `/admin`, so `/site-admin` is an nginx alias, not a core patch |

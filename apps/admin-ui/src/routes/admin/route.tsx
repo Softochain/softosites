@@ -1,4 +1,4 @@
-import { createFileRoute, Outlet, redirect, useRouterState } from '@tanstack/react-router'
+import { createFileRoute, Outlet, redirect, useLocation, useRouterState } from '@tanstack/react-router'
 import { useEffect, useRef } from 'react'
 import { ExternalLinkIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -8,7 +8,9 @@ import { ACTIONS_SLOT, SAVE_BAR_SLOT, TITLE_SLOT, TopBarContext } from '@/compon
 import { SignOutButton } from '@/components/auth/sign-out-button'
 import { NavigationProgress } from '@/components/admin/navigation-progress'
 import { ShopnexBrand } from '@/components/admin/shopnex-logo'
+import { EcommerceOff } from '@/components/admin/feature-off'
 import { isShopManager } from '@/lib/admin-access'
+import { isEcommercePath, useEcommerceEnabled } from '@/lib/features'
 import { adminContextQuery, installedAppsQuery } from '@/lib/admin-context'
 import {
   getListCounts,
@@ -88,6 +90,8 @@ function AdminLayout() {
   // a location: `location` changes the moment a navigation starts and `resolvedLocation` is updated separately from the
   // matches, so either can disagree with the page on screen and wrap it in the wrong chrome (the welcome step inside
   // the sidebar). Routes opt out of the chrome with `staticData: { standalone: true }`.
+  const ecommerceOn = useEcommerceEnabled()
+  const pathname = useLocation({ select: (location) => location.pathname })
   const standalone = useRouterState({ select: (state) => state.matches.some((match) => match.staticData?.standalone) })
   if (standalone) return <Outlet />
   const { session, tenant } = access
@@ -148,7 +152,7 @@ function AdminLayout() {
             )}
           </header>
           <div className="flex-1 p-4 md:p-6">
-            <Outlet />
+            {!ecommerceOn && isEcommercePath(pathname) ? <EcommerceOff /> : <Outlet />}
           </div>
         </SidebarInset>
       </SidebarProvider>

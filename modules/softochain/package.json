@@ -7,6 +7,7 @@
     ".": "./src/index.ts",
     "./schema": "./src/softochain.schema.ts",
     "./module": "./src/softochain.module.ts",
+    "./features": "./src/features.ts",
     "./routes": "./src/routes.ts"
   },
   "scripts": {
@@ -14,6 +15,7 @@
     "typecheck": "tsc"
   },
   "dependencies": {
+    "@orpc/server": "catalog:",
     "@shopnex/auth": "workspace:*",
     "@shopnex/catalog": "workspace:*",
     "@shopnex/channels": "workspace:*",
@@ -22,9 +24,11 @@
     "@shopnex/db": "workspace:*",
     "@shopnex/kit": "workspace:*",
     "@shopnex/log": "workspace:*",
+    "@shopnex/rpc": "workspace:*",
     "@shopnex/tenancy": "workspace:*",
     "drizzle-orm": "catalog:",
-    "hono": "catalog:"
+    "hono": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",

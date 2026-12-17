@@ -9,7 +9,7 @@ import { canonicalLanguage } from '@shopnex/languages/contract'
 import { languageService } from '@shopnex/languages'
 import { OrderError } from '@shopnex/orders'
 import { db } from '@shopnex/db'
-import type { Context } from '@shopnex/rpc'
+import { checkRouteGates, type Context } from '@shopnex/rpc'
 import { LANGUAGE_HEADER } from '@shopnex/storefront-sdk/constants'
 import { storefrontContract, storefrontErrorMap, type StorefrontErrorMap } from '@shopnex/storefront-sdk/contract'
 import { resolveStorefrontShop } from '@shopnex/tenancy'
@@ -117,7 +117,7 @@ const storefrontErrors = base.middleware(async ({ next }) => {
 export const storefront = implement(storefrontContract)
   .$context<Context>()
   .use(storefrontErrors)
-  .use(async ({ context, next }) => {
+  .use(async ({ context, next, path }) => {
     const result = await resolveStorefrontShop(context.headers)
     if (!result.ok) {
       // SoftoChain: a suspended, expired or deleted shop answers 403 with its reason, so a storefront can show the right page
@@ -128,6 +128,8 @@ export const storefront = implement(storefrontContract)
         ? new ORPCError('UNAUTHORIZED', { message: 'Invalid or revoked publishable key' })
         : new ORPCError('NOT_FOUND', { message: 'Shop not found' })
     }
+    // SoftoChain: a shop with ecommerce switched off answers 404 on the shop routes (products, cart, checkout...)
+    await checkRouteGates(result.shop.id, path)
     return next({ context: { shop: result.shop, channelId: result.channelId } })
   })
   // The language the request asks for (x-shopnex-language): a published one, else null, which reads the store in the shop's

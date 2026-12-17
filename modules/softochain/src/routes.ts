@@ -12,6 +12,7 @@ import { isDomainError } from '@shopnex/kit'
 import { NONCE_TTL_SECONDS, IDEMPOTENCY_TTL_SECONDS, TIMESTAMP_WINDOW_SECONDS, sharedSecret, tlsAskToken } from './config'
 import { attachDomain, detachDomain, domainStatus } from './domains'
 import { FieldError, SoftochainError, WIRE_CODE, type SoftochainErrorCode } from './errors'
+import { setPlatformFeature } from './features'
 import { registerHooks } from './gate'
 import * as lifecycle from './lifecycle'
 import { safeEqualHex, sha256Hex, sign } from './signing'
@@ -145,6 +146,14 @@ api.post('/softochain/shops/:id/unsuspend', (c) => respond(c, 200, () => lifecyc
 api.post('/softochain/shops/:id/terminate', (c) => respond(c, 200, () => lifecycle.terminate(c.req.param('id'))))
 api.post('/softochain/shops/:id/plan', (c) => respond(c, 200, () => lifecycle.changePlan(c.req.param('id'), String(bodyOf(c).plan ?? ''))))
 api.post('/softochain/shops/:id/extend-preview', (c) => respond(c, 200, () => lifecycle.extendPreview(c.req.param('id'), bodyOf(c).hours as number)))
+// Platform override of a feature (ecommerce on or off for this shop, null = back to the owner); data is never touched
+api.post('/softochain/shops/:id/features', (c) =>
+  respond(c, 200, async () => {
+    const body = bodyOf(c)
+    await setPlatformFeature(db, c.req.param('id'), body.feature, body.enabled)
+    return lifecycle.getView(db, c.req.param('id'))
+  }),
+)
 api.delete('/softochain/shops/:id', (c) => respond(c, 200, () => lifecycle.deletePreview(c.req.param('id'))))
 
 // Domains: the shop must exist and be ours (a 404 for any other id)

@@ -2,11 +2,12 @@
 // hook names; this module is the one that fills them in. Listeners use the connection they are given (never `db`):
 // the embedded database has a single connection and a read on `db` inside a transaction would wait for ever.
 import { and, eq, ne, sql } from 'drizzle-orm'
-import type { Conn } from '@shopnex/db'
+import { db, type Conn } from '@shopnex/db'
 import { products } from '@shopnex/catalog/schema'
 import { shopLimit, storefrontGate, type StorefrontRefusal } from '@shopnex/tenancy'
 import { shopDomains, shopInvitations, shopMembers } from '@shopnex/tenancy/schema'
 import { SoftochainError } from './errors'
+import { registerFeatureGate } from './features'
 import { LIMIT_LABEL, exceeds, limitsOf, type LimitedResource } from './plans'
 import { softochainShops } from './softochain.schema'
 
@@ -68,4 +69,6 @@ export function registerHooks() {
     if (refusal) payload.refusal = refusal
   })
   shopLimit.on('softochain', (conn, payload) => assertWithinLimit(conn, payload))
+  // Shop routes of a feature that is off answer 403 (admin) or 404 (storefront)
+  registerFeatureGate(db)
 }

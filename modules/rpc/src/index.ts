@@ -66,6 +66,24 @@ export function assertRpcConfigured() {
 export type { ErrorMapper }
 
 /**
+ * Route gates: a module above rpc (SoftoChain: per-shop features) can refuse a route for a shop after the shop is known.
+ * A gate throws to refuse; with none registered nothing changes. `path` is the route's path in the router tree
+ * (`['admin', 'products', 'list']`, `['storefront', 'cart', 'create']`).
+ */
+export type RouteGate = (info: { shopId: string; path: readonly string[] }) => Promise<void> | void
+const GATES = Symbol.for('shopnex.rpc.route-gates')
+const gates = () => ((globalThis as Record<symbol, Map<string, RouteGate> | undefined>)[GATES] ??= new Map())
+
+/** Registered by name, so a dev server that loads the module twice still has one gate */
+export function addRouteGate(name: string, gate: RouteGate) {
+  gates().set(name, gate)
+}
+
+export async function checkRouteGates(shopId: string, path: readonly string[]) {
+  for (const gate of gates().values()) await gate({ shopId, path })
+}
+
+/**
  * The answer for any error made with `defineError`: the status its class declares for the code, the code in `data`, the error as
  * the cause. Routes use it by default, so a module needs no mapper; `createProcedures` and `configureRpc` can still add one
  * for an error that must answer differently.
@@ -110,8 +128,9 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
   }
 
   // Admin procedures: signed-in member of the active shop, or a super admin
-  const admin = authed.use(async ({ context, next }) => {
+  const admin = authed.use(async ({ context, next, path }) => {
     const tenant = await staffTenant(context)
+    await checkRouteGates(tenant.shop.id, path)
     return next({ context: { shop: tenant.shop, role: tenant.role, superAdmin: tenant.superAdmin } })
   })
 
@@ -129,7 +148,7 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
   // Admin API for apps: a staff session (same access as `admin`) or a bearer token, which only gets what
   // `scoped()` allows: an API token (sk_…) or an app's 1-hour access token (a JWT from /oauth/token). A bearer
   // header wins over the cookie.
-  const adminOrToken = pub.use(async ({ context, next }) => {
+  const adminOrToken = pub.use(async ({ context, next, path }) => {
     const bearer = context.headers.get('authorization')?.match(BEARER)?.[1]
     let caller: ApiCaller
     if (bearer) {
@@ -148,6 +167,7 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
         userId: session.user.id,
       }
     }
+    await checkRouteGates(caller.shop.id, path)
     return next({ context: caller })
   })
 

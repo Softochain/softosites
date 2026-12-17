@@ -70,6 +70,8 @@ Timeouts: connect 5 s, total 15 s. The module never blocks a FOSSBilling order o
   "shop_id": "shp_01HZ...",
   "slug": "p10234",
   "kind": "store | business | portfolio | wordpress",
+  "category": "ecommerce | business | portfolio | blog | restaurant | education | nonprofit | other",
+  "features": { "ecommerce": { "enabled": true, "source": "category | owner | platform", "locked": false } },
   "name": "Rong Bazar",
   "status": "trial | active | suspended | expired | deleted",
   "plan": "none | business | store | store_pro",
@@ -80,6 +82,10 @@ Timeouts: connect 5 s, total 15 s. The module never blocks a FOSSBilling order o
   "created_at": "2026-12-17T10:00:00Z"
 }
 ```
+
+`category` and `features` are always present. `features.ecommerce.enabled` is what is on right now; `source` says who decided
+(`platform` override > `owner` toggle > `category` default: ecommerce is on only for category `ecommerce`); `locked` is true
+when a platform override stops the owner changing it.
 
 `status` maps to the module's project status: `trial → preview`, `active → live`, `suspended`, `expired`, `deleted`.
 `live_url` is `null` until the shop is active.
@@ -93,6 +99,7 @@ All paths below are relative to `/api/softochain`.
 {
   "project_no": 10234,
   "kind": "store",
+  "category": "ecommerce",
   "name": "Rong Bazar",
   "prompt": "free text the customer typed (max 2000 chars)",
   "language": "bn",
@@ -101,6 +108,11 @@ All paths below are relative to `/api/softochain`.
   "owner": { "ref": "fb_client_17", "email": "a@b.com", "name": "Customer Name" }
 }
 ```
+`category` is optional. When absent it is derived from `kind` (`store` -> `ecommerce`, `wordpress` -> `other`, others as is). An unknown
+value is `400 validation_failed` with `category: invalid`. One shared admin serves every category; for any category other than
+`ecommerce` the ecommerce features are off: hidden from the admin nav, admin API answers `403 feature_disabled`, storefront
+ecommerce routes answer `404`.
+
 `owner` is `null` for guest builds (no account yet); `claim` below attaches it later.
 `201` → shop object (status `trial`, slug = `p<project_no>`). `409` if `project_no` already has a shop (idempotent
 repeat with the same key returns the first response).
@@ -122,6 +134,12 @@ Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 `{ "plan": "store_pro" }` → shop object.
 ### POST `/shops/{shop_id}/extend-preview`
 `{ "hours": 168 }` (1–720) → shop object with a new `trial_ends_at`.
+
+### POST `/shops/{shop_id}/features` — platform override of a feature
+`{ "feature": "ecommerce", "enabled": true | false | null }` (Idempotency-Key required) → shop object. `true`/`false` forces the
+feature on/off and locks it against the owner; `null` releases the override so the owner (or the category default) decides again.
+Turning a feature off hides it and never deletes data; turning it on restores it. `400` for an unknown feature or a non-boolean,
+`404` for an unknown shop. The owner's own toggle lives in the shop admin (Settings → Features), not in this API.
 
 ### POST `/shops/{shop_id}/domains` — attach a domain
 `{ "domain": "rongbazar.com" }` →

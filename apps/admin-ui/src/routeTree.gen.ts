@@ -53,6 +53,7 @@ import { Route as AdminSettingsChannelsRouteImport } from './routes/admin/settin
 import { Route as AdminSettingsCustomFieldsRouteImport } from './routes/admin/settings/custom-fields'
 import { Route as AdminSettingsDomainsRouteImport } from './routes/admin/settings/domains'
 import { Route as AdminSettingsEmailRouteImport } from './routes/admin/settings/email'
+import { Route as AdminSettingsFeaturesRouteImport } from './routes/admin/settings/features'
 import { Route as AdminSettingsGeneralRouteImport } from './routes/admin/settings/general'
 import { Route as AdminSettingsImportRouteImport } from './routes/admin/settings/import'
 import { Route as AdminSettingsLanguagesRouteImport } from './routes/admin/settings/languages'
@@ -296,6 +297,11 @@ const AdminSettingsEmailRoute = AdminSettingsEmailRouteImport.update({
   path: '/email',
   getParentRoute: () => AdminSettingsRouteRoute,
 } as any)
+const AdminSettingsFeaturesRoute = AdminSettingsFeaturesRouteImport.update({
+  id: '/features',
+  path: '/features',
+  getParentRoute: () => AdminSettingsRouteRoute,
+} as any)
 const AdminSettingsGeneralRoute = AdminSettingsGeneralRouteImport.update({
   id: '/general',
   path: '/general',
@@ -444,6 +450,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings/custom-fields': typeof AdminSettingsCustomFieldsRoute
   '/admin/settings/domains': typeof AdminSettingsDomainsRoute
   '/admin/settings/email': typeof AdminSettingsEmailRoute
+  '/admin/settings/features': typeof AdminSettingsFeaturesRoute
   '/admin/settings/general': typeof AdminSettingsGeneralRoute
   '/admin/settings/import': typeof AdminSettingsImportRoute
   '/admin/settings/languages': typeof AdminSettingsLanguagesRoute
@@ -507,6 +514,7 @@ export interface FileRoutesByTo {
   '/admin/settings/custom-fields': typeof AdminSettingsCustomFieldsRoute
   '/admin/settings/domains': typeof AdminSettingsDomainsRoute
   '/admin/settings/email': typeof AdminSettingsEmailRoute
+  '/admin/settings/features': typeof AdminSettingsFeaturesRoute
   '/admin/settings/general': typeof AdminSettingsGeneralRoute
   '/admin/settings/import': typeof AdminSettingsImportRoute
   '/admin/settings/languages': typeof AdminSettingsLanguagesRoute
@@ -573,6 +581,7 @@ export interface FileRoutesById {
   '/admin/settings/custom-fields': typeof AdminSettingsCustomFieldsRoute
   '/admin/settings/domains': typeof AdminSettingsDomainsRoute
   '/admin/settings/email': typeof AdminSettingsEmailRoute
+  '/admin/settings/features': typeof AdminSettingsFeaturesRoute
   '/admin/settings/general': typeof AdminSettingsGeneralRoute
   '/admin/settings/import': typeof AdminSettingsImportRoute
   '/admin/settings/languages': typeof AdminSettingsLanguagesRoute
@@ -640,6 +649,7 @@ export interface FileRouteTypes {
     | '/admin/settings/custom-fields'
     | '/admin/settings/domains'
     | '/admin/settings/email'
+    | '/admin/settings/features'
     | '/admin/settings/general'
     | '/admin/settings/import'
     | '/admin/settings/languages'
@@ -703,6 +713,7 @@ export interface FileRouteTypes {
     | '/admin/settings/custom-fields'
     | '/admin/settings/domains'
     | '/admin/settings/email'
+    | '/admin/settings/features'
     | '/admin/settings/general'
     | '/admin/settings/import'
     | '/admin/settings/languages'
@@ -768,6 +779,7 @@ export interface FileRouteTypes {
     | '/admin/settings/custom-fields'
     | '/admin/settings/domains'
     | '/admin/settings/email'
+    | '/admin/settings/features'
     | '/admin/settings/general'
     | '/admin/settings/import'
     | '/admin/settings/languages'
@@ -1108,6 +1120,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSettingsEmailRouteImport
       parentRoute: typeof AdminSettingsRouteRoute
     }
+    '/admin/settings/features': {
+      id: '/admin/settings/features'
+      path: '/features'
+      fullPath: '/admin/settings/features'
+      preLoaderRoute: typeof AdminSettingsFeaturesRouteImport
+      parentRoute: typeof AdminSettingsRouteRoute
+    }
     '/admin/settings/general': {
       id: '/admin/settings/general'
       path: '/general'
@@ -1384,6 +1403,7 @@ interface AdminSettingsRouteRouteChildren {
   AdminSettingsCustomFieldsRoute: typeof AdminSettingsCustomFieldsRoute
   AdminSettingsDomainsRoute: typeof AdminSettingsDomainsRoute
   AdminSettingsEmailRoute: typeof AdminSettingsEmailRoute
+  AdminSettingsFeaturesRoute: typeof AdminSettingsFeaturesRoute
   AdminSettingsGeneralRoute: typeof AdminSettingsGeneralRoute
   AdminSettingsImportRoute: typeof AdminSettingsImportRoute
   AdminSettingsLanguagesRoute: typeof AdminSettingsLanguagesRoute
@@ -1406,6 +1426,7 @@ const AdminSettingsRouteRouteChildren: AdminSettingsRouteRouteChildren = {
   AdminSettingsCustomFieldsRoute: AdminSettingsCustomFieldsRoute,
   AdminSettingsDomainsRoute: AdminSettingsDomainsRoute,
   AdminSettingsEmailRoute: AdminSettingsEmailRoute,
+  AdminSettingsFeaturesRoute: AdminSettingsFeaturesRoute,
   AdminSettingsGeneralRoute: AdminSettingsGeneralRoute,
   AdminSettingsImportRoute: AdminSettingsImportRoute,
   AdminSettingsLanguagesRoute: AdminSettingsLanguagesRoute,

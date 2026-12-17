@@ -20,6 +20,7 @@ import { channelsModule } from '@shopnex/channels/module'
 import { contentModule } from '@shopnex/content/module'
 import { emailModule } from '@shopnex/email/module'
 import { tenancyModule } from '@shopnex/tenancy/module'
+import { softochainModule } from '@shopnex/softochain/module'
 import { storefrontModule } from '@shopnex/storefront/module'
 import { themeModule } from '@shopnex/theme/module'
 import { webhooksModule } from '@shopnex/webhooks/module'
@@ -37,6 +38,8 @@ export const router = {
   // The app marketplace verifies this instance's URL while connecting
   marketplace: tagged('Marketplace').router(appsModule.router.marketplace),
   admin: {
+    // SoftoChain: per-shop features (ecommerce on/off); always available, whatever is switched off
+    features: tagged('Admin · Features').router(softochainModule.router.features),
     shop: tagged('Admin · Shop').router(tenancyModule.router.shop),
     products: tagged('Admin · Products').router(catalogModule.router.products),
     collections: tagged('Admin · Collections').router(catalogModule.router.collections),

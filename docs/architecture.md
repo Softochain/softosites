@@ -78,7 +78,7 @@ payments → apps, core, customers, db, orders, rpc, webhooks
 pricing → core, db, rpc
 privacy → auth, automations, cart, core, custom-fields, customers, db, email, gift-cards, orders, rpc, tenancy, webhooks
 rpc → core
-softochain → auth, catalog, channels, content, core, db, tenancy
+softochain → auth, catalog, channels, content, core, db, rpc, tenancy
 store-import → catalog, content, core, custom-fields, db, rpc, theme, webhooks
 storefront → apps, auth, cart, catalog, channels, content, custom-fields, customers, db, email, languages, orders, rpc, tenancy, theme
 tenancy → channels, content, core, db, languages, rpc, webhooks

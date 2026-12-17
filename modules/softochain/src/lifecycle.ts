@@ -11,14 +11,17 @@ import { shopDomains } from '@shopnex/tenancy/schema'
 import { PURGE_AFTER_DAYS } from './config'
 import { attachDomain } from './domains'
 import { FieldError } from './errors'
+import { featureView, validateCategory, type FeatureView } from './features'
 import { ensureUser, makeOwner, type OwnerInput } from './owner'
 import { limitsOf } from './plans'
 import {
   PLANS,
+  SHOP_CATEGORIES,
   SHOP_KINDS,
   softochainShops,
   softochainUsage,
   type Plan,
+  type ShopCategory,
   type ShopKind,
   type ShopStatus,
   type SoftochainShop,
@@ -48,6 +51,8 @@ export function validateSlug(slug: string): string {
 export type CreatePreviewInput = {
   project_no: number
   kind: ShopKind
+  /** What the site is for; decides whether ecommerce is on. Absent: derived from `kind` (store = ecommerce). */
+  category?: string | null
   name: string
   prompt?: string | null
   language?: string
@@ -60,6 +65,9 @@ export type ShopView = {
   shop_id: string
   slug: string
   kind: ShopKind
+  category: ShopCategory
+  /** Switchable features and who decided them; ecommerce routes answer only while `features.ecommerce.enabled` */
+  features: FeatureView['features']
   name: string
   status: ShopStatus
   plan: Plan
@@ -97,6 +105,8 @@ export async function toView(conn: Conn, shop: Shop, sc: SoftochainShop, now = n
     shop_id: shop.id,
     slug: shop.slug,
     kind: sc.kind as ShopKind,
+    category: sc.category as ShopCategory,
+    features: featureView(sc).features,
     name: shop.name,
     status,
     plan: sc.plan as Plan,
@@ -121,6 +131,7 @@ function validateCreate(input: CreatePreviewInput) {
   const fields: Record<string, string> = {}
   if (!Number.isInteger(input.project_no) || input.project_no < 1 || input.project_no > 2_000_000_000) fields.project_no = 'invalid'
   if (!SHOP_KINDS.includes(input.kind)) fields.kind = 'invalid'
+  if (input.category != null && !SHOP_CATEGORIES.includes(input.category as ShopCategory)) fields.category = 'invalid'
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   if (!name || name.length > 100) fields.name = 'invalid'
   if (input.prompt != null && (typeof input.prompt !== 'string' || input.prompt.length > 2000)) fields.prompt = 'too_long'
@@ -160,6 +171,7 @@ export async function createPreview(input: CreatePreviewInput, now = new Date())
         shopId: id,
         projectNo: input.project_no,
         kind: input.kind,
+        category: validateCategory(input.category, input.kind),
         status: 'trial',
         plan: 'none',
         prompt: input.prompt?.trim() || null,

@@ -31,6 +31,7 @@ import {
   WorkflowIcon,
   type LucideIcon,
   ListPlusIcon,
+  ToggleRightIcon,
 } from 'lucide-react'
 
 export type NavItem = {
@@ -40,6 +41,7 @@ export type NavItem = {
   /** Only this exact path is active */ exact?: boolean
   /** Hidden from everyone else */ superAdminOnly?: boolean
   /** Hidden until the shop has published a language besides its own */ needsLanguage?: boolean
+  /** Hidden while the shop has this feature switched off (SoftoChain: Settings → Features) */ feature?: 'ecommerce'
   /** Pages that belong to this one: shown under it while you are in it or in any of them */
   children?: NavChild[]
   external?: undefined
@@ -59,6 +61,7 @@ export type ExternalNavItem = {
   external: true
   superAdminOnly?: boolean
   needsLanguage?: boolean
+  feature?: 'ecommerce'
 }
 
 // Add screens here as they're built
@@ -67,12 +70,12 @@ export const nav: { label: string; items: NavItem[] }[] = [
     label: 'Store',
     items: [
       { href: '/admin', label: 'Home', icon: HouseIcon, exact: true },
-      { href: '/admin/orders', label: 'Orders', icon: ShoppingCartIcon },
-      { href: '/admin/products', label: 'Products', icon: PackageIcon },
-      { href: '/admin/collections', label: 'Collections', icon: LayersIcon },
-      { href: '/admin/customers', label: 'Customers', icon: UsersIcon },
-      { href: '/admin/discounts', label: 'Discounts', icon: TicketPercentIcon },
-      { href: '/admin/gift-cards', label: 'Gift cards', icon: GiftIcon },
+      { href: '/admin/orders', label: 'Orders', icon: ShoppingCartIcon, feature: 'ecommerce' },
+      { href: '/admin/products', label: 'Products', icon: PackageIcon, feature: 'ecommerce' },
+      { href: '/admin/collections', label: 'Collections', icon: LayersIcon, feature: 'ecommerce' },
+      { href: '/admin/customers', label: 'Customers', icon: UsersIcon, feature: 'ecommerce' },
+      { href: '/admin/discounts', label: 'Discounts', icon: TicketPercentIcon, feature: 'ecommerce' },
+      { href: '/admin/gift-cards', label: 'Gift cards', icon: GiftIcon, feature: 'ecommerce' },
       {
         href: '/admin/online-store',
         label: 'Online store',
@@ -103,16 +106,17 @@ export const settingsNav: { label: string; items: (NavItem | ExternalNavItem)[] 
       { href: '/admin/settings/staff', label: 'Staff', icon: UserCogIcon },
       { href: '/admin/settings/ai', label: 'AI', icon: SparklesIcon },
       { href: '/admin/settings/domains', label: 'Domains', icon: GlobeIcon },
+      { href: '/admin/settings/features', label: 'Features', icon: ToggleRightIcon },
       { href: '/admin/settings/languages', label: 'Languages', icon: LanguagesIcon },
-      { href: '/admin/settings/import', label: 'Import a store', icon: DownloadIcon },
+      { href: '/admin/settings/import', label: 'Import a store', icon: DownloadIcon, feature: 'ecommerce' },
     ],
   },
   {
     label: 'Checkout',
     items: [
-      { href: '/admin/settings/payments', label: 'Payments', icon: CreditCardIcon },
-      { href: '/admin/settings/shipping', label: 'Shipping', icon: TruckIcon },
-      { href: '/admin/settings/taxes', label: 'Taxes', icon: PercentIcon },
+      { href: '/admin/settings/payments', label: 'Payments', icon: CreditCardIcon, feature: 'ecommerce' },
+      { href: '/admin/settings/shipping', label: 'Shipping', icon: TruckIcon, feature: 'ecommerce' },
+      { href: '/admin/settings/taxes', label: 'Taxes', icon: PercentIcon, feature: 'ecommerce' },
     ],
   },
   {

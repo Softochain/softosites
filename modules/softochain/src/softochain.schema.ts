@@ -1,12 +1,19 @@
 // Tables of the SoftoChain platform layer (PLAN items A1-A6). Core's `shops` table is untouched: a shop is "managed by
 // SoftoChain" when it has a row in softochain_shops, and every other shop (single mode, the default shop) is unaffected.
-import { integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 import { shops, user } from '@shopnex/core/schema'
 
 export const SHOP_STATUSES = ['trial', 'active', 'suspended', 'expired', 'deleted'] as const
 export type ShopStatus = (typeof SHOP_STATUSES)[number]
 export const SHOP_KINDS = ['store', 'business', 'portfolio', 'wordpress'] as const
 export type ShopKind = (typeof SHOP_KINDS)[number]
+/** What the customer says the site is for. Only `ecommerce` switches the shop features on by default. */
+export const SHOP_CATEGORIES = ['ecommerce', 'business', 'portfolio', 'blog', 'restaurant', 'education', 'nonprofit', 'other'] as const
+export type ShopCategory = (typeof SHOP_CATEGORIES)[number]
+/** Switchable features of a shop. Today only ecommerce (products, orders, cart and checkout, customers, payments, shipping...). */
+export const FEATURES = ['ecommerce'] as const
+export type Feature = (typeof FEATURES)[number]
+export type FeatureFlags = Partial<Record<Feature, boolean>>
 export const PLANS = ['none', 'business', 'store', 'store_pro'] as const
 export type Plan = (typeof PLANS)[number]
 
@@ -19,6 +26,12 @@ export const softochainShops = pgTable(
     /** FOSSBilling project number; the preview slug is p<projectNo> */
     projectNo: integer('project_no'),
     kind: text('kind').notNull().default('store'),
+    /** Site category chosen at creation; decides the default of the ecommerce feature */
+    category: text('category').notNull().default('ecommerce'),
+    /** The owner's choice per feature (absent = follow the category). Turning ecommerce off never deletes data. */
+    features: jsonb('features').$type<FeatureFlags>().notNull().default({}),
+    /** The platform admin's choice per feature; wins over the owner's and over the category */
+    featureOverrides: jsonb('feature_overrides').$type<FeatureFlags>().notNull().default({}),
     status: text('status').notNull().default('trial'),
     plan: text('plan').notNull().default('none'),
     prompt: text('prompt'),
