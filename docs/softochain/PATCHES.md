@@ -12,3 +12,6 @@ upstream releases stay mergeable. Base: upstream tag v0.19.0.
 | 2026-12-17 | modules/storefront/src/storefront.procedures.ts | A1 | Suspended/expired/deleted shop answers 403 with reason |
 | 2026-12-17 | modules/api/src/app.ts, modules/api/package.json | A4, A5, A6 | Mounts the softochain routes (`/api/softochain`, `/api/sso/fossbilling`, `/api/tls/allowed`) |
 | 2026-12-17 | modules/db/migrations/0062_softochain_platform.sql (+meta) | A1-A5 | Additive: 5 new softochain_* tables, no change to core tables |
+| 2026-12-17 | templates/storefront/src/core/theme.ts | A1 | `shopClosed` page for a 403 with reason (suspended / preview ended / deleted) |
+| 2026-12-17 | deploy/Caddyfile, deploy/start.sh, new deploy/Caddyfile.customdomains | A6 | On-demand TLS `ask` for customers' own domains (config reviewed, not validated: no caddy binary here) |
+| 2026-12-17 | scripts/modules-check.mjs | — | Windows path separator fix; docs/architecture.md regenerated |
