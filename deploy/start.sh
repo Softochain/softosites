@@ -66,6 +66,15 @@ fi
 export SHOP_HOSTS_CADDYFILE="${SHOP_HOSTS_CADDYFILE:-no-shops-*.caddy}"
 export SITE_TLS_FILE="${SITE_TLS_FILE:-no-tls-*.caddy}"
 
+# SoftoChain: a customer's own domain gets its certificate on demand, but only when ShopNex confirms the host belongs to
+# a shop (GET /api/tls/allowed, modules/softochain). TLS_ASK_TOKEN, when set, is sent as ?token= and checked there.
+export ON_DEMAND_TLS_OPT="" CUSTOM_DOMAINS_CADDYFILE="no-custom-domains-*.caddy"
+if [ -n "$DOMAIN" ] && [ "$TENANCY_MODE" = "multi" ] && [ -n "$ROOT_DOMAIN" ]; then
+  ask="http://localhost:$ADMIN_PORT/api/tls/allowed"
+  [ -n "$TLS_ASK_TOKEN" ] && ask="$ask?token=$TLS_ASK_TOKEN"
+  export ON_DEMAND_TLS_OPT="on_demand_tls { ask $ask }" CUSTOM_DOMAINS_CADDYFILE=Caddyfile.customdomains
+fi
+
 # Caddy serves the bundled storefront on the app's own origin, so a single shop that hasn't saved a
 # Storefront URL in Settings (Themes, editor preview) uses that one.
 export STOREFRONT_URL="${STOREFRONT_URL:-$APP_URL}"

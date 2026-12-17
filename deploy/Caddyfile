@@ -7,6 +7,10 @@
 	admin off
 	{$AUTO_HTTPS_OPT}
 
+	# SoftoChain: certificates for customers' own domains are requested only after ShopNex says the host belongs to a shop
+	# (ON_DEMAND_TLS_OPT is set by start.sh in multi mode with DOMAIN; empty otherwise).
+	{$ON_DEMAND_TLS_OPT}
+
 	# Behind a proxy that ends TLS (Traefik on Dokploy, a load balancer), keep the X-Forwarded-Proto/Host it sends.
 	# Without this Caddy overwrites them with its own plain-HTTP view, and the storefront builds http:// API URLs
 	# that the browser blocks as mixed content. Only private addresses are trusted, never the public internet.
@@ -32,3 +36,6 @@
 
 # Empty unless DOMAIN is set (start.sh points it at Caddyfile.apps).
 import {$APPS_CADDYFILE}
+
+# Customers' own domains (Caddyfile.customdomains); empty unless start.sh turns it on.
+import {$CUSTOM_DOMAINS_CADDYFILE}

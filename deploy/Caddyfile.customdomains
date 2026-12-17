@@ -1,0 +1,21 @@
+# Any other host (a customer's own domain) on 443: Caddy asks /api/tls/allowed before it requests a certificate, so only
+# verified domains of live shops get one. Same routing as the main site. Imported by the Caddyfile in multi mode with DOMAIN.
+# Not validated with a Caddy binary on this machine (none installed); check with `caddy validate` before deploying.
+https:// {
+	tls {
+		on_demand
+	}
+
+	@shopAdmin {
+		path /admin /admin/*
+	}
+	redir @shopAdmin https://{$ADMIN_HOST}{uri} 308
+
+	@admin path /api/* /checkout/* /assets/* /fonts/* /favicon.svg /_serverFn/*
+	handle @admin {
+		reverse_proxy localhost:{$ADMIN_PORT}
+	}
+	handle {
+		reverse_proxy localhost:{$STOREFRONT_PORT}
+	}
+}
