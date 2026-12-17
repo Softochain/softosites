@@ -15,6 +15,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class Abilities {
 
+	const PREFIX = 'softochain-ai-builder/';
+
 	const CATEGORY = 'softochain-ai-builder';
 
 	/**
@@ -56,7 +58,7 @@ class Abilities {
 		foreach ( Tools::all() as $name => $tool ) {
 			$cap = $tool['cap'];
 			wp_register_ability(
-				'softochain-ai-builder/' . $name,
+				self::PREFIX . $name,
 				array(
 					'label'               => $tool['label'],
 					'description'         => $tool['description'],
@@ -73,8 +75,8 @@ class Abilities {
 						'show_in_rest' => true,
 						'mcp'          => array( 'public' => true ),
 						'annotations'  => array(
-							'readonly'    => (bool) $tool['readonly'],
-							'destructive' => false,
+							'readonly'    => ! empty( $tool['readonly'] ),
+							'destructive' => ! empty( $tool['destructive'] ),
 							'idempotent'  => false,
 						),
 					),

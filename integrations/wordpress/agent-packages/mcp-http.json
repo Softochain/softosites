@@ -1,0 +1,19 @@
+{
+  "_comment": "Generic HTTP example (Claude Code .mcp.json style). Replace YOUR-SITE. Set SOFTO_WP_BASIC_AUTH to base64 of 'wp-username:YOUR_APP_PASSWORD' (e.g. printf 'admin:abcd efgh ...' | base64). Never commit real values. Remove this _comment key if your client rejects unknown keys.",
+  "mcpServers": {
+    "softochain-adapter": {
+      "type": "http",
+      "url": "https://YOUR-SITE/wp-json/mcp/mcp-adapter-default-server",
+      "headers": {
+        "Authorization": "Basic ${SOFTO_WP_BASIC_AUTH}"
+      }
+    },
+    "softochain-direct": {
+      "type": "http",
+      "url": "https://YOUR-SITE/wp-json/softochain-mcp/server",
+      "headers": {
+        "Authorization": "Basic ${SOFTO_WP_BASIC_AUTH}"
+      }
+    }
+  }
+}

@@ -1,0 +1,25 @@
+{
+  "name": "softochain-site-builder",
+  "displayName": "SoftoChain Site Builder",
+  "version": "0.1.0",
+  "description": "Build and edit WordPress sites through the SoftoChain AI Builder abilities (MCP) with a guiding skill.",
+  "author": { "name": "SoftoChain", "url": "https://YOUR-SOFTOCHAIN-DOMAIN" },
+  "homepage": "https://YOUR-SOFTOCHAIN-DOMAIN/docs",
+  "license": "GPL-2.0-or-later",
+  "keywords": ["wordpress", "mcp", "site-builder"],
+  "userConfig": {
+    "site_url": {
+      "type": "string",
+      "title": "WordPress site URL",
+      "description": "Base URL of your site, no trailing slash, e.g. https://YOUR-SITE",
+      "required": true
+    },
+    "basic_auth": {
+      "type": "string",
+      "title": "Base64 of username:application-password",
+      "description": "Base64 of 'wp-username:YOUR_APP_PASSWORD' (WordPress Users > Profile > Application Passwords).",
+      "required": true,
+      "sensitive": true
+    }
+  }
+}

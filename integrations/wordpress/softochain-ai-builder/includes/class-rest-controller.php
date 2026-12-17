@@ -45,7 +45,15 @@ class Rest_Controller {
 		$r( '/plan/validate', \WP_REST_Server::CREATABLE, array( __CLASS__, 'validate' ), $admin );
 		$r( '/site/build', \WP_REST_Server::CREATABLE, array( __CLASS__, 'build' ), $admin );
 		$r( '/usage', \WP_REST_Server::READABLE, array( __CLASS__, 'usage' ), $admin );
-		$r( '/mcp', \WP_REST_Server::CREATABLE, array( Mcp_Endpoint::class, 'handle' ), array( __CLASS__, 'can_use_mcp' ) );
+		$r( '/history', \WP_REST_Server::READABLE, array( __CLASS__, 'history' ), $admin );
+		$r( '/history/preview', \WP_REST_Server::READABLE, array( __CLASS__, 'history_preview' ), $admin );
+		$r( '/history/undo', \WP_REST_Server::CREATABLE, array( __CLASS__, 'history_undo' ), $admin );
+		$r( '/history/restore', \WP_REST_Server::CREATABLE, array( __CLASS__, 'history_restore' ), $admin );
+		$r( '/history/settings', \WP_REST_Server::ALLMETHODS, array( __CLASS__, 'history_settings' ), $admin );
+		$r( '/connect', \WP_REST_Server::READABLE, array( __CLASS__, 'connect' ), $admin );
+		$r( '/connect/install', \WP_REST_Server::CREATABLE, array( __CLASS__, 'connect_install' ), $admin );
+		$r( '/connect/password', \WP_REST_Server::ALLMETHODS, array( __CLASS__, 'connect_password' ), $admin );
+		$r( '/connect/test', \WP_REST_Server::CREATABLE, array( __CLASS__, 'connect_test' ), $admin );
 	}
 
 	/**
@@ -55,15 +63,6 @@ class Rest_Controller {
 	 */
 	public static function can_manage() {
 		return current_user_can( 'manage_options' );
-	}
-
-	/**
-	 * MCP permission: any logged-in user who can edit pages; tools re-check their own capability.
-	 *
-	 * @return bool
-	 */
-	public static function can_use_mcp() {
-		return is_user_logged_in() && current_user_can( 'edit_pages' );
 	}
 
 	/**
@@ -176,7 +175,7 @@ class Rest_Controller {
 	 */
 	public static function build( \WP_REST_Request $req ) {
 		$body = $req->get_json_params();
-		$res  = Tools::build_site( is_array( $body ) ? $body : array() );
+		$res  = Tools::run( 'build-site', is_array( $body ) ? $body : array() );
 		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
 	}
 
@@ -187,5 +186,124 @@ class Rest_Controller {
 	 */
 	public static function usage() {
 		return rest_ensure_response( Usage_Limiter::status() );
+	}
+
+	/**
+	 * History list.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public static function history() {
+		$list = array_reverse( History::index() );
+		return rest_ensure_response(
+			array(
+				'entries'  => array_slice( $list, 0, 200 ),
+				'settings' => History::settings(),
+				'open'     => count( History::open_entries() ),
+			)
+		);
+	}
+
+	/**
+	 * Preview a restore.
+	 *
+	 * @param \WP_REST_Request $req Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function history_preview( \WP_REST_Request $req ) {
+		$res = History::preview_restore( sanitize_text_field( (string) $req->get_param( 'id' ) ) );
+		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * Undo.
+	 *
+	 * @param \WP_REST_Request $req Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function history_undo( \WP_REST_Request $req ) {
+		$res = Tools::run( 'history-undo', array( 'id' => (string) $req->get_param( 'id' ) ) );
+		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * Restore.
+	 *
+	 * @param \WP_REST_Request $req Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function history_restore( \WP_REST_Request $req ) {
+		$res = Tools::run(
+			'history-restore',
+			array(
+				'id'      => (string) $req->get_param( 'id' ),
+				'confirm' => true,
+			)
+		);
+		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * History retention settings.
+	 *
+	 * @param \WP_REST_Request $req Request.
+	 * @return \WP_REST_Response
+	 */
+	public static function history_settings( \WP_REST_Request $req ) {
+		if ( 'GET' !== $req->get_method() ) {
+			update_option(
+				'softochain_aib_history_settings',
+				array(
+					'max_entries' => (int) $req->get_param( 'max_entries' ),
+					'max_mb'      => (int) $req->get_param( 'max_mb' ),
+				),
+				false
+			);
+			History::prune();
+		}
+		return rest_ensure_response( History::settings() );
+	}
+
+	/**
+	 * Connect screen data.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public static function connect() {
+		return rest_ensure_response( Mcp_Adapter::status() );
+	}
+
+	/**
+	 * Install / activate the adapter.
+	 *
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function connect_install() {
+		$res = Mcp_Adapter::install();
+		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * Create (POST) or revoke (DELETE) an Application Password.
+	 *
+	 * @param \WP_REST_Request $req Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function connect_password( \WP_REST_Request $req ) {
+		if ( 'DELETE' === $req->get_method() ) {
+			$res = Mcp_Adapter::revoke_password( sanitize_text_field( (string) $req->get_param( 'uuid' ) ) );
+		} else {
+			$res = Mcp_Adapter::create_password( (string) $req->get_param( 'label' ) );
+		}
+		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
+	 * Test the connection setup.
+	 *
+	 * @return \WP_REST_Response
+	 */
+	public static function connect_test() {
+		return rest_ensure_response( Mcp_Adapter::test() );
 	}
 }

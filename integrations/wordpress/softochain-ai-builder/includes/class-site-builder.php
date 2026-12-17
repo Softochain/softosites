@@ -117,9 +117,29 @@ class Site_Builder {
 			)
 		);
 
+		// Other builders (add-ons) supply their own adapter; it returns string markup or array( content, meta ).
+		$alt     = null;
+		$reg     = Builders_Registry::all();
+		$meta_of = array();
+		if ( 'gutenberg' !== $opts['builder'] && ! empty( $reg[ $opts['builder'] ]['adapter'] ) && class_exists( $reg[ $opts['builder'] ]['adapter'] ) ) {
+			$alt = new $reg[ $opts['builder'] ]['adapter']();
+			if ( method_exists( $alt, 'with_context' ) ) {
+				$alt->with_context( array( 'resolver' => $url_for, 'images' => $images, 'colors' => $plan['theme']['colors'] ) );
+			}
+		}
+
 		// Render + sanitise everything first, so a bad plan changes nothing.
 		$rendered = array();
 		foreach ( $plan['pages'] as $page ) {
+			if ( $alt && empty( $page['_posts'] ) ) {
+				$out = $alt->render_page( $page, $plan );
+				if ( is_wp_error( $out ) ) {
+					return $out;
+				}
+				$rendered[ $page['slug'] ] = is_array( $out ) ? (string) ( $out['content'] ?? '' ) : (string) $out;
+				$meta_of[ $page['slug'] ]  = is_array( $out ) && ! empty( $out['meta'] ) ? (array) $out['meta'] : array();
+				continue;
+			}
 			$markup = empty( $page['_posts'] ) ? $builder->render_page( $page, $plan ) : '';
 			$san    = Block_Sanitizer::sanitize( $markup );
 			if ( $san['errors'] ) {
@@ -163,6 +183,9 @@ class Site_Builder {
 				return $id;
 			}
 			$ids[ $page['slug'] ] = $id;
+			foreach ( ( $meta_of[ $page['slug'] ] ?? array() ) as $mk => $mv ) {
+				update_post_meta( $id, wp_slash( $mk ), wp_slash( $mv ) );
+			}
 			$summary_pages[]      = array(
 				'id'       => $id,
 				'slug'     => $page['slug'],
@@ -214,6 +237,11 @@ class Site_Builder {
 		$theme    = Theme_Styles::apply( $plan['theme'] );
 		$patterns = self::build_patterns( $plan, $builder, $images );
 
+		$shop_result = self::build_shop( $plan );
+		if ( $shop_result ) {
+			$warnings = array_merge( $warnings, $shop_result['warnings'] );
+		}
+
 		update_option( 'softochain_aib_last_plan', $plan, false );
 		update_option( 'softochain_aib_built_at', time(), false );
 		do_action( 'softochain_aib_site_built', $plan, $ids );
@@ -229,6 +257,58 @@ class Site_Builder {
 			'warnings' => $warnings,
 			'home_url' => home_url( '/' ),
 			'builder'  => $opts['builder'],
+			'shop'     => $shop_result ? $shop_result['summary'] : null,
+		);
+	}
+
+	/**
+	 * Create the WooCommerce store and products from the plan (needs WooCommerce).
+	 *
+	 * @param array $plan Plan.
+	 * @return array|null
+	 */
+	private static function build_shop( array $plan ) {
+		if ( empty( $plan['shop']['enabled'] ) ) {
+			return null;
+		}
+		if ( ! Woo_Tools::active() ) {
+			return array(
+				'summary'  => null,
+				'warnings' => array( __( 'The plan includes a shop, but WooCommerce is not active, so no store was created.', 'softochain-ai-builder' ) ),
+			);
+		}
+		$shop     = $plan['shop'];
+		$setup    = Woo_Tools::setup_store(
+			array(
+				'currency'   => $shop['currency'],
+				'country'    => $shop['country'],
+				'enable_cod' => $shop['cod'],
+			)
+		);
+		$products = array();
+		$warnings = array();
+		foreach ( $shop['products'] as $p ) {
+			$r = Woo_Tools::create_product(
+				array(
+					'name'          => $p['name'],
+					'description'   => $p['description'],
+					'type'          => 'simple',
+					'regular_price' => $p['price'],
+					'categories'    => '' === $p['category'] ? array() : array( $p['category'] ),
+				)
+			);
+			if ( is_wp_error( $r ) ) {
+				$warnings[] = $r->get_error_message();
+				continue;
+			}
+			$products[] = (int) $r['id'];
+		}
+		return array(
+			'summary'  => array(
+				'products' => $products,
+				'pages'    => is_wp_error( $setup ) ? array() : $setup['pages'],
+			),
+			'warnings' => $warnings,
 		);
 	}
 

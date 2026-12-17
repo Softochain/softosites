@@ -45,6 +45,10 @@ class Plugin {
 		add_action( 'wp_enqueue_scripts', array( Theme_Styles::class, 'print_fallback_css' ), 20 );
 		add_action( 'enqueue_block_editor_assets', array( Theme_Styles::class, 'print_fallback_css' ), 20 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'no_cache_headers' ), 10, 3 );
+		History::init();
+		History_Tools::init();
+		Woo_Tools::init();
+		Mcp_Adapter::init();
 		Abilities::init();
 		if ( is_admin() ) {
 			Admin::init();

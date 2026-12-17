@@ -23,6 +23,16 @@ class Tools {
 	 * @return array
 	 */
 	public static function all() {
+		$tools = apply_filters( 'softochain_aib_tools', self::core() );
+		return is_array( $tools ) ? $tools : self::core();
+	}
+
+	/**
+	 * Built-in site-building tools.
+	 *
+	 * @return array
+	 */
+	public static function core() {
 		$brief_schema = array(
 			'type'                 => 'object',
 			'properties'           => array(
@@ -103,6 +113,11 @@ class Tools {
 						'replace_defaults' => array(
 							'type'    => 'boolean',
 							'default' => true,
+						),
+						'builder'          => array(
+							'type'        => 'string',
+							'default'     => 'gutenberg',
+							'description' => 'gutenberg (default). Other builders are provided by add-ons.',
 						),
 					),
 					'required'   => array( 'plan' ),
@@ -236,7 +251,17 @@ class Tools {
 		if ( ! current_user_can( $tools[ $name ]['cap'] ) ) {
 			return new \WP_Error( 'softochain_aib_forbidden', __( 'You are not allowed to do that.', 'softochain-ai-builder' ), array( 'status' => rest_authorization_required_code() ) );
 		}
-		return call_user_func( $tools[ $name ]['callback'], is_array( $input ) ? $input : array() );
+		$input = is_array( $input ) ? $input : array();
+		$tool  = $tools[ $name ];
+		$mode  = ( ! empty( $tool['readonly'] ) || ! empty( $tool['audit_only'] ) ) ? 'read' : 'write';
+		return History::run(
+			$name,
+			$input,
+			static function () use ( $tool, $input ) {
+				return call_user_func( $tool['callback'], $input );
+			},
+			$mode
+		);
 	}
 
 	/**
@@ -311,7 +336,10 @@ class Tools {
 	public static function build_site( array $in ) {
 		return Site_Builder::build(
 			isset( $in['plan'] ) ? $in['plan'] : null,
-			array( 'replace_defaults' => ! isset( $in['replace_defaults'] ) || ! empty( $in['replace_defaults'] ) )
+			array(
+				'replace_defaults' => ! isset( $in['replace_defaults'] ) || ! empty( $in['replace_defaults'] ),
+				'builder'          => isset( $in['builder'] ) ? sanitize_key( $in['builder'] ) : 'gutenberg',
+			)
 		);
 	}
 

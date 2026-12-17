@@ -1,11 +1,23 @@
 msgid ""
 msgstr ""
-"Project-Id-Version: SoftoChain AI Builder 1.0.0\n"
+"Project-Id-Version: SoftoChain AI Builder 1.1.0\n"
 "Language: bn_BD\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
 "Plural-Forms: nplurals=2; plural=(n > 1);\n"
+
+msgid "SoftoChain AI Builder"
+msgstr "সফটোচেইন এআই বিল্ডার"
+
+msgid "Describe your business, review an AI-made site plan, and build a real WordPress site with native Gutenberg blocks. Bring your own AI (OpenAI, Claude, Gemini or any OpenAI-compatible API)."
+msgstr "আপনার ব্যবসার বিবরণ দিন, এআই-এর বানানো সাইট পরিকল্পনা দেখে নিন, আর নেটিভ গুটেনবার্গ ব্লক দিয়ে আসল ওয়ার্ডপ্রেস সাইট বানান। নিজের এআই ব্যবহার করুন (OpenAI, Claude, Gemini বা যেকোনো OpenAI-সামঞ্জস্যপূর্ণ API)।"
+
+msgid "SoftoChain"
+msgstr "সফটোচেইন"
+
+msgid "Safe, whitelisted site-building actions that use only core Gutenberg blocks."
+msgstr "নিরাপদ, অনুমোদিত তালিকাভুক্ত সাইট-তৈরির কাজ, যেখানে শুধু কোর গুটেনবার্গ ব্লক ব্যবহার হয়।"
 
 msgid "AI Site Builder"
 msgstr "এআই সাইট বিল্ডার"
@@ -16,11 +28,14 @@ msgstr "আমার সাইট বানান"
 msgid "AI provider"
 msgstr "এআই প্রোভাইডার"
 
-msgid "Connect AI agents"
+msgid "History & undo"
+msgstr "ইতিহাস ও আনডু"
+
+msgid "Connect AI agent"
 msgstr "এআই এজেন্ট কানেক্ট করুন"
 
-msgid "Pro builders"
-msgstr "প্রো বিল্ডার"
+msgid "Add-ons"
+msgstr "অ্যাড-অন"
 
 msgid "can build your whole site with Gutenberg in a few minutes."
 msgstr "কয়েক মিনিটে গুটেনবার্গ দিয়ে আপনার পুরো সাইট বানিয়ে দিতে পারে।"
@@ -139,6 +154,9 @@ msgstr "কানেকশন পরীক্ষা করুন"
 msgid "Connection works."
 msgstr "কানেকশন ঠিক আছে।"
 
+msgid "A key is stored (ends in"
+msgstr "একটি কী সংরক্ষিত আছে (শেষ অংশ"
+
 msgid "Leave empty to keep it."
 msgstr "রাখতে চাইলে ফাঁকা রাখুন।"
 
@@ -154,20 +172,86 @@ msgstr "মডেল"
 msgid "Base URL"
 msgstr "বেজ ইউআরএল"
 
+msgid "Endpoint"
+msgstr "এন্ডপয়েন্ট"
+
+msgid "Token"
+msgstr "টোকেন"
+
 msgid "not configured"
 msgstr "কনফিগার করা নেই"
 
-msgid "Connect your own AI agent"
-msgstr "আপনার নিজের এআই এজেন্ট কানেক্ট করুন"
+msgid "Let a local AI agent (Claude, Codex, Cursor, Antigravity or any MCP client) build and manage this site through permission-checked abilities. It connects through the official WordPress MCP Adapter."
+msgstr "একটি লোকাল এআই এজেন্টকে (Claude, Codex, Cursor, Antigravity বা যেকোনো MCP ক্লায়েন্ট) অনুমতি-যাচাই করা অ্যাবিলিটির মাধ্যমে এই সাইট বানাতে ও পরিচালনা করতে দিন। এটি অফিসিয়াল ওয়ার্ডপ্রেস MCP অ্যাডাপ্টারের মাধ্যমে সংযুক্ত হয়।"
 
-msgid "Other page builders (Pro)"
-msgstr "অন্যান্য পেজ বিল্ডার (প্রো)"
+msgid "not installed"
+msgstr "ইনস্টল করা নেই"
 
-msgid "The free plugin builds with Gutenberg only. Elementor, Bricks and Divi support is part of the paid Pro add-on."
-msgstr "ফ্রি প্লাগইন শুধু গুটেনবার্গ দিয়ে বানায়। Elementor, Bricks ও Divi সাপোর্ট পেইড প্রো অ্যাড-অনে আছে।"
+msgid "installed, not active"
+msgstr "ইনস্টল করা আছে, কিন্তু চালু নয়"
 
-msgid "Pro"
-msgstr "প্রো"
+msgid "Install and activate"
+msgstr "ইনস্টল ও চালু করুন"
+
+msgid "Activate"
+msgstr "চালু করুন"
+
+msgid "Create an Application Password"
+msgstr "অ্যাপ্লিকেশন পাসওয়ার্ড তৈরি করুন"
+
+msgid "Copy this password now. It is shown only once."
+msgstr "এই পাসওয়ার্ডটি এখনই কপি করুন। এটি শুধু একবার দেখানো হয়।"
+
+msgid "Revoke"
+msgstr "বাতিল করুন"
+
+msgid "Config for your agent"
+msgstr "আপনার এজেন্টের কনফিগ"
+
+msgid "There is no public API that lets a WordPress plugin use a Google or Antigravity sign-in as an AI provider, so none is faked. Use a Gemini API key under AI provider, or add this site to Antigravity as an MCP server."
+msgstr "গুগল বা অ্যান্টিগ্র্যাভিটি সাইন-ইনকে এআই প্রোভাইডার হিসেবে ব্যবহারের মতো কোনো পাবলিক API নেই, তাই ভান করা হয়নি। এআই প্রোভাইডারে Gemini API কী ব্যবহার করুন, অথবা এই সাইটটি MCP সার্ভার হিসেবে অ্যান্টিগ্র্যাভিটিতে যোগ করুন।"
+
+msgid "Every change made through this plugin, by the wizard or by an AI agent, is recorded. Undo the last step or restore the site to an earlier version."
+msgstr "এই প্লাগইনের মাধ্যমে ওয়িজার্ড বা এআই এজেন্টের করা প্রতিটি পরিবর্তন রেকর্ড হয়। শেষ ধাপ আনডু করুন, অথবা সাইটকে আগের সংস্করণে ফিরিয়ে নিন।"
+
+msgid "Nothing recorded yet."
+msgstr "এখনও কিছু রেকর্ড হয়নি।"
+
+msgid "Undo last step"
+msgstr "শেষ ধাপ আনডু করুন"
+
+msgid "Restore to this version"
+msgstr "এই সংস্করণে ফিরে যান"
+
+msgid "Restoring will undo %d step(s), newest first:"
+msgstr "ফিরে গেলে %d টি ধাপ আনডু হবে, নতুনটি আগে:"
+
+msgid "Time"
+msgstr "সময়"
+
+msgid "Action"
+msgstr "কাজ"
+
+msgid "Who"
+msgstr "কে"
+
+msgid "Status"
+msgstr "অবস্থা"
+
+msgid "Changes"
+msgstr "পরিবর্তন"
+
+msgid "Retention"
+msgstr "সংরক্ষণ"
+
+msgid "Keep up to this many steps:"
+msgstr "সর্বোচ্চ এতগুলো ধাপ রাখুন:"
+
+msgid "Disk limit (MB):"
+msgstr "ডিস্ক সীমা (এমবি):"
+
+msgid "This plugin builds with Gutenberg. Other builders are provided by add-ons through the softochain_aib_builders filter."
+msgstr "এই প্লাগইন গুটেনবার্গ দিয়ে বানায়। অন্য বিল্ডার অ্যাড-অনের মাধ্যমে softochain_aib_builders ফিল্টারে যুক্ত হয়।"
 
 msgid "Available"
 msgstr "উপলব্ধ"
@@ -187,8 +271,203 @@ msgstr "কপি"
 msgid "Copied"
 msgstr "কপি হয়েছে"
 
+msgid "You do not have permission to access this page."
+msgstr "এই পেজ দেখার অনুমতি আপনার নেই।"
+
+msgid "JavaScript is required for the AI Site Builder."
+msgstr "এআই সাইট বিল্ডারের জন্য জাভাস্ক্রিপ্ট দরকার।"
+
+msgid "Email"
+msgstr "ইমেইল"
+
+msgid "Phone"
+msgstr "ফোন"
+
+msgid "Address"
+msgstr "ঠিকানা"
+
+msgid "Hours"
+msgstr "খোলার সময়"
+
+msgid "List history"
+msgstr "ইতিহাসের তালিকা"
+
+msgid "Undo the last step"
+msgstr "শেষ ধাপ আনডু করুন"
+
+msgid "Restore an earlier version"
+msgstr "আগের সংস্করণে ফিরে যান"
+
+msgid "There is nothing to undo."
+msgstr "আনডু করার মতো কিছু নেই।"
+
+msgid "Only the latest step can be undone on its own. Use Restore to go back further."
+msgstr "শুধু সর্বশেষ ধাপটি আলাদাভাবে আনডু করা যায়। আরও পেছনে যেতে রিস্টোর ব্যবহার করুন।"
+
+msgid "That version is not available (it may have been pruned or already undone)."
+msgstr "ওই সংস্করণ পাওয়া যাচ্ছে না (হয়তো মুছে ফেলা হয়েছে বা আগেই আনডু হয়েছে)।"
+
+msgid "The saved state for that step is missing."
+msgstr "ওই ধাপের সংরক্ষিত অবস্থা পাওয়া যাচ্ছে না।"
+
+msgid "You are not allowed to install plugins."
+msgstr "প্লাগইন ইনস্টল করার অনুমতি আপনার নেই।"
+
+msgid "The MCP Adapter is not available from WordPress.org yet. Download the zip from github.com/WordPress/mcp-adapter/releases and upload it in Plugins → Add New."
+msgstr "MCP অ্যাডাপ্টার এখনও WordPress.org-এ নেই। github.com/WordPress/mcp-adapter/releases থেকে জিপ ডাউনলোড করে প্লাগইন → নতুন যোগ করুন-এ আপলোড করুন।"
+
+msgid "The MCP Adapter could not be installed."
+msgstr "MCP অ্যাডাপ্টার ইনস্টল করা যায়নি।"
+
+msgid "To let an AI agent such as Claude, Codex, Cursor or Antigravity use this site, install the official WordPress MCP Adapter. <a href=\"%s\">Open Connect AI agent</a>."
+msgstr "Claude, Codex, Cursor বা Antigravity-র মতো এআই এজেন্টকে এই সাইট ব্যবহার করতে দিতে অফিসিয়াল ওয়ার্ডপ্রেস MCP অ্যাডাপ্টার ইনস্টল করুন। <a href=\"%s\">এআই এজেন্ট কানেক্ট খুলুন</a>।"
+
+msgid "Application Passwords are not available (they need HTTPS, or a local environment)."
+msgstr "অ্যাপ্লিকেশন পাসওয়ার্ড পাওয়া যাচ্ছে না (এর জন্য HTTPS বা লোকাল পরিবেশ লাগে)।"
+
+msgid "That password was not created by this plugin."
+msgstr "ওই পাসওয়ার্ডটি এই প্লাগইন তৈরি করেনি।"
+
+msgid "Invalid image URL."
+msgstr "ছবির ইউআরএল সঠিক নয়।"
+
+msgid "The URL did not return a supported image."
+msgstr "ইউআরএল থেকে সমর্থিত কোনো ছবি পাওয়া যায়নি।"
+
+msgid "The selected AI provider is not configured. Open AI Site Builder → Settings, or switch to the Mock provider."
+msgstr "নির্বাচিত এআই প্রোভাইডার সেট করা নেই। এআই সাইট বিল্ডার → সেটিংস খুলুন, অথবা মক প্রোভাইডারে যান।"
+
+msgid "The AI answer was not a valid site plan, even after one retry. Try again or change the provider."
+msgstr "একবার আবার চেষ্টা করার পরও এআই-এর উত্তর সঠিক সাইট পরিকল্পনা হয়নি। আবার চেষ্টা করুন বা প্রোভাইডার বদলান।"
+
+msgid "Please enter your business name."
+msgstr "অনুগ্রহ করে আপনার ব্যবসার নাম লিখুন।"
+
+msgid "Please describe your business in a sentence or two."
+msgstr "অনুগ্রহ করে এক-দুই বাক্যে আপনার ব্যবসার বিবরণ দিন।"
+
+msgid "The selected AI provider is not configured."
+msgstr "নির্বাচিত এআই প্রোভাইডার সেট করা নেই।"
+
+msgid "Unknown AI provider."
+msgstr "অজানা এআই প্রোভাইডার।"
+
+msgid "Invalid URL for %s. Use http(s)."
+msgstr "%s-এর ইউআরএল সঠিক নয়। http(s) ব্যবহার করুন।"
+
+msgid "This page builder is part of SoftoChain AI Builder Pro. The free version builds with Gutenberg."
+msgstr "এই পেজ বিল্ডার সফটোচেইন এআই বিল্ডার প্রো-এর অংশ। ফ্রি সংস্করণ গুটেনবার্গ দিয়ে বানায়।"
+
+msgid "The site plan is not valid."
+msgstr "সাইট পরিকল্পনাটি সঠিক নয়।"
+
+msgid "Generated blocks failed validation."
+msgstr "তৈরি ব্লকগুলো যাচাইয়ে পাস করেনি।"
+
+msgid "The plan includes a shop, but WooCommerce is not active, so no store was created."
+msgstr "পরিকল্পনায় দোকান আছে, কিন্তু WooCommerce চালু নেই, তাই কোনো স্টোর তৈরি হয়নি।"
+
+msgid "Primary menu"
+msgstr "প্রধান মেনু"
+
+msgid "SoftoChain – %s"
+msgstr "সফটোচেইন – %s"
+
+msgid "Get site info"
+msgstr "সাইটের তথ্য নিন"
+
+msgid "Generate a site plan"
+msgstr "সাইট পরিকল্পনা তৈরি করুন"
+
+msgid "Validate a site plan"
+msgstr "সাইট পরিকল্পনা যাচাই করুন"
+
+msgid "Build the site from a plan"
+msgstr "পরিকল্পনা থেকে সাইট বানান"
+
+msgid "Create a page from block markup"
+msgstr "ব্লক মার্কআপ থেকে পেজ তৈরি করুন"
+
+msgid "Update a page"
+msgstr "পেজ আপডেট করুন"
+
+msgid "Create a navigation menu"
+msgstr "নেভিগেশন মেনু তৈরি করুন"
+
+msgid "Create a reusable block pattern"
+msgstr "পুনঃব্যবহারযোগ্য ব্লক প্যাটার্ন তৈরি করুন"
+
+msgid "Import an image into the Media Library"
+msgstr "মিডিয়া লাইব্রেরিতে ছবি আনুন"
+
 msgid "You are not allowed to do that."
 msgstr "আপনার এই কাজ করার অনুমতি নেই।"
 
+msgid "The content was rejected."
+msgstr "কনটেন্ট গ্রহণ করা হয়নি।"
+
+msgid "Page not found or not editable."
+msgstr "পেজ পাওয়া যায়নি বা এডিট করা যায় না।"
+
 msgid "Daily AI generation limit reached (%d). It resets tomorrow, or raise the limit in AI Site Builder → Settings."
 msgstr "দৈনিক এআই জেনারেশনের সীমা (%d) শেষ। আগামীকাল রিসেট হবে, অথবা এআই সাইট বিল্ডার → সেটিংসে সীমা বাড়ান।"
+
+msgid "Send the payment to the number below, then enter the transaction ID in the order note."
+msgstr "নিচের নম্বরে পেমেন্ট পাঠান, তারপর অর্ডার নোটে ট্রানজ্যাকশন আইডি লিখুন।"
+
+msgid "Could not reach the AI service: "
+msgstr "এআই সেবায় পৌঁছানো যায়নি: "
+
+msgid "The AI service rejected the API key or permissions. "
+msgstr "এআই সেবা API কী বা অনুমতি গ্রহণ করেনি। "
+
+msgid "AI service error (HTTP %1$d). %2$s"
+msgstr "এআই সেবার ত্রুটি (HTTP %1$d)। %2$s"
+
+msgid "This AI provider is not configured yet. Add its API key in AI Site Builder → Settings."
+msgstr "এই এআই প্রোভাইডার এখনও সেট করা হয়নি। এআই সাইট বিল্ডার → সেটিংসে এর API কী দিন।"
+
+msgid "Anthropic Claude (API key)"
+msgstr "Anthropic Claude (API কী)"
+
+msgid "Needs an Anthropic API key from console.anthropic.com. A Claude.ai subscription login cannot be used for third-party apps."
+msgstr "console.anthropic.com থেকে Anthropic API কী লাগবে। Claude.ai সাবস্ক্রিপশনের লগইন তৃতীয় পক্ষের অ্যাপে ব্যবহার করা যায় না।"
+
+msgid "The AI service returned an empty answer."
+msgstr "এআই সেবা খালি উত্তর দিয়েছে।"
+
+msgid "Google Antigravity / Google sign-in (not available)"
+msgstr "Google Antigravity / গুগল সাইন-ইন (পাওয়া যায় না)"
+
+msgid "Not available: there is no official public API that lets a WordPress plugin use an Antigravity or Google-account sign-in. Use a Gemini API key instead, or connect Antigravity as an MCP client to this site (see the Connect AI agents tab)."
+msgstr "পাওয়া যায় না: ওয়ার্ডপ্রেস প্লাগইনকে Antigravity বা গুগল অ্যাকাউন্ট সাইন-ইন ব্যবহার করতে দেয় এমন কোনো অফিসিয়াল পাবলিক API নেই। এর বদলে Gemini API কী ব্যবহার করুন, অথবা Antigravity-কে এই সাইটের MCP ক্লায়েন্ট হিসেবে কানেক্ট করুন (এআই এজেন্ট কানেক্ট ট্যাব দেখুন)।"
+
+msgid "Google Gemini (API key)"
+msgstr "Google Gemini (API কী)"
+
+msgid "Needs a Gemini API key from Google AI Studio (aistudio.google.com). A free tier exists."
+msgstr "Google AI Studio (aistudio.google.com) থেকে Gemini API কী লাগবে। একটি ফ্রি স্তর আছে।"
+
+msgid "Mock (offline demo, no key)"
+msgstr "মক (অফলাইন ডেমো, কী লাগে না)"
+
+msgid "Builds a sample plan from your answers without calling any AI. Use it to try the builder."
+msgstr "কোনো এআই না ডেকে আপনার উত্তর থেকে একটি নমুনা পরিকল্পনা বানায়। বিল্ডার চেষ্টা করতে ব্যবহার করুন।"
+
+msgid "Own API (OpenAI-compatible)"
+msgstr "নিজস্ব API (OpenAI-সামঞ্জস্যপূর্ণ)"
+
+msgid "Works with any server that implements POST {base URL}/chat/completions (OpenRouter, Groq, Together, Ollama, LM Studio, vLLM, your own gateway)."
+msgstr "যেকোনো সার্ভারে কাজ করে যা POST {base URL}/chat/completions সমর্থন করে (OpenRouter, Groq, Together, Ollama, LM Studio, vLLM, নিজের গেটওয়ে)।"
+
+msgid "OpenAI / ChatGPT (API key)"
+msgstr "OpenAI / ChatGPT (API কী)"
+
+msgid "Needs an OpenAI API key from platform.openai.com. A ChatGPT Plus/Pro subscription login cannot be used: OpenAI does not offer third-party sign-in for it."
+msgstr "platform.openai.com থেকে OpenAI API কী লাগবে। ChatGPT Plus/Pro সাবস্ক্রিপশনের লগইন ব্যবহার করা যায় না: OpenAI এর জন্য তৃতীয় পক্ষের সাইন-ইন দেয় না।"
+
+msgid "SoftoChain AI (hosted)"
+msgstr "সফটোচেইন এআই (হোস্টেড)"
+
+msgid "Hosted by SoftoChain: no API key needed on SoftoChain hosting (a site token is added automatically). The hosted API is not live yet, so this option currently returns a built-in sample plan."
+msgstr "সফটোচেইন হোস্ট করে: সফটোচেইন হোস্টিংয়ে API কী লাগে না (সাইট টোকেন নিজে থেকে যুক্ত হয়)। হোস্টেড API এখনও চালু হয়নি, তাই এই অপশন এখন একটি বিল্ট-ইন নমুনা পরিকল্পনা দেয়।"

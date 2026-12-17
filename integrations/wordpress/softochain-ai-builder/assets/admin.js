@@ -52,7 +52,7 @@
 		[].concat( nodes ).forEach( function ( n ) { if ( n ) { root.appendChild( n ); } } );
 	}
 	function tabsNav() {
-		var items = [ [ 'wizard', T.wizardTitle ], [ 'settings', T.settingsTitle ], [ 'connect', T.connectTitle ], [ 'pro', T.proTitle ] ];
+		var items = [ [ 'wizard', T.wizardTitle ], [ 'settings', T.settingsTitle ], [ 'history', T.historyTitle ], [ 'connect', T.connectTitle ], [ 'addons', T.addonsTitle ] ];
 		return h( 'p', { class: 'scaib-hint' }, '' );
 	}
 	function usageLine() {
@@ -220,30 +220,132 @@
 		} }, T.copy );
 		return h( 'p', {}, [ code, ' ', b ] );
 	}
+	function snippets( d, pw ) {
+		var pass = pw || 'YOUR_APP_PASSWORD';
+		var b64 = pw ? btoa( d.login + ':' + pw ) : 'BASE64_OF_LOGIN:APP_PASSWORD';
+		var url = d.endpoints.direct;
+		var json = function ( o ) { return JSON.stringify( o, null, 2 ); };
+		return [
+			[ 'Claude Code (HTTP)', 'claude mcp add --transport http softochain ' + url + ' --header "Authorization: Basic ' + b64 + '"' ],
+			[ 'Claude Code (STDIO)', 'claude mcp add --transport stdio softochain -- wp --path=' + d.wp_cli_path + ' mcp-adapter serve --server=' + d.server_id + ' --user=' + d.login ],
+			[ 'Claude Desktop (HTTP via mcp-remote)', json( { mcpServers: { softochain: { command: 'npx', args: [ '-y', '@automattic/mcp-wordpress-remote@latest' ], env: { WP_API_URL: url, WP_API_USERNAME: d.login, WP_API_PASSWORD: pass } } } } ) ],
+			[ 'Cursor (.cursor/mcp.json, HTTP)', json( { mcpServers: { softochain: { url: url, headers: { Authorization: 'Basic ' + b64 } } } } ) ],
+			[ 'Codex (~/.codex/config.toml, HTTP)', '[mcp_servers.softochain]\nurl = "' + url + '"\nhttp_headers = { Authorization = "Basic ' + b64 + '" }' ],
+			[ 'Antigravity (mcp_config.json, HTTP)', json( { mcpServers: { softochain: { serverUrl: url, headers: { Authorization: 'Basic ' + b64 } } } } ) ],
+			[ 'STDIO (any client)', json( { mcpServers: { softochain: { command: 'wp', args: [ '--path=' + d.wp_cli_path, 'mcp-adapter', 'serve', '--server=' + d.server_id, '--user=' + d.login ] } } } ) ]
+		];
+	}
 	function connect() {
-		mount( [ h( 'div', { class: 'scaib-card' }, [
-			h( 'h2', {}, T.connectTitle ),
-			h( 'p', {}, 'Your own AI client (ChatGPT, Claude, Antigravity or any MCP-capable agent) can drive this site through a narrow, permission-checked set of site-building tools. No arbitrary PHP, database or file access is exposed.' ),
-			h( 'h3', {}, '1. MCP endpoint' ), copyBox( C.mcpUrl ),
-			h( 'h3', {}, '2. Authentication' ),
-			h( 'p', {}, [ 'Create an Application Password for a user with the needed role (', h( 'a', { href: C.profile }, 'Users → Profile' ), '), then send it as HTTP Basic auth: user name + application password. HTTPS is strongly recommended.' ] ),
-			h( 'h3', {}, '3. Tools' ),
-			h( 'p', {}, 'get_site_info, generate_site_plan, validate_site_plan, build_site, create_page, update_page, create_menu, create_pattern, add_media. Each tool checks the WordPress capability of the signed-in user.' ),
-			h( 'h3', {}, 'Antigravity / Google sign-in' ),
-			h( 'p', {}, 'There is no public API that lets a WordPress plugin use a Google or Antigravity account sign-in as an AI provider, so we do not fake one. Use a Gemini API key under “AI provider”, or add this MCP endpoint to Antigravity as an MCP server.' ),
-			h( 'h3', {}, 'Optional: Novamira' ),
-			h( 'p', {}, [ 'This plugin registers its tools with the WordPress Abilities API' + ( C.abilities ? ' (active on this site)' : ' (needs WordPress 6.9+)' ) + ', so MCP servers built on it, such as ', h( 'a', { href: C.novamira, target: '_blank', rel: 'noopener' }, 'Novamira' ), ', can list them. Novamira itself is a separate, more powerful (developer-level) plugin that you install yourself.' ] )
-		] ) ] );
+		mount( [ h( 'div', { class: 'scaib-card' }, [ h( 'span', { class: 'spinner is-active' } ) ] ) ] );
+		api( 'connect' ).then( function ( d ) {
+			var out = h( 'div', {} );
+			var secret = null;
+			var snipBox = h( 'div', {} );
+			function drawSnips() {
+				snipBox.textContent = '';
+				snippets( d, secret ).forEach( function ( s ) {
+					snipBox.appendChild( h( 'details', {}, [ h( 'summary', {}, s[ 0 ] ), h( 'pre', { class: 'scaib-pre' }, s[ 1 ] ), h( 'button', { type: 'button', class: 'button button-small', onclick: function () { if ( navigator.clipboard ) { navigator.clipboard.writeText( s[ 1 ] ); } } }, T.copy ) ] ) );
+				} );
+			}
+			drawSnips();
+			var status = h( 'div', {} );
+			var adapter = h( 'p', {}, [ h( 'strong', {}, 'MCP Adapter: ' ), d.active ? T.available : ( d.installed ? T.adapterInactive : T.adapterMissing ), ' ' ] );
+			if ( ! d.active ) {
+				adapter.appendChild( h( 'button', { type: 'button', class: 'button button-primary', onclick: function () {
+					status.textContent = '';
+					api( 'connect/install', 'POST' ).then( function () { connect(); }, function ( ex ) { status.appendChild( notice( 'error', ex.message ) ); } );
+				} }, d.installed ? T.adapterActivate : T.adapterInstall ) );
+			}
+			var label = h( 'input', { type: 'text', class: 'regular-text', placeholder: 'Claude Desktop' } );
+			var pwBox = h( 'div', {} );
+			var list = h( 'ul', {}, d.passwords.map( function ( p ) {
+				return h( 'li', {}, [ p.name + ' ', h( 'button', { type: 'button', class: 'button button-small', onclick: function () {
+					api( 'connect/password?uuid=' + encodeURIComponent( p.uuid ), 'DELETE' ).then( function () { connect(); }, function ( ex ) { status.appendChild( notice( 'error', ex.message ) ); } );
+				} }, T.revoke ) ] );
+			} ) );
+			var create = h( 'button', { type: 'button', class: 'button', onclick: function () {
+				api( 'connect/password', 'POST', { label: label.value } ).then( function ( r ) {
+					secret = r.password; drawSnips(); pwBox.textContent = '';
+					pwBox.appendChild( notice( 'success', T.pwOnce ) ); pwBox.appendChild( copyBox( r.password ) );
+				}, function ( ex ) { pwBox.textContent = ''; pwBox.appendChild( notice( 'error', ex.message ) ); } );
+			} }, T.createPw );
+			var testOut = h( 'div', {} );
+			var test = h( 'button', { type: 'button', class: 'button button-primary', onclick: function () {
+				testOut.textContent = '';
+				api( 'connect/test', 'POST' ).then( function ( r ) {
+					testOut.appendChild( h( 'ul', {}, r.checks.map( function ( c ) { return h( 'li', {}, ( c.ok ? '✔ ' : '✘ ' ) + c.name ); } ) ) );
+					if ( secret ) {
+						fetch( d.endpoints.direct, { method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/json', Authorization: 'Basic ' + btoa( d.login + ':' + secret ) }, body: JSON.stringify( { jsonrpc: '2.0', id: 1, method: 'initialize', params: { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'softochain-test', version: '1' } } } ) } )
+							.then( function ( x ) { return x.json(); } ).then( function ( j ) { testOut.appendChild( notice( j.result ? 'success' : 'error', j.result ? 'MCP initialize OK: ' + j.result.serverInfo.name : JSON.stringify( j ).slice( 0, 200 ) ) ); },
+								function () { testOut.appendChild( notice( 'error', T.network ) ); } );
+					}
+				}, function ( ex ) { testOut.appendChild( notice( 'error', ex.message ) ); } );
+			} }, T.testConn );
+			out.appendChild( h( 'div', { class: 'scaib-card' }, [
+				h( 'h2', {}, T.connectTitle ),
+				h( 'p', {}, T.connectIntro ),
+				adapter, status,
+				h( 'h3', {}, '1. Endpoint' ), copyBox( d.endpoints.direct ),
+				h( 'p', { class: 'description' }, 'Generic adapter endpoint: ' + d.endpoints.default ),
+				h( 'h3', {}, '2. ' + T.createPw ), h( 'p', {}, [ label, ' ', create ] ), pwBox, list,
+				h( 'h3', {}, '3. ' + T.snippets ), snipBox,
+				h( 'h3', {}, '4. ' + T.testConn ), test, testOut,
+				h( 'h3', {}, 'Antigravity / Google sign-in' ),
+				h( 'p', {}, T.agNote ),
+				h( 'p', { class: 'description' }, 'WordPress ' + d.wp_version + ' · PHP ' + d.php_version + ' · ' + d.abilities + ' abilities' + ( d.abilities_api ? '' : ' (Abilities API needs WordPress 6.9+)' ) )
+			] ) );
+			mount( [ out ] );
+		}, function ( ex ) { mount( [ notice( 'error', ex.message ) ] ); } );
 	}
 
-	/* ---------- Pro ---------- */
-	function pro() {
+	/* ---------- History ---------- */
+	function when( t ) { return new Date( t * 1000 ).toLocaleString(); }
+	function history() {
+		mount( [ h( 'div', { class: 'scaib-card' }, [ h( 'span', { class: 'spinner is-active' } ) ] ) ] );
+		api( 'history' ).then( function ( d ) {
+			var msg = h( 'div', {} );
+			var preview = h( 'div', {} );
+			function act( path, body, done ) {
+				msg.textContent = '';
+				api( path, 'POST', body ).then( function () { history(); }, function ( ex ) { msg.appendChild( notice( 'error', ex.message ) ); } );
+			}
+			var rows = d.entries.map( function ( e ) {
+				var actions = [];
+				if ( e.undoable && ( e.status === 'done' || e.status === 'partial' ) ) {
+					actions.push( h( 'button', { type: 'button', class: 'button button-small', onclick: function () {
+						api( 'history/preview?id=' + encodeURIComponent( e.id ) ).then( function ( p ) {
+							preview.textContent = '';
+							preview.appendChild( h( 'div', { class: 'notice notice-warning inline' }, [
+								h( 'p', {}, T.restoreWill.replace( '%d', p.steps.length ) ),
+								h( 'ul', {}, p.steps.map( function ( st ) { return h( 'li', {}, [ h( 'strong', {}, st.ability ), ' ' + when( st.time ), h( 'ul', {}, st.items.slice( 0, 12 ).map( function ( i ) { return h( 'li', {}, i ); } ) ) ] ); } ) ),
+								h( 'button', { type: 'button', class: 'button button-primary', onclick: function () { act( 'history/restore', { id: e.id } ); } }, T.restoreHere )
+							] ) );
+						}, function ( ex ) { msg.appendChild( notice( 'error', ex.message ) ); } );
+					} }, T.restoreHere ) );
+				}
+				return h( 'tr', {}, [ h( 'td', {}, when( e.time ) ), h( 'td', {}, e.ability ), h( 'td', {}, ( e.user || '' ) + ( e.agent ? ' · ' + e.agent.slice( 0, 30 ) : '' ) ), h( 'td', {}, e.status ), h( 'td', {}, String( e.changes ) ), h( 'td', {}, actions ) ] );
+			} );
+			var maxE = h( 'input', { type: 'number', min: 5, value: d.settings.max_entries } );
+			var maxM = h( 'input', { type: 'number', min: 10, value: d.settings.max_mb } );
+			mount( [ h( 'div', { class: 'scaib-card' }, [
+				h( 'h2', {}, T.historyTitle ), h( 'p', {}, T.historyIntro ), msg,
+				h( 'p', {}, h( 'button', { type: 'button', class: 'button button-primary', disabled: d.open === 0, onclick: function () { act( 'history/undo', {} ); } }, T.undoLast + ' (' + d.open + ')' ) ),
+				preview,
+				h( 'table', { class: 'widefat striped' }, [ h( 'thead', {}, h( 'tr', {}, [ T.colTime, T.colAction, T.colWho, T.colStatus, T.colChanges, '' ].map( function ( x ) { return h( 'th', {}, x ); } ) ) ), h( 'tbody', {}, rows.length ? rows.reverse() : [ h( 'tr', {}, h( 'td', { colspan: 6 }, T.historyEmpty ) ) ] ) ] ),
+				h( 'h3', {}, T.retention ),
+				h( 'p', {}, [ T.keepSteps + ' ', maxE, ' · ' + T.diskLimit + ' ', maxM, ' ', h( 'button', { type: 'button', class: 'button', onclick: function () { api( 'history/settings', 'POST', { max_entries: parseInt( maxE.value, 10 ), max_mb: parseInt( maxM.value, 10 ) } ).then( function () { history(); } ); } }, T.save ) ] )
+			] ) ] );
+		}, function ( ex ) { mount( [ notice( 'error', ex.message ) ] ); } );
+	}
+
+	/* ---------- Add-ons ---------- */
+	function addons() {
 		mount( [ h( 'div', { class: 'scaib-card' }, [ h( 'span', { class: 'spinner is-active' } ) ] ) ] );
 		api( 'providers' ).then( function ( r ) {
 			mount( [ h( 'div', { class: 'scaib-card' }, [
-				h( 'h2', {}, T.proTitle ), h( 'p', {}, T.proText ),
+				h( 'h2', {}, T.addonsTitle ), h( 'p', {}, T.addonsText ),
 				h( 'ul', { class: 'scaib-builders' }, r.builders.map( function ( b ) {
-					return h( 'li', {}, [ h( 'strong', {}, b.label ), ' ', h( 'span', { class: 'scaib-badge ' + ( b.available ? 'ok' : 'locked' ) }, b.available ? T.available : '🔒 ' + T.locked ) ] );
+					return h( 'li', {}, [ h( 'strong', {}, b.label ), ' ', h( 'span', { class: 'scaib-badge ' + ( b.available ? 'ok' : 'locked' ) }, b.available ? T.available : T.notConfigured ) ] );
 				} ) )
 			] ) ] );
 		}, function ( ex ) { mount( [ notice( 'error', ex.message ) ] ); } );
@@ -251,7 +353,7 @@
 
 	function render( view ) {
 		if ( view === 'wizard' ) { api( 'usage' ).then( function ( u ) { state.usage = u; wizard(); }, function () { wizard(); } ); return; }
-		( { review: review, done: done, settings: settings, connect: connect, pro: pro } )[ view ]();
+		( { review: review, done: done, settings: settings, connect: connect, history: history, addons: addons } )[ view ]();
 	}
 	render( C.tab );
 }() );

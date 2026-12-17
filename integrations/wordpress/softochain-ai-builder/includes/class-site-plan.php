@@ -90,7 +90,9 @@ class Site_Plan {
         { "type": "gallery", "heading": "", "image_prompts": [""] }
       ] }
   ],
-  "posts": [ { "title": "", "slug": "", "excerpt": "", "paragraphs": [""] } ]
+  "posts": [ { "title": "", "slug": "", "excerpt": "", "paragraphs": [""] } ],
+  "shop": { "enabled": false, "currency": "BDT", "country": "BD", "cod": true,
+    "products": [ { "name": "", "description": "", "price": "0", "category": "" } ] }
 }
 JSON;
 	}
@@ -223,6 +225,8 @@ JSON;
 			);
 		}
 
+		$shop = self::normalise_shop( isset( $raw['shop'] ) && is_array( $raw['shop'] ) ? $raw['shop'] : array() );
+
 		if ( $errors ) {
 			return array(
 				'plan'     => null,
@@ -238,9 +242,39 @@ JSON;
 				'theme'   => $theme,
 				'pages'   => $pages,
 				'posts'   => $posts,
+				'shop'    => $shop,
 			),
 			'errors'   => array(),
 			'warnings' => $warnings,
+		);
+	}
+
+	/**
+	 * Normalise the optional shop block (only used when WooCommerce is active).
+	 *
+	 * @param array $in Raw shop.
+	 * @return array
+	 */
+	private static function normalise_shop( array $in ) {
+		$products = array();
+		foreach ( array_slice( isset( $in['products'] ) && is_array( $in['products'] ) ? array_values( $in['products'] ) : array(), 0, 24 ) as $p ) {
+			if ( ! is_array( $p ) || '' === self::text( isset( $p['name'] ) ? $p['name'] : '', 120 ) ) {
+				continue;
+			}
+			$price      = isset( $p['price'] ) ? preg_replace( '/[^0-9.]/', '', (string) $p['price'] ) : '';
+			$products[] = array(
+				'name'        => self::text( $p['name'], 120 ),
+				'description' => self::text( isset( $p['description'] ) ? $p['description'] : '', 600 ),
+				'price'       => '' === $price ? '0' : $price,
+				'category'    => self::text( isset( $p['category'] ) ? $p['category'] : '', 60 ),
+			);
+		}
+		return array(
+			'enabled'  => ! empty( $in['enabled'] ) && $products,
+			'currency' => preg_match( '/^[A-Za-z]{3}$/', (string) ( $in['currency'] ?? '' ) ) ? strtoupper( $in['currency'] ) : 'BDT',
+			'country'  => preg_match( '/^[A-Za-z]{2}$/', (string) ( $in['country'] ?? '' ) ) ? strtoupper( $in['country'] ) : 'BD',
+			'cod'      => ! isset( $in['cod'] ) || ! empty( $in['cod'] ),
+			'products' => $products,
 		);
 	}
 

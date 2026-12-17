@@ -8,15 +8,15 @@ msgstr ""
 "Last-Translator: FULL NAME <EMAIL@ADDRESS>\n"
 "MIME-Version: 1.0\n"
 "PO-Revision-Date: YEAR-MO-DA HO:MI+ZONE\n"
-"POT-Creation-Date: 2026-12-17T14:12:16+00:00\n"
-"Project-Id-Version: SoftoChain AI Builder 1.0.0\n"
+"POT-Creation-Date: 2026-12-17T15:25:48+00:00\n"
+"Project-Id-Version: SoftoChain AI Builder 1.1.0\n"
 "Report-Msgid-Bugs-To: https://wordpress.org/support/plugin/softochain-ai-builder\n"
 "X-Domain: softochain-ai-builder\n"
 "X-Generator: WP-CLI 3.0.1\n"
 
 #. Plugin Name of the plugin
 #: softochain-ai-builder.php:3
-#: includes/class-abilities.php:40
+#: includes/class-abilities.php:42
 msgid "SoftoChain AI Builder"
 msgstr ""
 
@@ -37,271 +37,361 @@ msgstr ""
 msgid "SoftoChain"
 msgstr ""
 
-#: includes/class-abilities.php:41
+#: includes/class-abilities.php:43
 msgid "Safe, whitelisted site-building actions that use only core Gutenberg blocks."
 msgstr ""
 
 #: includes/class-admin.php:37
-#: includes/class-admin.php:111
-#: includes/class-admin.php:220
+#: includes/class-admin.php:112
+#: includes/class-admin.php:244
 msgid "AI Site Builder"
 msgstr ""
 
 #: includes/class-admin.php:51
-#: includes/class-admin.php:171
+#: includes/class-admin.php:170
 msgid "Build my site"
 msgstr ""
 
 #: includes/class-admin.php:52
-#: includes/class-admin.php:181
+#: includes/class-admin.php:180
 msgid "AI provider"
 msgstr ""
 
 #: includes/class-admin.php:53
-msgid "Connect AI agents"
+#: includes/class-admin.php:208
+msgid "History & undo"
 msgstr ""
 
 #: includes/class-admin.php:54
-msgid "Pro builders"
+#: includes/class-admin.php:196
+msgid "Connect AI agent"
 msgstr ""
 
-#: includes/class-admin.php:112
+#: includes/class-admin.php:55
+#: includes/class-admin.php:223
+msgid "Add-ons"
+msgstr ""
+
+#: includes/class-admin.php:113
 msgid "can build your whole site with Gutenberg in a few minutes."
 msgstr ""
 
-#: includes/class-admin.php:114
+#: includes/class-admin.php:115
 msgid "Start now"
 msgstr ""
 
-#: includes/class-admin.php:149
+#: includes/class-admin.php:148
 msgid "Build my site with AI"
 msgstr ""
 
-#: includes/class-admin.php:150
+#: includes/class-admin.php:149
 msgid "Answer a few questions. The AI proposes a plan, you review and edit it, then the site is built with native Gutenberg blocks."
 msgstr ""
 
-#: includes/class-admin.php:151
+#: includes/class-admin.php:150
 msgid "Business name"
 msgstr ""
 
-#: includes/class-admin.php:152
+#: includes/class-admin.php:151
 msgid "Describe your business or idea"
 msgstr ""
 
-#: includes/class-admin.php:153
+#: includes/class-admin.php:152
 msgid "Category"
 msgstr ""
 
-#: includes/class-admin.php:154
+#: includes/class-admin.php:153
 msgid "Site language"
 msgstr ""
 
-#: includes/class-admin.php:155
+#: includes/class-admin.php:154
 msgid "English"
 msgstr ""
 
-#: includes/class-admin.php:156
+#: includes/class-admin.php:155
 msgid "Bangla (বাংলা)"
 msgstr ""
 
-#: includes/class-admin.php:157
+#: includes/class-admin.php:156
 msgid "Tone"
 msgstr ""
 
-#: includes/class-admin.php:158
+#: includes/class-admin.php:157
 msgid "Pages you want"
 msgstr ""
 
-#: includes/class-admin.php:159
+#: includes/class-admin.php:158
 msgid "One per line, e.g. Home, About, Services, Contact."
 msgstr ""
 
-#: includes/class-admin.php:160
+#: includes/class-admin.php:159
 msgid "Create my plan"
 msgstr ""
 
-#: includes/class-admin.php:161
+#: includes/class-admin.php:160
 msgid "The AI is planning your site…"
 msgstr ""
 
-#: includes/class-admin.php:162
+#: includes/class-admin.php:161
 msgid "Review your site plan"
 msgstr ""
 
-#: includes/class-admin.php:163
+#: includes/class-admin.php:162
 msgid "Edit anything below. Nothing is created until you press Build."
 msgstr ""
 
-#: includes/class-admin.php:164
+#: includes/class-admin.php:163
 msgid "Site title"
 msgstr ""
 
-#: includes/class-admin.php:165
+#: includes/class-admin.php:164
 msgid "Tagline"
 msgstr ""
 
-#: includes/class-admin.php:166
+#: includes/class-admin.php:165
 msgid "Page"
 msgstr ""
 
-#: includes/class-admin.php:167
+#: includes/class-admin.php:166
 msgid "sections"
 msgstr ""
 
-#: includes/class-admin.php:168
+#: includes/class-admin.php:167
 msgid "Colours"
 msgstr ""
 
-#: includes/class-admin.php:169
+#: includes/class-admin.php:168
 msgid "Advanced: edit the plan as JSON"
 msgstr ""
 
-#: includes/class-admin.php:170
+#: includes/class-admin.php:169
 msgid "Apply JSON"
 msgstr ""
 
-#: includes/class-admin.php:172
+#: includes/class-admin.php:171
 msgid "Building your pages…"
 msgstr ""
 
-#: includes/class-admin.php:173
+#: includes/class-admin.php:172
 msgid "Back"
 msgstr ""
 
-#: includes/class-admin.php:174
+#: includes/class-admin.php:173
 msgid "Try again"
 msgstr ""
 
-#: includes/class-admin.php:175
+#: includes/class-admin.php:174
 msgid "Your site is ready"
 msgstr ""
 
-#: includes/class-admin.php:176
+#: includes/class-admin.php:175
 msgid "View site"
 msgstr ""
 
-#: includes/class-admin.php:177
+#: includes/class-admin.php:176
 msgid "Edit home page"
 msgstr ""
 
-#: includes/class-admin.php:178
+#: includes/class-admin.php:177
 msgid "Start over"
 msgstr ""
 
-#: includes/class-admin.php:179
+#: includes/class-admin.php:178
 msgid "AI plans used today"
 msgstr ""
 
-#: includes/class-admin.php:180
+#: includes/class-admin.php:179
 msgid "unlimited"
 msgstr ""
 
-#: includes/class-admin.php:182
+#: includes/class-admin.php:181
 msgid "Provider"
 msgstr ""
 
-#: includes/class-admin.php:183
+#: includes/class-admin.php:182
 msgid "Daily plan limit (0 = unlimited)"
 msgstr ""
 
-#: includes/class-admin.php:184
+#: includes/class-admin.php:183
 msgid "Save settings"
 msgstr ""
 
-#: includes/class-admin.php:185
+#: includes/class-admin.php:184
 msgid "Settings saved."
 msgstr ""
 
-#: includes/class-admin.php:186
+#: includes/class-admin.php:185
+#: includes/class-admin.php:206
 msgid "Test connection"
 msgstr ""
 
-#: includes/class-admin.php:187
+#: includes/class-admin.php:186
 msgid "Connection works."
 msgstr ""
 
-#: includes/class-admin.php:188
+#: includes/class-admin.php:187
 msgid "A key is stored (ends in"
 msgstr ""
 
-#: includes/class-admin.php:189
+#: includes/class-admin.php:188
 msgid "Leave empty to keep it."
 msgstr ""
 
-#: includes/class-admin.php:190
+#: includes/class-admin.php:189
 msgid "Remove stored key"
 msgstr ""
 
-#: includes/class-admin.php:191
+#: includes/class-admin.php:190
 msgid "API key"
 msgstr ""
 
-#: includes/class-admin.php:192
+#: includes/class-admin.php:191
 msgid "Model"
 msgstr ""
 
-#: includes/class-admin.php:193
+#: includes/class-admin.php:192
 msgid "Base URL"
 msgstr ""
 
-#: includes/class-admin.php:194
+#: includes/class-admin.php:193
 msgid "Endpoint"
 msgstr ""
 
-#: includes/class-admin.php:195
+#: includes/class-admin.php:194
 msgid "Token"
 msgstr ""
 
-#: includes/class-admin.php:196
+#: includes/class-admin.php:195
 msgid "not configured"
 msgstr ""
 
 #: includes/class-admin.php:197
-msgid "Connect your own AI agent"
+msgid "Let a local AI agent (Claude, Codex, Cursor, Antigravity or any MCP client) build and manage this site through permission-checked abilities. It connects through the official WordPress MCP Adapter."
 msgstr ""
 
 #: includes/class-admin.php:198
-msgid "Other page builders (Pro)"
+msgid "not installed"
 msgstr ""
 
 #: includes/class-admin.php:199
-msgid "The free plugin builds with Gutenberg only. Elementor, Bricks and Divi support is part of the paid Pro add-on."
+msgid "installed, not active"
 msgstr ""
 
 #: includes/class-admin.php:200
-msgid "Pro"
+msgid "Install and activate"
 msgstr ""
 
 #: includes/class-admin.php:201
-msgid "Available"
+msgid "Activate"
 msgstr ""
 
 #: includes/class-admin.php:202
-msgid "Something went wrong"
+msgid "Create an Application Password"
 msgstr ""
 
 #: includes/class-admin.php:203
-msgid "Network error. Check your connection and try again."
+msgid "Copy this password now. It is shown only once."
 msgstr ""
 
 #: includes/class-admin.php:204
-msgid "Notes"
+msgid "Revoke"
 msgstr ""
 
 #: includes/class-admin.php:205
-msgid "Copy"
+msgid "Config for your agent"
 msgstr ""
 
-#: includes/class-admin.php:206
-msgid "Copied"
+#: includes/class-admin.php:207
+msgid "There is no public API that lets a WordPress plugin use a Google or Antigravity sign-in as an AI provider, so none is faked. Use a Gemini API key under AI provider, or add this site to Antigravity as an MCP server."
+msgstr ""
+
+#: includes/class-admin.php:209
+msgid "Every change made through this plugin, by the wizard or by an AI agent, is recorded. Undo the last step or restore the site to an earlier version."
+msgstr ""
+
+#: includes/class-admin.php:210
+msgid "Nothing recorded yet."
+msgstr ""
+
+#: includes/class-admin.php:211
+msgid "Undo last step"
+msgstr ""
+
+#: includes/class-admin.php:212
+msgid "Restore to this version"
+msgstr ""
+
+#. translators: %d: number of steps
+#: includes/class-admin.php:214
+#, php-format
+msgid "Restoring will undo %d step(s), newest first:"
+msgstr ""
+
+#: includes/class-admin.php:215
+msgid "Time"
+msgstr ""
+
+#: includes/class-admin.php:216
+msgid "Action"
+msgstr ""
+
+#: includes/class-admin.php:217
+msgid "Who"
 msgstr ""
 
 #: includes/class-admin.php:218
-msgid "You do not have permission to access this page."
+msgid "Status"
+msgstr ""
+
+#: includes/class-admin.php:219
+msgid "Changes"
+msgstr ""
+
+#: includes/class-admin.php:220
+msgid "Retention"
 msgstr ""
 
 #: includes/class-admin.php:221
+msgid "Keep up to this many steps:"
+msgstr ""
+
+#: includes/class-admin.php:222
+msgid "Disk limit (MB):"
+msgstr ""
+
+#: includes/class-admin.php:224
+msgid "This plugin builds with Gutenberg. Other builders are provided by add-ons through the softochain_aib_builders filter."
+msgstr ""
+
+#: includes/class-admin.php:225
+msgid "Available"
+msgstr ""
+
+#: includes/class-admin.php:226
+msgid "Something went wrong"
+msgstr ""
+
+#: includes/class-admin.php:227
+msgid "Network error. Check your connection and try again."
+msgstr ""
+
+#: includes/class-admin.php:228
+msgid "Notes"
+msgstr ""
+
+#: includes/class-admin.php:229
+msgid "Copy"
+msgstr ""
+
+#: includes/class-admin.php:230
+msgid "Copied"
+msgstr ""
+
+#: includes/class-admin.php:242
+msgid "You do not have permission to access this page."
+msgstr ""
+
+#: includes/class-admin.php:245
 msgid "JavaScript is required for the AI Site Builder."
 msgstr ""
 
@@ -319,6 +409,60 @@ msgstr ""
 
 #: includes/class-block-builder.php:307
 msgid "Hours"
+msgstr ""
+
+#: includes/class-history-tools.php:38
+msgid "List history"
+msgstr ""
+
+#: includes/class-history-tools.php:53
+msgid "Undo the last step"
+msgstr ""
+
+#: includes/class-history-tools.php:67
+msgid "Restore an earlier version"
+msgstr ""
+
+#: includes/class-history.php:675
+msgid "There is nothing to undo."
+msgstr ""
+
+#: includes/class-history.php:678
+msgid "Only the latest step can be undone on its own. Use Restore to go back further."
+msgstr ""
+
+#: includes/class-history.php:706
+msgid "That version is not available (it may have been pruned or already undone)."
+msgstr ""
+
+#: includes/class-history.php:782
+msgid "The saved state for that step is missing."
+msgstr ""
+
+#: includes/class-mcp-adapter.php:117
+msgid "You are not allowed to install plugins."
+msgstr ""
+
+#: includes/class-mcp-adapter.php:131
+msgid "The MCP Adapter is not available from WordPress.org yet. Download the zip from github.com/WordPress/mcp-adapter/releases and upload it in Plugins → Add New."
+msgstr ""
+
+#: includes/class-mcp-adapter.php:140
+msgid "The MCP Adapter could not be installed."
+msgstr ""
+
+#. translators: %s: link to the Connect screen
+#: includes/class-mcp-adapter.php:166
+#, php-format
+msgid "To let an AI agent such as Claude, Codex, Cursor or Antigravity use this site, install the official WordPress MCP Adapter. <a href=\"%s\">Open Connect AI agent</a>."
+msgstr ""
+
+#: includes/class-mcp-adapter.php:204
+msgid "Application Passwords are not available (they need HTTPS, or a local environment)."
+msgstr ""
+
+#: includes/class-mcp-adapter.php:233
+msgid "That password was not created by this plugin."
 msgstr ""
 
 #: includes/class-media.php:130
@@ -345,7 +489,7 @@ msgstr ""
 msgid "Please describe your business in a sentence or two."
 msgstr ""
 
-#: includes/class-rest-controller.php:134
+#: includes/class-rest-controller.php:133
 msgid "The selected AI provider is not configured."
 msgstr ""
 
@@ -367,67 +511,71 @@ msgstr ""
 msgid "The site plan is not valid."
 msgstr ""
 
-#: includes/class-site-builder.php:128
-#: includes/class-site-builder.php:143
+#: includes/class-site-builder.php:148
+#: includes/class-site-builder.php:163
 msgid "Generated blocks failed validation."
 msgstr ""
 
-#: includes/class-site-builder.php:341
-#: includes/class-tools.php:490
+#: includes/class-site-builder.php:277
+msgid "The plan includes a shop, but WooCommerce is not active, so no store was created."
+msgstr ""
+
+#: includes/class-site-builder.php:421
+#: includes/class-tools.php:518
 msgid "Primary menu"
 msgstr ""
 
 #. translators: %s: section type
-#: includes/class-site-builder.php:402
+#: includes/class-site-builder.php:482
 #, php-format
 msgid "SoftoChain – %s"
 msgstr ""
 
-#: includes/class-tools.php:70
+#: includes/class-tools.php:80
 msgid "Get site info"
 msgstr ""
 
-#: includes/class-tools.php:81
+#: includes/class-tools.php:91
 msgid "Generate a site plan"
 msgstr ""
 
-#: includes/class-tools.php:89
+#: includes/class-tools.php:99
 msgid "Validate a site plan"
 msgstr ""
 
-#: includes/class-tools.php:97
+#: includes/class-tools.php:107
 msgid "Build the site from a plan"
 msgstr ""
 
-#: includes/class-tools.php:115
+#: includes/class-tools.php:130
 msgid "Create a page from block markup"
 msgstr ""
 
-#: includes/class-tools.php:142
+#: includes/class-tools.php:157
 msgid "Update a page"
 msgstr ""
 
-#: includes/class-tools.php:161
+#: includes/class-tools.php:176
 msgid "Create a navigation menu"
 msgstr ""
 
-#: includes/class-tools.php:186
+#: includes/class-tools.php:201
 msgid "Create a reusable block pattern"
 msgstr ""
 
-#: includes/class-tools.php:204
+#: includes/class-tools.php:219
 msgid "Import an image into the Media Library"
 msgstr ""
 
-#: includes/class-tools.php:237
+#: includes/class-tools.php:252
 msgid "You are not allowed to do that."
 msgstr ""
 
-#: includes/class-tools.php:329
+#: includes/class-tools.php:357
 msgid "The content was rejected."
 msgstr ""
 
-#: includes/class-tools.php:388
+#: includes/class-tools.php:416
 msgid "Page not found or not editable."
 msgstr ""
 
@@ -435,6 +583,10 @@ msgstr ""
 #: includes/class-usage-limiter.php:65
 #, php-format
 msgid "Daily AI generation limit reached (%d). It resets tomorrow, or raise the limit in AI Site Builder → Settings."
+msgstr ""
+
+#: includes/class-woo-tools.php:291
+msgid "Send the payment to the number below, then enter the transaction ID in the order note."
 msgstr ""
 
 #: includes/providers/class-abstract-provider.php:67

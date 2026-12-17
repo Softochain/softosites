@@ -1,6 +1,6 @@
 <?php
 /**
- * Plugin Name: SoftoChain AI Builder (must-use loader)
+ * SoftoChain AI Builder must-use loader (copy to wp-content/mu-plugins/).
  * Description: Loads SoftoChain AI Builder from wp-content/mu-plugins/softochain-ai-builder/ so hosts can preinstall it.
  * Version:     1.0.0
  * License:     GPL-2.0-or-later

@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "softochain-wordpress": {
+      "type": "http",
+      "url": "${user_config.site_url}/wp-json/mcp/mcp-adapter-default-server",
+      "headers": {
+        "Authorization": "Basic ${user_config.basic_auth}"
+      }
+    }
+  }
+}

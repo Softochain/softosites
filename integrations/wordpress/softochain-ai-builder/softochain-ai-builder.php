@@ -3,7 +3,7 @@
  * Plugin Name:       SoftoChain AI Builder
  * Plugin URI:        https://softochain.com/
  * Description:       Describe your business, review an AI-made site plan, and build a real WordPress site with native Gutenberg blocks. Bring your own AI (OpenAI, Claude, Gemini or any OpenAI-compatible API).
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.4
  * Requires PHP:      7.4
  * Author:            SoftoChain
@@ -22,7 +22,7 @@ if ( defined( 'SOFTOCHAIN_AIB_VERSION' ) ) {
 	return; // Already loaded (for example as a must-use plugin).
 }
 
-define( 'SOFTOCHAIN_AIB_VERSION', '1.0.0' );
+define( 'SOFTOCHAIN_AIB_VERSION', '1.1.0' );
 define( 'SOFTOCHAIN_AIB_FILE', __FILE__ );
 define( 'SOFTOCHAIN_AIB_DIR', plugin_dir_path( __FILE__ ) );
 define( 'SOFTOCHAIN_AIB_URL', plugin_dir_url( __FILE__ ) );

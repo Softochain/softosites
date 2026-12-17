@@ -1,0 +1,25 @@
+{
+  "_comment": "Generic STDIO example. Runs WP-CLI on the machine that hosts WordPress (or reachable via --path). Replace /path/to/wordpress and YOUR_ADMIN_LOGIN. No password is needed: WP-CLI runs as the given user. Remove this _comment key if your client rejects unknown keys.",
+  "mcpServers": {
+    "softochain-adapter-stdio": {
+      "command": "wp",
+      "args": [
+        "--path=/path/to/wordpress",
+        "mcp-adapter",
+        "serve",
+        "--server=mcp-adapter-default-server",
+        "--user=YOUR_ADMIN_LOGIN"
+      ]
+    },
+    "softochain-direct-stdio": {
+      "command": "wp",
+      "args": [
+        "--path=/path/to/wordpress",
+        "mcp-adapter",
+        "serve",
+        "--server=softochain-ai-builder",
+        "--user=YOUR_ADMIN_LOGIN"
+      ]
+    }
+  }
+}

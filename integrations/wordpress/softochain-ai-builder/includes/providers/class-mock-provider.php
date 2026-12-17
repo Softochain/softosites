@@ -111,6 +111,34 @@ class Mock_Provider extends Abstract_Provider {
 				),
 			),
 		);
+		if ( preg_match( '/shop|store|e-?commerce|retail|fashion|cloth|boutique|gift|grocer|দোকান|শপ/iu', $cat . ' ' . $desc ) ) {
+			$plan['shop'] = array(
+				'enabled'  => true,
+				'currency' => 'BDT',
+				'country'  => 'BD',
+				'cod'      => true,
+				'products' => array(
+					array(
+						'name'        => $bn ? 'জনপ্রিয় পণ্য ১' : 'Signature item',
+						'description' => $desc,
+						'price'       => '1200',
+						'category'    => $bn ? 'নতুন' : 'New',
+					),
+					array(
+						'name'        => $bn ? 'জনপ্রিয় পণ্য ২' : 'Everyday essential',
+						'description' => $desc,
+						'price'       => '850',
+						'category'    => $bn ? 'নতুন' : 'New',
+					),
+					array(
+						'name'        => $bn ? 'বিশেষ অফার' : 'Value bundle',
+						'description' => $desc,
+						'price'       => '2200',
+						'category'    => $bn ? 'অফার' : 'Offers',
+					),
+				),
+			);
+		}
 		return wp_json_encode( $plan, JSON_UNESCAPED_UNICODE );
 	}
 

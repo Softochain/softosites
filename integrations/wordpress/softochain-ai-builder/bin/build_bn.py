@@ -65,10 +65,13 @@ BN = {
  "You are not allowed to do that.": "আপনার এই কাজ করার অনুমতি নেই।",
  "can build your whole site with Gutenberg in a few minutes.": "কয়েক মিনিটে গুটেনবার্গ দিয়ে আপনার পুরো সাইট বানিয়ে দিতে পারে।",
 }
+import sys; sys.path.insert(0,str(root/'bin'))
+from bn_extra import EXTRA
+BN.update(EXTRA)
 pot = (root/'languages/softochain-ai-builder.pot').read_text(encoding='utf8')
 head = '''msgid ""
 msgstr ""
-"Project-Id-Version: SoftoChain AI Builder 1.0.0\\n"
+"Project-Id-Version: SoftoChain AI Builder 1.1.0\\n"
 "Language: bn_BD\\n"
 "MIME-Version: 1.0\\n"
 "Content-Type: text/plain; charset=UTF-8\\n"
