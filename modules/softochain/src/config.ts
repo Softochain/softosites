@@ -1,0 +1,17 @@
+// Settings read from the environment. Nothing here has a real default for a secret: without SOFTOCHAIN_SHARED_SECRET
+// the signed routes answer 503 instead of accepting anything.
+export const sharedSecret = () => process.env.SOFTOCHAIN_SHARED_SECRET?.trim() || null
+
+/** Seconds a signed request's timestamp may differ from ours */
+export const TIMESTAMP_WINDOW_SECONDS = 300
+/** Nonces and SSO tokens are remembered this long (seconds) */
+export const NONCE_TTL_SECONDS = 600
+export const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
+export const SSO_LIFETIME_SECONDS = 60
+/** Days a terminated shop's data is kept before ShopNex may purge it */
+export const PURGE_AFTER_DAYS = 30
+
+/** The public IP the customer's A record points to (the ShopNex VPS), shown in the domain instructions */
+export const serverIp = () => process.env.SOFTOCHAIN_SERVER_IP?.trim() || null
+/** Optional: Caddy sends ?token= with its on-demand TLS check */
+export const tlsAskToken = () => process.env.TLS_ASK_TOKEN?.trim() || null

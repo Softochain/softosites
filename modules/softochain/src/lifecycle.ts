@@ -1,0 +1,370 @@
+// The shop lifecycle (A1), project-number slugs (A2) and the operations behind the provisioning API (A5). Every
+// function takes `conn` (the shared handle or a transaction) so a caller can run several in one transaction.
+import { randomUUID } from 'node:crypto'
+import { and, asc, desc, eq, gte, lt } from 'drizzle-orm'
+import { channelService } from '@shopnex/channels'
+import { seedDefaultMenu } from '@shopnex/content'
+import { shops, type Shop } from '@shopnex/core/schema'
+import { db, type Conn } from '@shopnex/db'
+import { isSubdomainSlug, subdomainUrl, ROOT_DOMAIN, withStorefrontUrl } from '@shopnex/tenancy'
+import { shopDomains } from '@shopnex/tenancy/schema'
+import { PURGE_AFTER_DAYS } from './config'
+import { attachDomain } from './domains'
+import { FieldError } from './errors'
+import { ensureUser, makeOwner, type OwnerInput } from './owner'
+import { limitsOf } from './plans'
+import {
+  PLANS,
+  SHOP_KINDS,
+  softochainShops,
+  softochainUsage,
+  type Plan,
+  type ShopKind,
+  type ShopStatus,
+  type SoftochainShop,
+} from './softochain.schema'
+
+const HOUR = 60 * 60 * 1000
+const DAY = 24 * HOUR
+const PAID_PLANS = PLANS.filter((p) => p !== 'none') as Exclude<Plan, 'none'>[]
+const CURRENCY = /^[A-Z]{3}$/
+const LANGUAGE = /^[a-z]{2,3}(-[A-Za-z0-9]{2,8})?$/
+
+/** The preview slug of a FOSSBilling project */
+export const previewSlug = (projectNo: number) => `p${projectNo}`
+
+/** A name a customer may choose for a live site. Reserved, malformed and preview-looking names are refused. */
+export function validateSlug(slug: string): string {
+  const value = slug.trim().toLowerCase()
+  if (!/^[a-z0-9-]{3,40}$/.test(value)) {
+    throw new FieldError('VALIDATION_FAILED', 'Use 3 to 40 letters, digits or hyphens', { slug: 'invalid' })
+  }
+  if (!isSubdomainSlug(value)) throw new FieldError('VALIDATION_FAILED', 'This name is not available', { slug: 'reserved' })
+  // p10234 is a project's preview address: nobody may claim it by choosing it as a name
+  if (/^p\d+$/.test(value)) throw new FieldError('VALIDATION_FAILED', 'This name is not available', { slug: 'reserved' })
+  return value
+}
+
+export type CreatePreviewInput = {
+  project_no: number
+  kind: ShopKind
+  name: string
+  prompt?: string | null
+  language?: string
+  currency?: string
+  trial_hours?: number
+  owner?: OwnerInput | null
+}
+
+export type ShopView = {
+  shop_id: string
+  slug: string
+  kind: ShopKind
+  name: string
+  status: ShopStatus
+  plan: Plan
+  preview_url: string | null
+  live_url: string | null
+  trial_ends_at: string | null
+  domains: { domain: string; status: 'pending' | 'verified' | 'failed'; verified_at: string | null }[]
+  created_at: string
+}
+
+/** The status callers see: a trial that has ended is `expired` even before the sweeper writes it */
+export function effectiveStatus(row: Pick<SoftochainShop, 'status' | 'trialEndsAt'>, now = new Date()): ShopStatus {
+  if (row.status === 'trial' && row.trialEndsAt && row.trialEndsAt.getTime() <= now.getTime()) return 'expired'
+  return row.status as ShopStatus
+}
+
+const iso = (d: Date | null) => (d ? d.toISOString().replace(/\.\d{3}Z$/, 'Z') : null)
+
+export async function load(conn: Conn, shopId: string) {
+  const [row] = await conn
+    .select({ shop: shops, sc: softochainShops })
+    .from(softochainShops)
+    .innerJoin(shops, eq(shops.id, softochainShops.shopId))
+    .where(eq(softochainShops.shopId, shopId))
+  if (!row) throw new FieldError('NOT_FOUND', 'Shop not found')
+  return row
+}
+
+export async function toView(conn: Conn, shop: Shop, sc: SoftochainShop, now = new Date()): Promise<ShopView> {
+  const status = effectiveStatus(sc, now)
+  const domains = await conn.select().from(shopDomains).where(eq(shopDomains.shopId, shop.id)).orderBy(asc(shopDomains.createdAt))
+  const preview = sc.projectNo != null && shop.slug === previewSlug(sc.projectNo) && ROOT_DOMAIN ? subdomainUrl(shop.slug, ROOT_DOMAIN) : null
+  const live = status === 'active' ? ((await withStorefrontUrl(shop, conn)).storefrontUrl ?? null) : null
+  return {
+    shop_id: shop.id,
+    slug: shop.slug,
+    kind: sc.kind as ShopKind,
+    name: shop.name,
+    status,
+    plan: sc.plan as Plan,
+    preview_url: preview,
+    live_url: live,
+    trial_ends_at: iso(sc.trialEndsAt),
+    domains: domains.map((d) => ({
+      domain: d.domain,
+      status: d.verifiedAt ? 'verified' : 'pending',
+      verified_at: iso(d.verifiedAt),
+    })),
+    created_at: iso(sc.createdAt)!,
+  }
+}
+
+export async function getView(conn: Conn, shopId: string, now = new Date()) {
+  const { shop, sc } = await load(conn, shopId)
+  return toView(conn, shop, sc, now)
+}
+
+function validateCreate(input: CreatePreviewInput) {
+  const fields: Record<string, string> = {}
+  if (!Number.isInteger(input.project_no) || input.project_no < 1 || input.project_no > 2_000_000_000) fields.project_no = 'invalid'
+  if (!SHOP_KINDS.includes(input.kind)) fields.kind = 'invalid'
+  const name = typeof input.name === 'string' ? input.name.trim() : ''
+  if (!name || name.length > 100) fields.name = 'invalid'
+  if (input.prompt != null && (typeof input.prompt !== 'string' || input.prompt.length > 2000)) fields.prompt = 'too_long'
+  if (input.language != null && !LANGUAGE.test(input.language)) fields.language = 'invalid'
+  if (input.currency != null && !CURRENCY.test(input.currency)) fields.currency = 'invalid'
+  const hours = input.trial_hours ?? 24
+  if (!Number.isInteger(hours) || hours < 1 || hours > 720) fields.trial_hours = 'invalid'
+  if (input.owner) {
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(input.owner.email ?? '')) fields['owner.email'] = 'invalid'
+    if (!input.owner.ref || input.owner.ref.length > 100) fields['owner.ref'] = 'invalid'
+  }
+  if (Object.keys(fields).length) throw new FieldError('VALIDATION_FAILED', 'Check the highlighted fields', fields)
+  return { name, hours }
+}
+
+/** A preview shop: slug p<project_no>, status trial. With an owner the person becomes the shop's owner member; for a guest
+ *  build there is none until `claim`. Defaults are BDT and Bangla (this platform's market), not core's USD and English. */
+export async function createPreview(input: CreatePreviewInput, now = new Date()): Promise<ShopView> {
+  const { name, hours } = validateCreate(input)
+  const slug = previewSlug(input.project_no)
+  // The person first: if that fails nothing is half made
+  const ownerUser = input.owner ? await ensureUser(input.owner) : null
+  return db.transaction(async (tx) => {
+    const [dupProject] = await tx.select({ id: softochainShops.shopId }).from(softochainShops).where(eq(softochainShops.projectNo, input.project_no))
+    const [dupSlug] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.slug, slug))
+    if (dupProject || dupSlug) throw new FieldError('CONFLICT', 'This project already has a shop', { project_no: 'taken' })
+    const id = randomUUID()
+    const [shop] = await tx
+      .insert(shops)
+      .values({ id, name, slug, currency: input.currency ?? 'BDT', language: input.language ?? 'bn' })
+      .returning()
+    await seedDefaultMenu(tx, id)
+    await channelService.getDefault(id, tx)
+    const [sc] = await tx
+      .insert(softochainShops)
+      .values({
+        shopId: id,
+        projectNo: input.project_no,
+        kind: input.kind,
+        status: 'trial',
+        plan: 'none',
+        prompt: input.prompt?.trim() || null,
+        trialEndsAt: new Date(now.getTime() + hours * HOUR),
+        ownerRef: input.owner?.ref ?? null,
+        ownerUserId: ownerUser?.id ?? null,
+      })
+      .returning()
+    if (ownerUser) await makeOwner(tx, id, ownerUser.id)
+    return toView(tx, shop!, sc!, now)
+  })
+}
+
+async function touch(conn: Conn, shopId: string, patch: Partial<typeof softochainShops.$inferInsert>) {
+  const [sc] = await conn
+    .update(softochainShops)
+    .set({ ...patch, updatedAt: new Date() })
+    .where(eq(softochainShops.shopId, shopId))
+    .returning()
+  return sc!
+}
+
+/** Attaches a guest preview to its owner. Repeating it for the same owner changes nothing; another owner is a conflict. */
+export async function claim(shopId: string, owner: OwnerInput, now = new Date()): Promise<ShopView> {
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(owner?.email ?? '') || !owner?.ref) {
+    throw new FieldError('VALIDATION_FAILED', 'Check the highlighted fields', { owner: 'invalid' })
+  }
+  const user = await ensureUser(owner)
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.ownerRef && sc.ownerRef !== owner.ref) throw new FieldError('CONFLICT', 'This shop already has an owner')
+    if (sc.status === 'deleted') throw new FieldError('CONFLICT', 'This shop was deleted')
+    await makeOwner(tx, shopId, user.id)
+    const next = await touch(tx, shopId, { ownerRef: owner.ref, ownerUserId: user.id })
+    return toView(tx, shop, next, now)
+  })
+}
+
+export type ActivateInput = { plan: string; order_id?: number | null; slug?: string | null; custom_domain?: string | null }
+
+/** Payment received: the shop goes live on a plan. Allowed from trial or expired (a late payment revives the preview). */
+export async function activate(shopId: string, input: ActivateInput, now = new Date()): Promise<ShopView> {
+  if (!PAID_PLANS.includes(input.plan as never)) {
+    throw new FieldError('VALIDATION_FAILED', 'Unknown plan', { plan: 'invalid' })
+  }
+  if (input.order_id != null && !Number.isInteger(input.order_id)) {
+    throw new FieldError('VALIDATION_FAILED', 'Check the highlighted fields', { order_id: 'invalid' })
+  }
+  const slug = input.slug ? validateSlug(input.slug) : null
+  await load(db, shopId) // 404 before anything is changed
+  // The domain first, outside the transaction (the tenancy service uses the shared connection): a failure leaves the shop as it was
+  if (input.custom_domain) await attachDomain(shopId, input.custom_domain)
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status === 'suspended' || sc.status === 'deleted') {
+      throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be activated; unsuspend it first`)
+    }
+    let current = shop
+    if (slug && slug !== shop.slug) {
+      const [taken] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.slug, slug))
+      if (taken) throw new FieldError('CONFLICT', 'This name is taken', { slug: 'taken' })
+      const [renamed] = await tx.update(shops).set({ slug }).where(eq(shops.id, shopId)).returning()
+      current = renamed!
+    }
+    const next = await touch(tx, shopId, {
+      status: 'active',
+      plan: input.plan,
+      orderId: input.order_id ?? sc.orderId,
+      activatedAt: sc.activatedAt ?? now,
+      trialEndsAt: null,
+      suspendedAt: null,
+    })
+    return toView(tx, current, next, now)
+  })
+}
+
+export async function suspend(shopId: string, now = new Date()): Promise<ShopView> {
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status === 'suspended') return toView(tx, shop, sc, now)
+    if (sc.status === 'expired' || sc.status === 'deleted') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be suspended`)
+    return toView(tx, shop, await touch(tx, shopId, { status: 'suspended', suspendedAt: now }), now)
+  })
+}
+
+/** Back to what it was: active when it had been paid for, else its trial (or expired when the trial has run out meanwhile) */
+export async function unsuspend(shopId: string, now = new Date()): Promise<ShopView> {
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status === 'active' || sc.status === 'trial') return toView(tx, shop, sc, now)
+    if (sc.status !== 'suspended') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be unsuspended`)
+    const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
+    return toView(tx, shop, await touch(tx, shopId, { status, suspendedAt: null }), now)
+  })
+}
+
+/** Soft delete: the storefront goes away, the data stays PURGE_AFTER_DAYS days */
+export async function terminate(shopId: string, now = new Date()): Promise<ShopView> {
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status === 'deleted') return toView(tx, shop, sc, now)
+    const next = await touch(tx, shopId, {
+      status: 'deleted',
+      terminatedAt: now,
+      purgeAfter: new Date(now.getTime() + PURGE_AFTER_DAYS * DAY),
+    })
+    return toView(tx, shop, next, now)
+  })
+}
+
+export async function changePlan(shopId: string, planInput: string, now = new Date()): Promise<ShopView> {
+  if (!PAID_PLANS.includes(planInput as never)) throw new FieldError('VALIDATION_FAILED', 'Unknown plan', { plan: 'invalid' })
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status !== 'active') throw new FieldError('CONFLICT', 'Only an active shop can change plan')
+    return toView(tx, shop, await touch(tx, shopId, { plan: planInput }), now)
+  })
+}
+
+/** Gives a preview more time (1 to 720 hours from the later of now and its current end); an expired one comes back */
+export async function extendPreview(shopId: string, hours: number, now = new Date()): Promise<ShopView> {
+  if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
+    throw new FieldError('VALIDATION_FAILED', 'hours must be 1 to 720', { hours: 'invalid' })
+  }
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status !== 'trial' && sc.status !== 'expired') throw new FieldError('CONFLICT', 'Only a preview can be extended')
+    const base = Math.max(now.getTime(), sc.trialEndsAt?.getTime() ?? 0)
+    const next = await touch(tx, shopId, { status: 'trial', trialEndsAt: new Date(base + hours * HOUR) })
+    return toView(tx, shop, next, now)
+  })
+}
+
+/** Deletes a preview for good (rows go with the shop). Active, suspended and already-deleted shops are refused. */
+export async function deletePreview(shopId: string, now = new Date()) {
+  return db.transaction(async (tx) => {
+    const { sc } = await load(tx, shopId)
+    if (effectiveStatus(sc, now) !== 'trial' && effectiveStatus(sc, now) !== 'expired') {
+      throw new FieldError('CONFLICT', 'Only a preview can be deleted; terminate a live shop instead')
+    }
+    await tx.delete(shops).where(eq(shops.id, shopId))
+    return { ok: true as const }
+  })
+}
+
+/** Writes `expired` on trials that ran out. Returns how many. Active shops and live trials are untouched. */
+export async function sweepExpired(conn: Conn = db, now = new Date()) {
+  const rows = await conn
+    .update(softochainShops)
+    .set({ status: 'expired', updatedAt: now })
+    .where(and(eq(softochainShops.status, 'trial'), lt(softochainShops.trialEndsAt, now)))
+    .returning({ shopId: softochainShops.shopId })
+  return rows.length
+}
+
+/** Removes the data of shops terminated more than PURGE_AFTER_DAYS ago (their rows go with the shop). Returns how many. */
+export async function purgeTerminated(conn: Conn = db, now = new Date()) {
+  const due = await conn
+    .select({ shopId: softochainShops.shopId })
+    .from(softochainShops)
+    .where(and(eq(softochainShops.status, 'deleted'), lt(softochainShops.purgeAfter, now)))
+  for (const { shopId } of due) await conn.delete(shops).where(eq(shops.id, shopId))
+  return due.length
+}
+
+const today = (now: Date) => now.toISOString().slice(0, 10)
+
+/** Counts one AI build or edit for today; throws LIMIT_REACHED at the plan's daily cap (C5 calls this before each AI action) */
+export async function recordAi(shopId: string, kind: 'build' | 'edit', now = new Date(), conn: Conn = db) {
+  const { sc } = await load(conn, shopId)
+  const limits = limitsOf(sc)
+  const cap = kind === 'build' ? limits.aiBuildsPerDay : limits.aiEditsPerDay
+  const day = today(now)
+  const [row] = await conn.select().from(softochainUsage).where(and(eq(softochainUsage.shopId, shopId), eq(softochainUsage.day, day)))
+  const used = kind === 'build' ? (row?.aiBuilds ?? 0) : (row?.aiEdits ?? 0)
+  if (cap !== null && used + 1 > cap) {
+    throw new FieldError('LIMIT_REACHED', `The daily limit of ${cap} AI ${kind === 'build' ? 'builds' : 'edits'} is used up. It resets tomorrow, or upgrade the plan.`)
+  }
+  await conn
+    .insert(softochainUsage)
+    .values({ shopId, day, aiBuilds: kind === 'build' ? 1 : 0, aiEdits: kind === 'edit' ? 1 : 0 })
+    .onConflictDoUpdate({
+      target: [softochainUsage.shopId, softochainUsage.day],
+      set: kind === 'build' ? { aiBuilds: used + 1 } : { aiEdits: used + 1 },
+    })
+}
+
+export async function usage(shopId: string, days: number, now = new Date(), conn: Conn = db) {
+  const { sc } = await load(conn, shopId)
+  const limits = limitsOf(sc)
+  const since = today(new Date(now.getTime() - (Math.max(1, days) - 1) * DAY))
+  const history = await conn
+    .select()
+    .from(softochainUsage)
+    .where(and(eq(softochainUsage.shopId, shopId), gte(softochainUsage.day, since)))
+    .orderBy(desc(softochainUsage.day))
+  const todayRow = history.find((h) => h.day === today(now))
+  return {
+    ai_builds_today: todayRow?.aiBuilds ?? 0,
+    ai_builds_limit: limits.aiBuildsPerDay,
+    ai_edits_today: todayRow?.aiEdits ?? 0,
+    ai_edits_limit: limits.aiEditsPerDay,
+    // Visitor and order counts come from storefront analytics, which this install does not have yet: reported as null, not made up
+    visitors_7d: null as number | null,
+    orders_7d: null as number | null,
+    history: history.map((h) => ({ day: h.day, ai_builds: h.aiBuilds, ai_edits: h.aiEdits })),
+  }
+}

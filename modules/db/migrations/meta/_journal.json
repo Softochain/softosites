@@ -435,6 +435,13 @@
       "when": 1796732619121,
       "tag": "0061_checkout_fields",
       "breakpoints": true
+    },
+    {
+      "idx": 62,
+      "version": "7",
+      "when": 1797509223463,
+      "tag": "0062_softochain_platform",
+      "breakpoints": true
     }
   ]
 }

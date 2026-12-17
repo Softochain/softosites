@@ -14,6 +14,7 @@ import { PUBLISHABLE_KEY_HEADER } from '@shopnex/storefront-sdk'
 import { router } from './router'
 import { createContext } from './orpc'
 import { assertRpcConfigured } from '@shopnex/rpc'
+import { softochainRoutes } from '@shopnex/softochain/routes'
 import { log } from './log'
 
 const BASE = '/api'
@@ -144,6 +145,9 @@ app.on(['GET', 'POST'], '/auth/*', (c) => auth.handler(c.req.raw))
 
 // --- webhooks: plain Hono routes (raw body available via c.req.text()) ---
 // app.post('/webhooks/stripe', async (c) => { ... })
+
+// --- SoftoChain: /api/softochain (FOSSBilling provisioning), /api/sso/fossbilling, /api/tls/allowed ---
+app.route('/', softochainRoutes)
 
 // --- oRPC: typed RPC for the TanStack admin ---
 app.use('/rpc/*', async (c, next) => {

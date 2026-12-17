@@ -13,6 +13,7 @@ import {
 import { subdomainSlug } from './subdomains'
 import { type ShopRole } from './tenancy.schema'
 import { type Shop } from '@shopnex/core/schema'
+import { storefrontGate, type StorefrontRefusal } from './hooks'
 
 export type { ShopRole }
 
@@ -30,7 +31,7 @@ export const PUBLISHABLE_KEY_HEADER = 'x-shopnex-key'
 
 // channelId: what the storefront sees is what's published on this channel
 export type StorefrontResolution =
-  { ok: true; shop: Shop; channelId: string } | { ok: false; reason: 'invalid_key' | 'shop_not_found' }
+  { ok: true; shop: Shop; channelId: string } | { ok: false; reason: 'invalid_key' | 'shop_not_found' | StorefrontRefusal }
 
 // Storefront, in order:
 //   1. x-shopnex-key header → that key's shop and channel (external storefronts; an invalid key is an error,
@@ -38,7 +39,19 @@ export type StorefrontResolution =
 //   2. single mode → default shop
 //   3. multi mode  → <slug>.ROOT_DOMAIN, else the shop mapped to the request host (verified domains)
 // Without a key the channel is the shop's Online Store.
+// SoftoChain: a shop that is suspended, expired or deleted is refused (hook `shop.storefront-gate`, see modules/softochain)
+async function gated(result: StorefrontResolution): Promise<StorefrontResolution> {
+  if (!result.ok) return result
+  const payload: { shopId: string; refusal?: StorefrontRefusal } = { shopId: result.shop.id }
+  await storefrontGate.run(db, payload)
+  return payload.refusal ? { ok: false, reason: payload.refusal } : result
+}
+
 export async function resolveStorefrontShop(headers: Headers): Promise<StorefrontResolution> {
+  return gated(await resolveShop(headers))
+}
+
+async function resolveShop(headers: Headers): Promise<StorefrontResolution> {
   const key = headers.get(PUBLISHABLE_KEY_HEADER)
   if (key) {
     const found = await storefrontKeyService.shopByKey(key, db)

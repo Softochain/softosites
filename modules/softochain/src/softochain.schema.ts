@@ -1,0 +1,76 @@
+// Tables of the SoftoChain platform layer (PLAN items A1-A6). Core's `shops` table is untouched: a shop is "managed by
+// SoftoChain" when it has a row in softochain_shops, and every other shop (single mode, the default shop) is unaffected.
+import { integer, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { shops, user } from '@shopnex/core/schema'
+
+export const SHOP_STATUSES = ['trial', 'active', 'suspended', 'expired', 'deleted'] as const
+export type ShopStatus = (typeof SHOP_STATUSES)[number]
+export const SHOP_KINDS = ['store', 'business', 'portfolio', 'wordpress'] as const
+export type ShopKind = (typeof SHOP_KINDS)[number]
+export const PLANS = ['none', 'business', 'store', 'store_pro'] as const
+export type Plan = (typeof PLANS)[number]
+
+export const softochainShops = pgTable(
+  'softochain_shops',
+  {
+    shopId: text('shop_id')
+      .primaryKey()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    /** FOSSBilling project number; the preview slug is p<projectNo> */
+    projectNo: integer('project_no'),
+    kind: text('kind').notNull().default('store'),
+    status: text('status').notNull().default('trial'),
+    plan: text('plan').notNull().default('none'),
+    prompt: text('prompt'),
+    trialEndsAt: timestamp('trial_ends_at'),
+    activatedAt: timestamp('activated_at'),
+    suspendedAt: timestamp('suspended_at'),
+    terminatedAt: timestamp('terminated_at'),
+    /** After a terminate: when ShopNex may purge the data (30 days) */
+    purgeAfter: timestamp('purge_after'),
+    /** FOSSBilling client reference ("fb_client_17"); the person is the shop's owner member */
+    ownerRef: text('owner_ref'),
+    ownerUserId: text('owner_user_id').references(() => user.id, { onDelete: 'set null' }),
+    orderId: integer('order_id'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('softochain_shops_project_no_idx').on(t.projectNo)],
+)
+export type SoftochainShop = typeof softochainShops.$inferSelect
+
+// AI builds and edits per shop and day (C5 reads and writes them; the plan's daily cap is checked against them)
+export const softochainUsage = pgTable(
+  'softochain_usage',
+  {
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    /** YYYY-MM-DD, UTC */
+    day: text('day').notNull(),
+    aiBuilds: integer('ai_builds').notNull().default(0),
+    aiEdits: integer('ai_edits').notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.shopId, t.day] })],
+)
+
+// Replay protection for signed provisioning calls: a nonce is refused for 10 minutes after first use
+export const softochainNonces = pgTable('softochain_nonces', {
+  nonce: text('nonce').primaryKey(),
+  expiresAt: timestamp('expires_at').notNull(),
+})
+
+// Idempotency-Key of a POST/DELETE: the first response is replayed for 24 hours
+export const softochainIdempotency = pgTable('softochain_idempotency', {
+  key: text('key').primaryKey(),
+  requestHash: text('request_hash').notNull(),
+  status: integer('status').notNull(),
+  body: text('body').notNull(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
+// One-time SSO tokens (jti) until their expiry
+export const softochainSsoTokens = pgTable('softochain_sso_tokens', {
+  jti: text('jti').primaryKey(),
+  expiresAt: timestamp('expires_at').notNull(),
+})

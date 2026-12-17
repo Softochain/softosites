@@ -9,6 +9,7 @@ import { isUnderRoot } from './subdomains'
 
 export { DomainError, type DomainErrorCode } from './tenancy.errors'
 import { DomainError } from './tenancy.errors'
+import { shopLimit } from './hooks'
 import { shopDomains } from './tenancy.schema'
 
 export const MAX_DOMAINS_PER_SHOP = 20
@@ -69,6 +70,7 @@ export async function addDomain(shopId: string, input: string) {
     if (count >= MAX_DOMAINS_PER_SHOP) {
       throw new DomainError('INVALID_DOMAIN', `A shop can have up to ${MAX_DOMAINS_PER_SHOP} domains`)
     }
+    await shopLimit.run(tx, { shopId, resource: 'domains' }) // plan limit (SoftoChain)
     const [row] = await tx.insert(shopDomains).values({ id: randomUUID(), shopId, domain }).returning()
     return row!
   })

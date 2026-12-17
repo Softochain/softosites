@@ -8,6 +8,7 @@ import type { ShopRole } from './resolve'
 
 export { StaffError, type StaffErrorCode } from './tenancy.errors'
 import { StaffError } from './tenancy.errors'
+import { shopLimit } from './hooks'
 import { shopInvitations, shopMembers, type StaffRole } from './tenancy.schema'
 import { user } from '@shopnex/core/schema'
 
@@ -75,6 +76,7 @@ export async function invite(
       .innerJoin(user, eq(user.id, shopMembers.userId))
       .where(and(eq(shopMembers.organizationId, shopId), eq(user.email, email)))
     if (existing) throw new StaffError('ALREADY_MEMBER', `${email} is already a member of this shop`)
+    await shopLimit.run(tx, { shopId, resource: 'staff' }) // plan limit (SoftoChain)
 
     await tx
       .update(shopInvitations)

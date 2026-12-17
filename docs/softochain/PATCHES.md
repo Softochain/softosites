@@ -7,3 +7,8 @@ upstream releases stay mergeable. Base: upstream tag v0.19.0.
 |---|---|---|---|
 | 2026-12-16 | CLAUDE.md | — | Added the SoftoChain fork section at the top |
 | 2026-12-17 | templates/storefront/scripts/themes.mjs | S1 | Windows dev: Tailwind CLI spawn needed `.cmd` + shell (`spawn ... ENOENT`). Guarded by `process.platform === 'win32'`, no effect on Linux |
+| 2026-12-17 | modules/tenancy/src/{resolve,index,staff,domains}.ts, new modules/tenancy/src/hooks.ts | A1, A3 | Storefront gate + plan-limit hooks (kit hooks by name; no listener = no effect) |
+| 2026-12-17 | modules/catalog/src/products.ts | A3 | One `shop.limit` hook call in product create |
+| 2026-12-17 | modules/storefront/src/storefront.procedures.ts | A1 | Suspended/expired/deleted shop answers 403 with reason |
+| 2026-12-17 | modules/api/src/app.ts, modules/api/package.json | A4, A5, A6 | Mounts the softochain routes (`/api/softochain`, `/api/sso/fossbilling`, `/api/tls/allowed`) |
+| 2026-12-17 | modules/db/migrations/0062_softochain_platform.sql (+meta) | A1-A5 | Additive: 5 new softochain_* tables, no change to core tables |

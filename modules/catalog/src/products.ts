@@ -22,6 +22,7 @@ import {
 } from 'drizzle-orm'
 import { publicationService, type PublicationInput } from '@shopnex/channels'
 import { all, type Conn } from '@shopnex/db'
+import { defineHook } from '@shopnex/kit'
 import { customFieldService, type CustomFieldUpdates } from '@shopnex/custom-fields'
 import { languageService } from '@shopnex/languages'
 import { emit } from '@shopnex/webhooks'
@@ -432,6 +433,9 @@ async function replaceImages(conn: Conn, productId: string, images: ImageInput[]
   }
 }
 
+// Plan limit (SoftoChain): the listener of hook `shop.limit` throws when the shop's plan is full; with none, nothing happens
+const shopLimit = defineHook<{ shopId: string; resource: 'products'; adding?: number }, Conn>('shop.limit')
+
 export async function create(shopId: string, input: ProductInput, conn: Conn) {
   if (input.variants === undefined && input.priceCents === undefined) {
     throw new CatalogError('INVALID_VARIANTS', 'Provide priceCents (simple product) or variants')
@@ -442,6 +446,7 @@ export async function create(shopId: string, input: ProductInput, conn: Conn) {
   // Without this, Math.min() of nothing is Infinity below and Postgres refuses it with a message no one can read
   if (input.variants?.length === 0) throw new CatalogError('INVALID_VARIANTS', 'A product needs at least one variant')
   return conn.transaction(async (tx) => {
+    await shopLimit.run(tx, { shopId, resource: 'products' })
     let slug: string
     if (input.slug) {
       if (await isSlugTaken(tx, productsTable, shopId, input.slug)) {

@@ -1,0 +1,6 @@
+# S2 progress (WIP, stopped 2026-12-17 on owner's order, resume after 7:40 PM BD time)
+1. S1 DONE (report S1-base-test.md, scripts/softochain/s1-smoke.mjs, 9/9 checks pass). OpenSpec changes a1..a6 written and valid (not archived yet).
+2. S2 code written in modules/softochain (schema+migration 0062, signing, lifecycle A1/A2, plan limits A3, SSO A4, provisioning routes A5, TLS ask A6) plus small core hooks (see PATCHES.md). Tests green: signing 6/6 (contract vector OK), lifecycle/gate/limits 28/28 (`cd modules/softochain && npx tsx --test tests/lifecycle.test.ts`).
+3. NOT done: tests for routes (A5), SSO (A4, cookie acceptance by auth.api.getSession unverified), TLS (A6); Astro "suspended/preview ended" page in templates/storefront/src/core/theme.ts; Caddyfile `on_demand_tls ask`; live check with signed request against the dev server; `tsc` typecheck (too slow, run in background); `pnpm modules:check`; archive OpenSpec changes.
+4. pnpm-lock.yaml NOT updated for the new package (pnpm install is very slow here; node_modules junctions were made by hand). A frozen-lockfile install in CI will fail until `pnpm install` is run once with network.
+5. Notes: contract TXT record value is the raw token (not `sc-verify=`); usage `visitors_7d`/`orders_7d` are null (no analytics); a teammate's doc edits were swept into commit be2490e0 by my earlier `git add -A`.

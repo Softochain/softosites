@@ -120,6 +120,10 @@ export const storefront = implement(storefrontContract)
   .use(async ({ context, next }) => {
     const result = await resolveStorefrontShop(context.headers)
     if (!result.ok) {
+      // SoftoChain: a suspended, expired or deleted shop answers 403 with its reason, so a storefront can show the right page
+      if (result.reason === 'shop_suspended' || result.reason === 'shop_expired' || result.reason === 'shop_deleted') {
+        throw new ORPCError('FORBIDDEN', { message: result.reason, data: { reason: result.reason } })
+      }
       throw result.reason === 'invalid_key'
         ? new ORPCError('UNAUTHORIZED', { message: 'Invalid or revoked publishable key' })
         : new ORPCError('NOT_FOUND', { message: 'Shop not found' })
