@@ -6,6 +6,8 @@ Local: `K:\SoftoSites`. Plan written 2026-12-16 from reading the ShopNex code at
 
 ---
 
+> Step-by-step build, customer dashboard screens and live-safety rules: see `DETAILED-PLAN.md`.
+
 ## 1. What we are building
 
 One product, sold from the SoftoChain customer dashboard with the same login:
