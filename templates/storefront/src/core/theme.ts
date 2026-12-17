@@ -132,6 +132,8 @@ function editedLiquid(theme: Theme, files: { copyId: string; version: number }, 
 export interface LoadedTheme {
   /** Multi-tenant: no shop is served on this host (render() answers 404) */
   shopMissing: boolean
+  /** SoftoChain: the shop exists but is suspended, its preview ended, or it was deleted (ShopNex answers 403 with the reason) */
+  shopClosed: ShopClosedReason | null
   theme: Theme
   /** The theme's engine, with the merchant's edited files when there are some */
   liquid: Liquid
@@ -152,12 +154,15 @@ export async function loadTheme(url: URL): Promise<LoadedTheme> {
     files: { copyId: string; version: number } | null
   } = { themeId: null, document: null, preview: false, files: null }
   let shopMissing = false
+  let shopClosed: ShopClosedReason | null = null
   try {
     current = await shopnex.theme.current({ previewToken })
   } catch (error) {
     if (error instanceof ORPCError && error.code === 'NOT_FOUND') {
       // Every shop-scoped call answers this for a host no shop is served on: that's no store, not an outage
       shopMissing = true
+    } else if (error instanceof ORPCError && error.code === 'FORBIDDEN' && isClosedReason((error.data as { reason?: unknown } | undefined)?.reason)) {
+      shopClosed = (error.data as { reason: ShopClosedReason }).reason
     } else {
       // The store keeps working on the default theme if ShopNex is unreachable
       console.error('[theme] could not load the shop’s theme:', error)
@@ -181,6 +186,7 @@ export async function loadTheme(url: URL): Promise<LoadedTheme> {
 
   return {
     shopMissing,
+    shopClosed,
     theme,
     liquid,
     settings: resolveSettings(definition.settings, document.settings),
@@ -368,12 +374,50 @@ function shopNotFound(): Response {
   )
 }
 
+export type ShopClosedReason = 'shop_suspended' | 'shop_expired' | 'shop_deleted'
+const isClosedReason = (value: unknown): value is ShopClosedReason =>
+  value === 'shop_suspended' || value === 'shop_expired' || value === 'shop_deleted'
+
+const CLOSED_TEXT: Record<ShopClosedReason, { status: number; bn: [string, string]; en: [string, string] }> = {
+  shop_suspended: {
+    status: 403,
+    bn: ['এই দোকানটি সাময়িকভাবে বন্ধ আছে', 'দোকানের মালিক সাবস্ক্রিপশন নবায়ন করলে আবার চালু হবে।'],
+    en: ['This store is temporarily closed', 'It will reopen as soon as the owner renews the subscription.'],
+  },
+  shop_expired: {
+    status: 410,
+    bn: ['প্রিভিউর মেয়াদ শেষ', 'এই প্রিভিউ দোকানটির সময় শেষ হয়েছে। মালিক SoftoChain ড্যাশবোর্ড থেকে আবার চালু করতে পারবেন।'],
+    en: ['This preview has ended', 'The owner can bring it back from the SoftoChain dashboard.'],
+  },
+  shop_deleted: {
+    status: 404,
+    bn: ['দোকানটি আর নেই', 'এই ঠিকানায় এখন কোনো দোকান নেই।'],
+    en: ['This store is no longer available', 'There is no store at this address any more.'],
+  },
+}
+
+// SoftoChain: a suspended shop, an ended preview or a deleted shop. Plain HTML (no theme, since the shop must not be
+// served), no technical words, Bangla first; noindex and never cached.
+function shopClosedPage(reason: ShopClosedReason): Response {
+  const t = CLOSED_TEXT[reason]
+  return new Response(
+    `<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">` +
+      `<meta name="robots" content="noindex"><title>${t.en[0]}</title></head>` +
+      `<body style="margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;color:#1f2937;text-align:center">` +
+      `<main style="padding:1.5rem;max-width:32rem"><h1 style="font-size:1.5rem;margin:0 0 .5rem">${t.bn[0]}</h1>` +
+      `<p style="margin:0 0 1.25rem;color:#6b7280">${t.bn[1]}</p>` +
+      `<h2 style="font-size:1.05rem;margin:0 0 .25rem">${t.en[0]}</h2><p style="margin:0;color:#6b7280">${t.en[1]}</p></main></body></html>`,
+    { status: t.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } },
+  )
+}
+
 /**
  * Renders a page with the theme: the template, then layout/theme.liquid around it. Both share one scope, so
  * a template can `{% assign page_title = … %}` for the layout.
  */
 export async function render(loaded: LoadedTheme, url: URL, page: ThemePage): Promise<Response> {
   if (loaded.shopMissing) return shopNotFound()
+  if (loaded.shopClosed) return shopClosedPage(loaded.shopClosed)
   try {
     return await renderPage(loaded, url, page)
   } catch (error) {
