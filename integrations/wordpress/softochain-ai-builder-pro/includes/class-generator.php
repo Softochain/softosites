@@ -89,7 +89,7 @@ class Generator {
 	 * @return void
 	 */
 	public static function load_all() {
-		if ( ! Entitlement::has( 'generator' ) || ! Power::settings()['enabled'] ) {
+		if ( ! Entitlement::has( 'generator' ) || ! Power::enabled() ) {
 			return;
 		}
 		foreach ( self::all() as $m ) {
@@ -164,10 +164,17 @@ class Generator {
 				if ( ! Entitlement::has( 'generator' ) ) {
 					return new \WP_Error( 'softochain_aibp_not_licensed', __( 'The plugin generator needs SoftoChain AI Builder Pro.', 'softochain-ai-builder-pro' ), array( 'status' => 402 ) );
 				}
-				if ( ! Power::settings()['enabled'] ) {
-					return new \WP_Error( 'softochain_aibp_power_off', __( 'Power Mode is switched off on this site.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
+				$in = is_array( $in ) ? $in : array();
+				$ok = Power::check( false );
+				if ( is_wp_error( $ok ) && 'softochain_aibp_not_licensed' !== $ok->get_error_code() ) {
+					// Listing, turning a plugin off or deleting it only reduces what runs: any admin may do that.
+					$name = is_array( $cb ) ? (string) $cb[1] : '';
+					$safe = 'list_tool' === $name || 'delete' === $name || ( 'set_enabled' === $name && empty( $in['enabled'] ) );
+					if ( ! ( $safe && Power::can_manage() ) ) {
+						return $ok;
+					}
 				}
-				return call_user_func( $cb, is_array( $in ) ? $in : array() );
+				return call_user_func( $cb, $in );
 			};
 		};
 		$def  = static function ( $label, $desc, $props, $required, $cb, $readonly = false, $destructive = false ) use ( $gate ) {

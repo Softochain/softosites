@@ -45,6 +45,9 @@ class Admin {
 			wp_die( esc_html__( 'You are not allowed to do that.', 'softochain-ai-builder-pro' ), 403 );
 		}
 		check_admin_referer( 'softochain_aibp' );
+		if ( is_multisite() && ! Power::can_manage() ) {
+			wp_die( esc_html__( 'Only a super admin can change SoftoChain AI Builder Pro settings on a network.', 'softochain-ai-builder-pro' ), 403 );
+		}
 		$do  = isset( $_POST['do'] ) ? sanitize_key( wp_unslash( $_POST['do'] ) ) : '';
 		$msg = '';
 		switch ( $do ) {
@@ -57,17 +60,17 @@ class Admin {
 				$msg = is_wp_error( $r ) ? $r->get_error_message() : __( 'Trial started.', 'softochain-ai-builder-pro' );
 				break;
 			case 'power':
-				$old = Power::settings();
-				update_option(
-					Power::OPTION,
+				$r   = Power::save_settings(
 					array(
 						'enabled'     => ! empty( $_POST['enabled'] ),
-						'db_cap_mb'   => isset( $_POST['db_cap_mb'] ) ? absint( $_POST['db_cap_mb'] ) : $old['db_cap_mb'],
-						'wp_cli_path' => isset( $_POST['wp_cli_path'] ) ? sanitize_text_field( wp_unslash( $_POST['wp_cli_path'] ) ) : $old['wp_cli_path'],
-						'timeout'     => isset( $_POST['timeout'] ) ? absint( $_POST['timeout'] ) : $old['timeout'],
+						'confirm'     => isset( $_POST['confirm'] ) ? sanitize_text_field( wp_unslash( $_POST['confirm'] ) ) : '',
+						'db_cap_mb'   => isset( $_POST['db_cap_mb'] ) ? absint( $_POST['db_cap_mb'] ) : null,
+						'wp_cli_path' => isset( $_POST['wp_cli_path'] ) ? sanitize_text_field( wp_unslash( $_POST['wp_cli_path'] ) ) : null,
+						'timeout'     => isset( $_POST['timeout'] ) ? absint( $_POST['timeout'] ) : null,
+						'users'       => isset( $_POST['users'] ) ? sanitize_text_field( wp_unslash( $_POST['users'] ) ) : null,
 					)
 				);
-				$msg = __( 'Power Mode settings saved.', 'softochain-ai-builder-pro' );
+				$msg = is_wp_error( $r ) ? $r->get_error_message() : __( 'Power Mode settings saved.', 'softochain-ai-builder-pro' );
 				break;
 			case 'gen_toggle':
 				$slug = isset( $_POST['slug'] ) ? sanitize_key( wp_unslash( $_POST['slug'] ) ) : '';
@@ -137,13 +140,45 @@ class Admin {
 
 		echo '<h2>' . esc_html__( 'Power Mode', 'softochain-ai-builder-pro' ) . '</h2>';
 		echo '<div class="notice notice-warning inline"><p><strong>' . esc_html__( 'Warning:', 'softochain-ai-builder-pro' ) . '</strong> ' . esc_html__( 'Power Mode lets a connected AI agent run PHP, WP-CLI, SQL and change files on this site. Every change is saved first and can be undone from the History tab, and a safety guard rolls back changes that crash the site, but nothing replaces a full backup. Only connect agents you trust.', 'softochain-ai-builder-pro' ) . '</p></div>';
-		self::form_head( 'power' );
-		echo '<table class="form-table"><tr><th>' . esc_html__( 'Power Mode', 'softochain-ai-builder-pro' ) . '</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $p['enabled'], true, false ) . ' /> ' . esc_html__( 'On', 'softochain-ai-builder-pro' ) . '</label></td></tr>';
-		echo '<tr><th>' . esc_html__( 'Largest table to save (MB)', 'softochain-ai-builder-pro' ) . '</th><td><input type="number" name="db_cap_mb" value="' . esc_attr( $p['db_cap_mb'] ) . '" min="5" max="2000" /></td></tr>';
-		echo '<tr><th>' . esc_html__( 'WP-CLI command', 'softochain-ai-builder-pro' ) . '</th><td><input type="text" name="wp_cli_path" class="regular-text code" value="' . esc_attr( $p['wp_cli_path'] ) . '" /></td></tr>';
-		echo '<tr><th>' . esc_html__( 'Command time limit (seconds)', 'softochain-ai-builder-pro' ) . '</th><td><input type="number" name="timeout" value="' . esc_attr( $p['timeout'] ) . '" min="5" max="300" /></td></tr></table>';
-		submit_button( __( 'Save', 'softochain-ai-builder-pro' ) );
-		echo '</form><p>' . esc_html__( 'How many steps and how much disk the history keeps is set on the History tab.', 'softochain-ai-builder-pro' ) . '</p>';
+		$blocked = Power::blocked_reason();
+		if ( '' !== $blocked ) {
+			echo '<div class="notice notice-error inline"><p>' . esc_html( $blocked ) . '</p></div>';
+		}
+		echo '<p>' . ( Power::enabled() ? '<strong>' . esc_html__( 'Power Mode is ON.', 'softochain-ai-builder-pro' ) . '</strong>' : esc_html__( 'Power Mode is off. It is off by default, even with a licence.', 'softochain-ai-builder-pro' ) ) . '</p>';
+		if ( Power::can_manage() ) {
+			$logins = array();
+			foreach ( $p['users'] as $uid ) {
+				$u = get_userdata( $uid );
+				if ( $u ) {
+					$logins[] = $u->user_login;
+				}
+			}
+			self::form_head( 'power' );
+			echo '<table class="form-table"><tr><th>' . esc_html__( 'Power Mode', 'softochain-ai-builder-pro' ) . '</th><td><label><input type="checkbox" name="enabled" value="1" ' . checked( $p['enabled'], true, false ) . disabled( '' !== $blocked && ! $p['enabled'], true, false ) . ' /> ' . esc_html__( 'On', 'softochain-ai-builder-pro' ) . '</label></td></tr>';
+			if ( ! $p['enabled'] ) {
+				/* translators: %s: confirmation phrase */
+				echo '<tr><th>' . esc_html__( 'Confirm', 'softochain-ai-builder-pro' ) . '</th><td><input type="text" name="confirm" class="regular-text" autocomplete="off" /><p class="description">' . esc_html( sprintf( __( 'To switch it on, type %s here.', 'softochain-ai-builder-pro' ), Power::CONFIRM_PHRASE ) ) . '</p></td></tr>';
+			}
+			echo '<tr><th>' . esc_html__( 'Who may use it', 'softochain-ai-builder-pro' ) . '</th><td><input type="text" name="users" class="regular-text code" value="' . esc_attr( implode( ', ', $logins ) ) . '" /><p class="description">' . esc_html( is_multisite() ? __( 'Usernames of super admins. On a network only super admins can ever use Power Mode.', 'softochain-ai-builder-pro' ) : __( 'Usernames of administrators, separated by commas. Agents act as the user whose Application Password they use, so only listed users can run Power tools.', 'softochain-ai-builder-pro' ) ) . '</p></td></tr>';
+			echo '<tr><th>' . esc_html__( 'Largest table to save (MB)', 'softochain-ai-builder-pro' ) . '</th><td><input type="number" name="db_cap_mb" value="' . esc_attr( $p['db_cap_mb'] ) . '" min="5" max="2000" /></td></tr>';
+			echo '<tr><th>' . esc_html__( 'WP-CLI command', 'softochain-ai-builder-pro' ) . '</th><td><input type="text" name="wp_cli_path" class="regular-text code" value="' . esc_attr( $p['wp_cli_path'] ) . '" /></td></tr>';
+			echo '<tr><th>' . esc_html__( 'Command time limit (seconds)', 'softochain-ai-builder-pro' ) . '</th><td><input type="number" name="timeout" value="' . esc_attr( $p['timeout'] ) . '" min="5" max="300" /></td></tr></table>';
+			submit_button( __( 'Save', 'softochain-ai-builder-pro' ) );
+			echo '</form>';
+		} else {
+			echo '<p>' . esc_html__( 'Only a super admin can change Power Mode on this network.', 'softochain-ai-builder-pro' ) . '</p>';
+		}
+		echo '<p>' . esc_html__( 'How many steps and how much disk the history keeps is set on the History tab.', 'softochain-ai-builder-pro' ) . '</p>';
+
+		$log = Power::audit_log( 20 );
+		if ( $log ) {
+			echo '<h3>' . esc_html__( 'Recent Power Mode activity', 'softochain-ai-builder-pro' ) . '</h3><table class="widefat striped"><thead><tr><th>' . esc_html__( 'When', 'softochain-ai-builder-pro' ) . '</th><th>' . esc_html__( 'User', 'softochain-ai-builder-pro' ) . '</th><th>' . esc_html__( 'Action', 'softochain-ai-builder-pro' ) . '</th><th>' . esc_html__( 'Result', 'softochain-ai-builder-pro' ) . '</th></tr></thead><tbody>';
+			foreach ( $log as $row ) {
+				$u = get_userdata( (int) $row['user'] );
+				echo '<tr><td>' . esc_html( wp_date( 'Y-m-d H:i:s', (int) $row['t'] ) ) . '</td><td>' . esc_html( $u ? $u->user_login : '#' . (int) $row['user'] ) . '</td><td><code>' . esc_html( $row['tool'] ) . '</code> <small>' . esc_html( $row['what'] ) . '</small></td><td>' . esc_html( $row['ok'] ? __( 'OK', 'softochain-ai-builder-pro' ) : ( $row['error'] ? $row['error'] : __( 'Failed', 'softochain-ai-builder-pro' ) ) ) . '</td></tr>';
+			}
+			echo '</tbody></table>';
+		}
 
 		echo '<h2>' . esc_html__( 'Safety guard and recovery link', 'softochain-ai-builder-pro' ) . '</h2>';
 		echo '<p>' . ( Guard::active() ? esc_html__( 'The safety guard is active.', 'softochain-ai-builder-pro' ) : esc_html__( 'The safety guard is not installed.', 'softochain-ai-builder-pro' ) ) . '</p>';

@@ -3,7 +3,7 @@
  * Plugin Name:       SoftoChain AI Builder Pro
  * Plugin URI:        https://softochain.com/
  * Description:       Pro add-on for SoftoChain AI Builder: Power Mode (PHP, WP-CLI, database and files, always wrapped by snapshots and undo), a plugin generator, and Elementor / Bricks builders.
- * Version:           1.0.0
+ * Version:           1.1.0
  * Requires at least: 6.9
  * Requires PHP:      7.4
  * Requires Plugins:  softochain-ai-builder
@@ -17,7 +17,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'SOFTOCHAIN_AIBP_VERSION', '1.0.0' );
+define( 'SOFTOCHAIN_AIBP_VERSION', '1.1.0' );
 define( 'SOFTOCHAIN_AIBP_FILE', __FILE__ );
 define( 'SOFTOCHAIN_AIBP_DIR', plugin_dir_path( __FILE__ ) );
 
