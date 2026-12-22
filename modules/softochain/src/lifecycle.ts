@@ -305,6 +305,21 @@ export async function terminate(shopId: string, now = new Date()): Promise<ShopV
   })
 }
 
+/**
+ * Undoes a termination while the data is still there (M4: FOSSBilling uncancelled the order). The shop goes back to
+ * active when it had been paid for, else to its trial (or expired when the trial has run out). Tokens and sessions
+ * revoked at termination stay revoked. Restoring a shop that is not deleted changes nothing; a purged shop is NOT_FOUND.
+ */
+export async function restore(shopId: string, now = new Date()): Promise<ShopView> {
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status !== 'deleted') return toView(tx, shop, sc, now)
+    const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
+    const next = await touch(tx, shopId, { status, terminatedAt: null, purgeAfter: null, suspendedAt: null })
+    return toView(tx, shop, next, now)
+  })
+}
+
 /** Revokes every live API token of the shop and ends the staff sessions whose active shop it is */
 export async function revokeAccess(conn: Conn, shopId: string, now = new Date()) {
   const tokens = await conn

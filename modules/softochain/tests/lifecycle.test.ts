@@ -182,6 +182,30 @@ describe('A1 lifecycle', () => {
     await rejects(life.getViewByProjectNo(db, 1.5, NOW), 'VALIDATION_FAILED')
   })
 
+  test('M4: restore brings a terminated shop back (paid -> active, preview -> trial or expired) and is idempotent', async () => {
+    const paid = await preview({ project_no: 90651 })
+    await life.activate(paid.shop_id, { plan: 'store' }, NOW)
+    await life.suspend(paid.shop_id, NOW)
+    await life.terminate(paid.shop_id, NOW)
+    const back = await life.restore(paid.shop_id, NOW)
+    assert.equal(back.status, 'active')
+    const [row] = await db.select().from(softochainShops).where(eq(softochainShops.shopId, paid.shop_id))
+    assert.equal(row?.terminatedAt, null)
+    assert.equal(row?.purgeAfter, null, 'no longer scheduled for purge')
+    assert.equal(row?.suspendedAt, null)
+    assert.equal((await life.restore(paid.shop_id, NOW)).status, 'active', 'repeat is harmless')
+
+    const trial = await preview({ project_no: 90652 })
+    await life.terminate(trial.shop_id, NOW)
+    assert.equal((await life.restore(trial.shop_id, NOW)).status, 'trial')
+    await life.terminate(trial.shop_id, NOW)
+    assert.equal((await life.restore(trial.shop_id, new Date(NOW.getTime() + 400 * HOUR))).status, 'expired')
+
+    const live = await preview({ project_no: 90653 })
+    assert.equal((await life.restore(live.shop_id, NOW)).status, 'trial', 'a shop that is not deleted is left alone')
+    await rejects(life.restore('nope', NOW), 'NOT_FOUND')
+  })
+
   test('purge removes shops terminated more than 30 days ago and only those', async () => {
     const old = await preview({ project_no: 90631 })
     const recent = await preview({ project_no: 90632 })

@@ -206,6 +206,11 @@ final class ShopnexSim
                     case 'terminate':
                         $shop['status'] = 'deleted';
                         break;
+                    case 'restore':
+                        if ($shop['status'] === 'deleted') {
+                            $shop['status'] = ($shop['plan'] ?? 'none') !== 'none' ? 'active' : 'trial';
+                        }
+                        break;
                     case 'plan':
                         $shop['plan'] = $b['plan'];
                         break;

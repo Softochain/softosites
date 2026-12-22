@@ -350,7 +350,7 @@ final class ServiceEventsTest extends SitesTestCase
         [, $orderId] = $this->paidProject();
         $this->db->execute('DROP TABLE sites_project');
 
-        foreach (['onAfterAdminOrderActivate', 'onAfterAdminOrderSuspend', 'onAfterAdminOrderUnsuspend', 'onAfterAdminOrderCancel'] as $hook) {
+        foreach (['onAfterAdminOrderActivate', 'onAfterAdminOrderSuspend', 'onAfterAdminOrderUnsuspend', 'onAfterAdminOrderCancel', 'onAfterAdminOrderDelete', 'onAfterAdminOrderUncancel', 'onAfterAdminOrderRenew'] as $hook) {
             $this->fireOrderEvent($hook, $orderId);
         }
         Service::onBeforeAdminCronRun(new \Box_Event($this->di, []));

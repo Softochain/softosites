@@ -167,6 +167,16 @@ final class ShopnexClient
     }
 
     /**
+     * Undo a termination while ShopNex still has the data (M4: an uncancelled order). 404 once it has been purged.
+     *
+     * @return array<string, mixed>
+     */
+    public function restore(string $shopId, string $idempotencyKey): array
+    {
+        return $this->call('POST', '/shops/' . rawurlencode($shopId) . '/restore', [], $idempotencyKey);
+    }
+
+    /**
      * The shop made for a project number, to reconcile a create whose answer was lost (M3). 404 (not_found) when none.
      *
      * @return array<string, mixed>

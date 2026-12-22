@@ -134,6 +134,7 @@ Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 ### POST `/shops/{shop_id}/suspend` → shop object (status `suspended`; storefront shows the friendly "renew" page, data kept)
 ### POST `/shops/{shop_id}/unsuspend` → shop object (status `active`)
 ### POST `/shops/{shop_id}/terminate` → shop object (status `deleted`; data purged after 30 days by ShopNex)
+### POST `/shops/{shop_id}/restore` → shop object — undo a termination (FOSSBilling order uncancelled). Status becomes `active` if the shop was ever activated, else `trial` (or `expired` once the trial is over); the purge is cancelled. A shop that is not `deleted` is returned unchanged; a purged shop is `404 not_found`. Tokens revoked at termination stay revoked.
 ### POST `/shops/{shop_id}/plan` — change plan
 `{ "plan": "store_pro" }` → shop object.
 ### POST `/shops/{shop_id}/extend-preview`

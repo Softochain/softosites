@@ -82,7 +82,7 @@ class Service implements InjectionAwareInterface
     private bool $schemaChecked = false;
 
     /** Actions that set a site's state; a newer one makes older queued ones obsolete (H2) */
-    private const STATE_ACTIONS = ['activate' => true, 'suspend' => true, 'unsuspend' => true, 'terminate' => true];
+    private const STATE_ACTIONS = ['activate' => true, 'suspend' => true, 'unsuspend' => true, 'terminate' => true, 'restore' => true];
 
     public function setDi(Container $di): void
     {
@@ -1149,6 +1149,24 @@ class Service implements InjectionAwareInterface
         self::dispatchOrderEvent($event, 'cancel');
     }
 
+    /** M4: a deleted order ends the site like a cancel; the order row is already gone, the project still names it */
+    public static function onAfterAdminOrderDelete(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'delete');
+    }
+
+    /** M4: an uncancelled order is active again, so its terminated site is restored while ShopNex still has it */
+    public static function onAfterAdminOrderUncancel(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'uncancel');
+    }
+
+    /** M4: a renewal reactivates the order without an unsuspend event, so a suspended site is brought back here */
+    public static function onAfterAdminOrderRenew(\Box_Event $event): void
+    {
+        self::dispatchOrderEvent($event, 'renew');
+    }
+
     public static function onBeforeAdminCronRun(\Box_Event $event): void
     {
         $di = $event->getDi();
@@ -1223,6 +1241,42 @@ class Service implements InjectionAwareInterface
             case 'cancel':
                 $this->setStatus($id, 'deleted');
                 $this->syncOrQueue($project, 'terminate', []);
+                break;
+            case 'delete':
+                // Usually the order was cancelled first and the site is already terminated (or queued to be)
+                if ((string) $project['status'] === 'deleted') {
+                    return;
+                }
+                $this->setStatus($id, 'deleted');
+                $this->syncOrQueue($project, 'terminate', []);
+                break;
+            case 'uncancel':
+                if ((string) $project['status'] !== 'deleted') {
+                    return;
+                }
+                if ((string) ($project['shopnex_shop_id'] ?? '') === '') {
+                    $this->alertSyncFailure($id, 'restore', 'Order #' . $orderId . ' was uncancelled but the project has no ShopNex site', null);
+
+                    return;
+                }
+                // Not live until ShopNex confirms the restore (H1); a shop that was never activated is activated next
+                $this->db()->execute(
+                    "UPDATE sites_project SET status = 'activating', sync_error = NULL, updated_at = :now WHERE id = :id",
+                    ['now' => $this->utc(), 'id' => $id]
+                );
+                $this->syncOrQueue($project, 'restore', ['order_id' => $orderId]);
+                break;
+            case 'renew':
+                $status = (string) $project['status'];
+                if ($status === 'suspended') {
+                    $this->setStatus($id, 'live');
+                    $this->syncOrQueue($project, 'unsuspend', []);
+                } elseif ($status === 'activating' && (string) ($project['sync_error'] ?? '') !== '') {
+                    // An activation that failed for good is tried again with the renewed order
+                    $this->onOrderActivated($orderId);
+                } elseif ($status === 'deleted') {
+                    $this->alertSyncFailure($id, 'renew', 'Order #' . $orderId . ' was renewed but its site was terminated; uncancel the order or recreate the site', null);
+                }
                 break;
         }
     }
@@ -1378,7 +1432,7 @@ class Service implements InjectionAwareInterface
                 return 'done';
             }
             $res = $this->performRemoteRecovering($project, $action, $payload, $key);
-            $this->applyShopResponse((int) $project['id'], $action, $res);
+            $this->applyShopResponse((int) $project['id'], $action, $res, $payload);
             $this->finishJob($jobId, 'done', $attempts, null);
 
             return 'done';
@@ -1439,7 +1493,7 @@ class Service implements InjectionAwareInterface
         }
         try {
             $res = $this->performRemoteRecovering($project, $action, $payload, $key);
-            $this->applyShopResponse($id, $action, $res);
+            $this->applyShopResponse($id, $action, $res, $payload);
         } catch (ShopnexException $e) {
             self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued after ShopNex error: ' . $e->getErrorCode());
             $this->enqueueJob($id, $action, $payload, $e->getErrorCode() . ': ' . $e->getMessage(), $seq, $key);
@@ -1459,7 +1513,7 @@ class Service implements InjectionAwareInterface
         $seq = (int) $this->db()->fetchOne('SELECT sync_seq FROM sites_project WHERE id = :id', ['id' => $projectId]);
         $this->db()->execute(
             "UPDATE sites_job SET status = 'superseded', last_error = 'Superseded by a newer change', updated_at = :now
-             WHERE project_id = :p AND status IN ('pending', 'failed') AND action IN ('activate', 'suspend', 'unsuspend', 'terminate') AND seq < :s",
+             WHERE project_id = :p AND status IN ('pending', 'failed') AND action IN ('activate', 'suspend', 'unsuspend', 'terminate', 'restore') AND seq < :s",
             ['now' => $this->utc(), 'p' => $projectId, 's' => $seq]
         );
 
@@ -1487,6 +1541,7 @@ class Service implements InjectionAwareInterface
             'suspend' => $status === 'suspended',
             'unsuspend' => $status === 'live' || $status === 'preview',
             'terminate' => $status === 'deleted',
+            'restore' => $status === 'activating' || $status === 'live',
             default => false,
         };
     }
@@ -1548,14 +1603,32 @@ class Service implements InjectionAwareInterface
             'suspend' => $client->suspend($shopId, $key),
             'unsuspend' => $client->unsuspend($shopId, $key),
             'terminate' => $client->terminate($shopId, $key),
+            'restore' => $client->restore($shopId, $key),
             'plan' => $client->changePlan($shopId, (string) ($payload['plan'] ?? ''), $key),
             default => throw new \InvalidArgumentException('Unknown job action ' . $action),
         };
     }
 
-    /** @param array<string, mixed> $res */
-    private function applyShopResponse(int $projectId, string $action, array $res): void
+    /**
+     * @param array<string, mixed> $res
+     * @param array<string, mixed> $payload
+     */
+    private function applyShopResponse(int $projectId, string $action, array $res, array $payload = []): void
     {
+        if ($action === 'restore') {
+            if (($res['status'] ?? '') === 'active') {
+                $this->db()->execute(
+                    "UPDATE sites_project SET sync_error = NULL, status = CASE WHEN status = 'activating' THEN 'live' ELSE status END,
+                        updated_at = :now WHERE id = :id",
+                    ['now' => $this->utc(), 'id' => $projectId]
+                );
+            } else {
+                // Cancelled before it was ever activated: the restored shop is back in its preview, so activate it now
+                $this->onOrderActivated((int) ($payload['order_id'] ?? 0));
+            }
+
+            return;
+        }
         if ($action !== 'activate') {
             $this->db()->execute('UPDATE sites_project SET sync_error = NULL WHERE id = :id', ['id' => $projectId]);
 
