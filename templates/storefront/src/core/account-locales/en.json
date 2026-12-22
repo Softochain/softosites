@@ -4,7 +4,14 @@
       "title": "Sign in",
       "intro": "Enter your email and we'll send you a code to sign in. No password needed, and your account is created the first time you sign in.",
       "email": "Email",
-      "sendCode": "Email me a code"
+      "sendCode": "Email me a code",
+      "withPassword": "Sign in with your password",
+      "password": "Password",
+      "signIn": "Sign in",
+      "forgot": "Forgot your password?",
+      "withCode": "Or sign in with a code",
+      "noAccount": "New here?",
+      "create": "Create an account"
     },
     "code": {
       "title": "Check your email",
@@ -27,7 +34,13 @@
       "name": "Name",
       "phone": "Phone",
       "save": "Save",
-      "saved": "Your details were saved."
+      "saved": "Your details were saved.",
+      "addresses": "Addresses",
+      "manageAddresses": "Manage your addresses",
+      "passwordTitle": "Password",
+      "noPassword": "You sign in with emailed codes. Set a password to sign in with it too.",
+      "currentPassword": "Current password",
+      "passwordSaved": "Your password was saved."
     },
     "orders": {
       "order": "Order",
@@ -61,14 +74,64 @@
       "unfulfilled": "Not shipped yet",
       "partially_fulfilled": "Partially shipped",
       "fulfilled": "Shipped",
-      "cancelled": "Cancelled"
+      "cancelled": "Cancelled",
+      "delivered": "Delivered"
     },
     "errors": {
       "invalidCode": "That code is wrong or has expired. Check it or ask for a new one.",
       "tooMany": "Too many attempts. Wait a few minutes and try again.",
       "unavailable": "Signing in is not available right now. Please try again later.",
       "invalidEmail": "Enter a valid email address.",
-      "generic": "Something went wrong. Please try again."
+      "generic": "Something went wrong. Please try again.",
+      "invalidCredentials": "Wrong email or password.",
+      "invalidToken": "This link has expired or was already used. Ask for a new one.",
+      "weakPassword": "Use at least 8 characters for the password.",
+      "invalidAddress": "Enter a street, a city and a 2-letter country code."
+    },
+    "register": {
+      "title": "Create an account",
+      "name": "Name",
+      "passwordHint": "At least 8 characters.",
+      "submit": "Create account",
+      "haveAccount": "Already have an account?",
+      "sent": "We sent an email to {{ email }}. Open the link in it to finish. Nothing there? Check your spam folder, or try again in a few minutes."
+    },
+    "verify": {
+      "title": "Confirm your email",
+      "body": "Confirm your email address to finish creating your account.",
+      "submit": "Confirm my email"
+    },
+    "forgot": {
+      "title": "Reset your password",
+      "intro": "Enter your email and we'll send you a link to set a new password.",
+      "submit": "Email me a link",
+      "sent": "If {{ email }} has an account here, we sent it a link to reset the password. The link works for 60 minutes."
+    },
+    "reset": {
+      "title": "Set a new password",
+      "password": "New password",
+      "submit": "Save password"
+    },
+    "addresses": {
+      "title": "Your addresses",
+      "none": "You have no saved addresses yet.",
+      "default": "Default",
+      "makeDefault": "Make default",
+      "delete": "Delete",
+      "add": "Add an address",
+      "firstName": "First name",
+      "lastName": "Last name",
+      "company": "Company",
+      "address1": "Address",
+      "address2": "Apartment, suite, etc.",
+      "city": "City",
+      "province": "State / region",
+      "zip": "Postal code",
+      "country": "Country code (e.g. BD)",
+      "phone": "Phone",
+      "setDefault": "Use as my default address",
+      "save": "Save address",
+      "saved": "Your addresses were updated."
     }
   }
 }

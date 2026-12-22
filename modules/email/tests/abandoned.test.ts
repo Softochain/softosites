@@ -23,8 +23,12 @@ beforeEach(fx.cleanup)
 after(fx.cleanup)
 
 describe('the settings', () => {
-  test('off, one hour, until the shop changes them', async () => {
-    assert.deepEqual(await abandonedCartService.getSettings(SHOP, db), { enabled: false, delayMinutes: 60 })
+  test('off, a 1 h / 24 h / 72 h sequence, until the shop changes them', async () => {
+    assert.deepEqual(await abandonedCartService.getSettings(SHOP, db), {
+      enabled: false,
+      delayMinutes: 60,
+      stepsMinutes: [60, 1440, 4320],
+    })
     assert.deepEqual(
       [
         abandonedCartService.DEFAULT_DELAY_MINUTES,
@@ -39,12 +43,19 @@ describe('the settings', () => {
     assert.deepEqual(await abandonedCartService.updateSettings(SHOP, { enabled: true }, db), {
       enabled: true,
       delayMinutes: 60,
+      stepsMinutes: [60, 1440, 4320],
     })
+    // The delay alone moves the first reminder and keeps the later ones
     assert.deepEqual(await abandonedCartService.updateSettings(SHOP, { delayMinutes: 120 }, db), {
       enabled: true,
       delayMinutes: 120,
+      stepsMinutes: [120, 1440, 4320],
     })
-    assert.deepEqual(await abandonedCartService.getSettings(OTHER_SHOP, db), { enabled: false, delayMinutes: 60 })
+    assert.deepEqual(await abandonedCartService.getSettings(OTHER_SHOP, db), {
+      enabled: false,
+      delayMinutes: 60,
+      stepsMinutes: [60, 1440, 4320],
+    })
   })
 
   test('the delay is whole minutes from 15 minutes to 7 days; anything else is refused and changes nothing', async () => {

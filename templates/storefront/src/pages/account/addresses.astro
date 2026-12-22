@@ -1,0 +1,52 @@
+---
+import { safe, type CustomerAddress } from '@shopnex/storefront-sdk'
+import { accountsEnabled, messageFor, session } from '../../core/account'
+import type { AccountErrorKey } from '../../core/account-text'
+import { addressesPage } from '../../core/account-pages'
+import { loadTheme, render } from '../../core/theme'
+
+const { cookies, url } = Astro
+if (!(await accountsEnabled())) return render(await loadTheme(url), url, { template: '404' })
+const { client, customer } = await session(cookies)
+if (!customer) return Astro.redirect('/account/login?next=/account/addresses')
+
+let addresses: CustomerAddress[] = customer.addresses ?? []
+let notice = false
+let error: AccountErrorKey | null = null
+if (Astro.request.method === 'POST') {
+  const form = await Astro.request.formData()
+  const field = (name: string) => String(form.get(name) ?? '').trim() || null
+  const id = field('id') ?? ''
+  const address = {
+    firstName: field('firstName'),
+    lastName: field('lastName'),
+    company: field('company'),
+    address1: field('address1') ?? '',
+    address2: field('address2'),
+    city: field('city') ?? '',
+    province: field('province'),
+    zip: field('zip'),
+    countryCode: (field('countryCode') ?? '').toUpperCase(),
+    phone: field('phone'),
+  }
+  const action = field('action')
+  const [failed, updated] = await safe(
+    action === 'delete'
+      ? client.customer.addressDelete({ id })
+      : action === 'default'
+        ? client.customer.addressUpdate({ id, ...address, isDefault: true })
+        : client.customer.addressCreate({ ...address, isDefault: form.get('isDefault') === '1' }),
+  )
+  if (failed) error = messageFor(failed, 'customer.errors.invalidAddress')
+  else {
+    addresses = updated
+    notice = true
+  }
+}
+
+return render(await loadTheme(url), url, {
+  template: 'account',
+  build: (say) => ({ title: say('customer.addresses.title'), html: addressesPage({ addresses, notice, error }, say) }),
+  status: error ? 400 : 200,
+})
+---

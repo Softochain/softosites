@@ -484,6 +484,13 @@
       "when": 1797947462671,
       "tag": "0068_landing_pages",
       "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797949056535,
+      "tag": "0069_customer_emails",
+      "breakpoints": true
     }
   ]
 }

@@ -398,6 +398,14 @@ export async function resolve(shopId: string, appId: string, id: string, input: 
         .update(orders)
         .set({ financialStatus: money.refunded >= money.taken ? 'refunded' : 'partially_refunded', updatedAt: now })
         .where(eq(orders.id, session.orderId))
+      // A refund (not a cancellation, whose email already says the money comes back) is confirmed: tell the customer
+      if (!order.cancelledAt) {
+        await orderEvent.run(tx, {
+          shopId,
+          event: 'order.refunded',
+          load: () => orderService.getById(shopId, session.orderId, tx),
+        })
+      }
     }
     const updated = only(
       await tx

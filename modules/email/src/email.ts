@@ -2,7 +2,7 @@
 // Resend, Postmark, SendGrid, Mailgun, SES, Brevo, Gmail… all offer SMTP, so one transport covers them and
 // presets only prefill the form. Saving checks the server accepts the login first.
 import { eq } from 'drizzle-orm'
-import nodemailer from 'nodemailer'
+import nodemailer, { type SendMailOptions, type Transporter, type TransportOptions } from 'nodemailer'
 import { type Conn } from '@shopnex/db'
 import { decryptSecret, encryptSecret } from '@shopnex/db/secrets'
 import { isMultiTenant } from '@shopnex/tenancy'
@@ -10,11 +10,21 @@ import { assertPublicHost } from '@shopnex/webhooks/network'
 import { EmailError } from './email.errors'
 import { log } from './log'
 import { type EmailSettings, emailSettings, type SmtpConfig } from './email.schema'
+import { platformIdentity, platformSender, senderRow, takePlatformSend } from './sender'
+import { shops } from '@shopnex/core/schema'
 
 /** Omit password to keep the one already saved */
 export type SmtpInput = SmtpConfig & { password?: string }
 
-export type EmailMessage = { to: string; subject: string; text?: string; html?: string; replyTo?: string }
+export type EmailMessage = {
+  to: string
+  subject: string
+  text?: string
+  html?: string
+  replyTo?: string
+  /** Extra headers, e.g. List-Unsubscribe on marketing mail */
+  headers?: Record<string, string>
+}
 
 async function settingsRow(shopId: string, conn: Conn) {
   const [row] = await conn.select().from(emailSettings).where(eq(emailSettings.shopId, shopId))
@@ -125,20 +135,51 @@ const activeRow = async (shopId: string, conn: Conn): Promise<EmailSettings | nu
   return row?.active ? row : null
 }
 
-/** Sends from the shop's address. With email off it's only logged, and `sent` is false. */
-export async function send(shopId: string, email: EmailMessage, conn: Conn) {
-  const row = await activeRow(shopId, conn)
-  if (!row) {
-    log.info({ shopId, subject: email.subject }, 'email is off, not sent')
-    return { sent: false }
-  }
-  const transport = await transportFor(row.config, row.password === null ? null : decryptSecret(row.password))
+/** Whether the shop's email goes anywhere: its own SMTP server, or the platform sender */
+export async function canSend(shopId: string, conn: Conn) {
+  if (platformSender()) return true
+  return Boolean(await activeRow(shopId, conn))
+}
+
+async function deliver(transport: Transporter, mail: SendMailOptions, subject: string) {
   try {
-    await transport.sendMail({ from: fromOf(row.config), ...email })
+    await transport.sendMail(mail)
   } catch (error) {
-    throw new EmailError('EMAIL_FAILED', `Could not send "${email.subject}": ${message(error)}`)
+    throw new EmailError('EMAIL_FAILED', `Could not send "${subject}": ${message(error)}`)
   } finally {
     transport.close()
   }
+}
+
+/**
+ * Sends from the shop: through its own SMTP server when it has one, else through the platform sender (From
+ * the shop's name, Reply-To its address, or its own verified domain with DKIM), limited per shop per hour.
+ * With neither it's only logged, and `sent` is false.
+ */
+export async function send(shopId: string, email: EmailMessage, conn: Conn) {
+  const [row, identity] = await Promise.all([activeRow(shopId, conn), senderRow(shopId, conn)])
+  const replyTo = email.replyTo ?? identity?.replyTo ?? undefined
+  if (row) {
+    const transport = await transportFor(row.config, row.password === null ? null : decryptSecret(row.password))
+    await deliver(transport, { from: fromOf(row.config), ...email, replyTo }, email.subject)
+    return { sent: true }
+  }
+  const platform = platformSender()
+  if (!platform) {
+    log.info({ shopId, subject: email.subject }, 'email is off, not sent')
+    return { sent: false }
+  }
+  takePlatformSend(shopId)
+  const [shop] = await conn.select({ name: shops.name }).from(shops).where(eq(shops.id, shopId))
+  const { from, dkim } = platformIdentity(identity, shop?.name ?? 'Shop', platform)
+  // The operator's own server: not checked against private hosts like a merchant's
+  const transport = nodemailer.createTransport({
+    url: platform.url,
+    connectionTimeout: 10_000,
+    greetingTimeout: 10_000,
+    socketTimeout: 20_000,
+    ...(dkim && { dkim }),
+  } as TransportOptions)
+  await deliver(transport, { ...email, from, replyTo }, email.subject)
   return { sent: true }
 }

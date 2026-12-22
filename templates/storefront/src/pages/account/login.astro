@@ -28,6 +28,26 @@ const field = (name: string) => String(form.get(name) ?? '').trim()
 const email = field('email')
 const target = safeNext(field('next'))
 
+if (field('step') === 'password') {
+  const [error, signedIn] = await safe(
+    shopnexFor(undefined).customer.signInWithPassword({ email, password: String(form.get('password') ?? '') }),
+  )
+  if (error) {
+    const code = isDefinedError(error) ? error.code : null
+    return page(
+      'customer.login.title',
+      (say) =>
+        loginEmailForm(
+          { email, next: target, error: messageFor(error, 'customer.errors.invalidCredentials') },
+          say,
+        ),
+      code === 'TOO_MANY_REQUESTS' ? 429 : 401,
+    )
+  }
+  startSession(cookies, Astro.request, url, signedIn.token)
+  return Astro.redirect(target)
+}
+
 if (field('step') === 'code') {
   const [error, signedIn] = await safe(
     shopnexFor(undefined).customer.signIn({ email, code: field('code').replace(/\s+/g, '') }),

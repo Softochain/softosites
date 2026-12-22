@@ -25,6 +25,41 @@ export const notificationParam = z.object({ notification: z.enum(NOTIFICATIONS) 
 export const abandonedCartSettingsInput = z.object({
   enabled: z.boolean().optional(),
   delayMinutes: z.number().int().optional(),
+  /** The whole sequence (1 to 3 reminders), minutes after the checkout went quiet, each later than the last */
+  stepsMinutes: z.array(z.number().int()).min(1).max(3).optional(),
+})
+
+// Settings → Email → Sender: how the shop's email looks to customers when it goes through the platform
+export const senderInput = z.object({
+  fromName: z.string().trim().max(80).nullable().optional(),
+  replyTo: z.union([z.email('Enter an email address'), z.literal(''), z.null()]).optional(),
+  accentColor: z
+    .string()
+    .regex(/^(#[0-9a-fA-F]{6})?$/, 'A colour like #1a73e8')
+    .nullable()
+    .optional(),
+  domain: z.string().trim().max(253).nullable().optional(),
+  fromLocalPart: z.string().trim().min(1).max(64).optional(),
+})
+export const senderOutput = z.object({
+  fromName: z.string().nullable(),
+  replyTo: z.string().nullable(),
+  accentColor: z.string().nullable(),
+  domain: z.string().nullable(),
+  fromLocalPart: z.string(),
+  domainVerified: z.boolean(),
+  domainVerifiedAt: z.date().nullable(),
+  records: z.array(
+    z.object({
+      purpose: z.enum(['spf', 'dkim', 'dmarc']),
+      type: z.literal('TXT'),
+      host: z.string(),
+      value: z.string(),
+      ok: z.boolean().nullable(),
+      found: z.string().nullable(),
+    }),
+  ),
+  platformFrom: z.string().nullable(),
 })
 
 // Liquid source; syntax is checked by the email service (with the line of the error)
@@ -85,6 +120,8 @@ export const notificationOutput = z.object({
   subject: z.string(),
   body: z.string(),
   defaults: z.object({ subject: z.string(), body: z.string() }),
+  /** The language of the built-in text (the shop's language: Bangla or English) */
+  locale: z.enum(['en', 'bn']),
 })
 export const notificationDeliveryOutput = createSelectSchema(emailDeliveries, {
   notification: z.enum([...NOTIFICATIONS, 'custom']),
@@ -103,6 +140,7 @@ export const notificationDeliveryOutput = createSelectSchema(emailDeliveries, {
 export const abandonedCartSettingsOutput = z.object({
   enabled: z.boolean(),
   delayMinutes: z.number().int(),
+  stepsMinutes: z.array(z.number().int()),
   /** Reminders can only go out when the shop sends email (Settings → Email) */
   emailOn: z.boolean(),
 })

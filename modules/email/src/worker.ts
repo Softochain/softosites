@@ -5,8 +5,24 @@ import { and, eq, inArray, lt, lte, ne, sql } from 'drizzle-orm'
 import { type Conn } from '@shopnex/db'
 import { queueDue, reasonToSkip } from './abandoned-carts'
 import { send } from './email'
+import { EmailError } from './email.errors'
+import { unsubscribeToken } from './abandoned-settings'
+import { appUrl } from './notifications'
 import { log } from './log'
-import { emailDeliveries, type EmailDelivery } from './email.schema'
+import { emailDeliveries, type EmailDelivery, MARKETING_NOTIFICATIONS } from './email.schema'
+
+// Over the shop's hourly limit on the platform sender: tried again later, without counting as a failed attempt
+const DEFER_MS = 10 * 60_000
+
+/**
+ * Marketing mail (abandoned cart) carries List-Unsubscribe, so Gmail and Outlook show their own unsubscribe button
+ * and the sender stays within their bulk-sender rules. Order and account mail is transactional and carries none.
+ */
+export function headersFor(delivery: Pick<EmailDelivery, 'notification' | 'shopId' | 'to'>) {
+  if (!(MARKETING_NOTIFICATIONS as readonly string[]).includes(delivery.notification)) return undefined
+  const url = `${appUrl()}/unsubscribe/${unsubscribeToken(delivery.shopId, delivery.to)}`
+  return { 'List-Unsubscribe': `<${url}>`, 'List-Unsubscribe-Post': 'List-Unsubscribe=One-Click' }
+}
 
 // Wait after the nth failed attempt; one more failure after the last is final (6 attempts over ~6h)
 const RETRY_DELAYS_S = [60, 5 * 60, 30 * 60, 2 * 3600, 3 * 3600]
@@ -58,7 +74,7 @@ async function attempt(delivery: EmailDelivery, conn: Conn) {
     // Email turned off since it was queued: dropped, not retried
     const { sent } = await send(
       delivery.shopId,
-      { to: delivery.to, subject: delivery.subject, html: delivery.html },
+      { to: delivery.to, subject: delivery.subject, html: delivery.html, headers: headersFor(delivery) },
       conn,
     )
     if (!sent) {
@@ -66,6 +82,13 @@ async function attempt(delivery: EmailDelivery, conn: Conn) {
       lastError = 'Email is off'
     }
   } catch (error) {
+    if (error instanceof EmailError && error.code === 'SEND_LIMIT') {
+      await conn
+        .update(emailDeliveries)
+        .set({ lastError: error.message, nextAttemptAt: new Date(now.getTime() + DEFER_MS) })
+        .where(eq(emailDeliveries.id, delivery.id))
+      return
+    }
     lastError = error instanceof Error ? error.message : String(error)
     status = RETRY_DELAYS_S[attempts - 1] === undefined ? 'failed' : 'pending'
   }

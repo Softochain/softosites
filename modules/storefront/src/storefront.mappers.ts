@@ -194,6 +194,9 @@ export const toCustomer = (c: CustomerRow, fields: FieldsView): Customer => ({
   name: c.name,
   phone: c.phone,
   customFields: fields(c.customFields),
+  emailVerified: c.emailVerifiedAt !== null,
+  hasPassword: c.passwordHash !== null,
+  addresses: c.addresses,
 })
 
 type OrderRow = NonNullable<Awaited<ReturnType<typeof orderService.getById>>>
@@ -244,6 +247,7 @@ export function toCustomerOrder(o: OrderRow, fields: FieldsView): CustomerOrder 
       trackingNumber: f.trackingNumber,
       trackingUrl: f.trackingUrl,
       createdAt: f.createdAt.toISOString(),
+      deliveredAt: f.deliveredAt?.toISOString() ?? null,
     })),
     shippingAddress: toOrderAddress(o.shippingAddress),
     pickupPoint: o.shippingLines[0]?.pickupPoint ?? null,

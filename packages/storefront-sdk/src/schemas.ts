@@ -308,12 +308,33 @@ export const MailingAddressInput = z.object({
 
 // ── customer accounts ─────────────────────────────────────────────────────────
 
+/** A saved address of a signed-in customer (Shopify MailingAddress). The first one is the default. */
+export const CustomerAddress = z.object({
+  id: z.string(),
+  firstName: z.string().nullable(),
+  lastName: z.string().nullable(),
+  company: z.string().nullable(),
+  address1: z.string(),
+  address2: z.string().nullable(),
+  city: z.string(),
+  province: z.string().nullable(),
+  zip: z.string().nullable(),
+  /** ISO 3166-1 alpha-2 */
+  countryCode: z.string(),
+  phone: z.string().nullable(),
+})
+
 export const Customer = z.object({
   id: z.uuid(),
   email: z.string(),
   name: z.string().nullable(),
   phone: z.string().nullable(),
   customFields: CustomFields,
+  /** The customer proved the mailbox (a sign-in code or the link emailed after registering) */
+  emailVerified: z.boolean().optional(),
+  /** The account has a password (else it signs in with emailed codes only) */
+  hasPassword: z.boolean().optional(),
+  addresses: z.array(CustomerAddress).optional(),
 })
 
 /** An address as placed on an order (a snapshot) */
@@ -370,6 +391,8 @@ export const OrderFulfillment = z.object({
   trackingNumber: z.string().nullable(),
   trackingUrl: z.string().nullable(),
   createdAt: z.string(),
+  /** When the merchant marked the parcel delivered */
+  deliveredAt: z.string().nullable().optional(),
 })
 
 /** One of the signed-in customer's orders (Shopify: Order, customer account view) */
@@ -466,6 +489,7 @@ export type ConnectionArgs = z.input<typeof ConnectionArgs>
 export type Shop = z.infer<typeof Shop>
 export type CustomFields = z.infer<typeof CustomFields>
 export type Customer = z.infer<typeof Customer>
+export type CustomerAddress = z.infer<typeof CustomerAddress>
 export type CustomerOrder = z.infer<typeof CustomerOrder>
 export type PickupPoint = z.infer<typeof PickupPoint>
 export type ListedPickupPoint = z.infer<typeof ListedPickupPoint>

@@ -1,0 +1,39 @@
+---
+import { isDefinedError, safe } from '@shopnex/storefront-sdk'
+import { accountsEnabled, messageFor, session } from '../../core/account'
+import { registerForm, sentPage } from '../../core/account-pages'
+import type { AccountKey, Say } from '../../core/account-text'
+import { loadTheme, render } from '../../core/theme'
+import { shopnex } from '../../core/shopnex'
+
+const { cookies, url } = Astro
+if (!(await accountsEnabled())) return render(await loadTheme(url), url, { template: '404' })
+const page = async (title: AccountKey, html: (say: Say) => string, status = 200) =>
+  render(await loadTheme(url), url, {
+    template: 'account',
+    build: (say) => ({ title: say(title), html: html(say) }),
+    status,
+  })
+
+if (Astro.request.method !== 'POST') {
+  if ((await session(cookies)).customer) return Astro.redirect('/account')
+  return page('customer.register.title', (say) => registerForm({}, say))
+}
+
+const form = await Astro.request.formData()
+const email = String(form.get('email') ?? '').trim()
+const name = String(form.get('name') ?? '').trim()
+const password = String(form.get('password') ?? '')
+// The answer is the same whether or not the address already has an account: the email says what happens next
+const [error] = await safe(shopnex.customer.register({ email, password, ...(name && { name }) }))
+if (error) {
+  const tooMany = isDefinedError(error) && error.code === 'TOO_MANY_REQUESTS'
+  const invalid = password.length < 8 ? 'customer.errors.weakPassword' : 'customer.errors.invalidEmail'
+  return page(
+    'customer.register.title',
+    (say) => registerForm({ email, name, error: messageFor(error, invalid) }, say),
+    tooMany ? 429 : 400,
+  )
+}
+return page('customer.code.title', (say) => sentPage('customer.code.title', 'customer.register.sent', email, say))
+---

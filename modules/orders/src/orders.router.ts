@@ -168,6 +168,12 @@ export const orders = {
     .output(orderOutput)
     .input(id.extend(fulfillOrderInput.shape))
     .handler(({ input: { id, ...tracking }, context }) => orderService.fulfill(context.shop.id, id, db, tracking)),
+
+  markDelivered: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/mark-delivered' })
+    .output(orderOutput)
+    .input(id)
+    .handler(({ input, context }) => orderService.markDelivered(context.shop.id, input.id, db)),
 }
 
 const timezone = z.string().refine(
