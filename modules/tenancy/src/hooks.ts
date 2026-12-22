@@ -9,3 +9,12 @@ export const storefrontGate = defineHook<{ shopId: string; refusal?: StorefrontR
 
 /** Run before something a plan may cap is added; a listener throws to refuse */
 export const shopLimit = defineHook<{ shopId: string; resource: 'products' | 'staff' | 'domains'; adding?: number }, Conn>('shop.limit')
+
+/** A staff member's own account security changed (2FA on or off, new recovery codes). Run by auth; the audit log listens. */
+export type StaffSecurityAction = 'two_factor.enabled' | 'two_factor.disabled' | 'two_factor.recovery_codes_regenerated'
+export const staffSecurityEvent = defineHook<{ userId: string; action: StaffSecurityAction; headers?: Headers }, Conn>(
+  'staff.security-event',
+)
+
+/** What a member may open in a shop changed (permissions, role, removed): a listener drops what it cached for them */
+export const staffAccessChanged = defineHook<{ shopId: string; userId: string }, Conn>('staff.access-changed')
