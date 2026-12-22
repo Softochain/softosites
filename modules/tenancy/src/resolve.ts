@@ -18,7 +18,9 @@ import { storefrontGate, type StorefrontRefusal } from './hooks'
 export type { ShopRole }
 
 // superAdmin: platform super admin acting in this shop (may not be a member; acts as owner)
-export type AdminTenant = { shop: Shop; role: ShopRole; superAdmin: boolean }
+// permissions: the areas a plain member may open (SoftoChain staff permissions); null = every area (owners, admins,
+// super admins, and members nobody has restricted)
+export type AdminTenant = { shop: Shop; role: ShopRole; superAdmin: boolean; permissions: string[] | null }
 
 // x-forwarded-host is client-controllable unless a trusted proxy sets it; fine for public
 // storefront reads, but never use it for admin authorization.
@@ -86,8 +88,10 @@ export async function resolveAdminShop(input: {
   }
   if (!shop) return null
 
-  if (input.superAdmin) return { shop, role: 'owner', superAdmin: true }
+  if (input.superAdmin) return { shop, role: 'owner', superAdmin: true, permissions: null }
 
   const member = await getMembership(shop.id, input.userId)
-  return member ? { shop, role: member.role as ShopRole, superAdmin: false } : null
+  if (!member) return null
+  const role = member.role as ShopRole
+  return { shop, role, superAdmin: false, permissions: role === 'member' ? (member.permissions ?? null) : null }
 }

@@ -71,7 +71,9 @@ export const staffInviteInput = z.object({ email: z.email(), role: staffRole })
 
 export const staffListOutput = z.object({
   members: z.array(
-    createSelectSchema(shopMembers).omit({ organizationId: true }).extend({ name: z.string(), email: z.string() }),
+    createSelectSchema(shopMembers)
+      .omit({ organizationId: true })
+      .extend({ name: z.string(), email: z.string(), twoFactorEnabled: z.boolean() }),
   ),
   invitations: z.array(createSelectSchema(shopInvitations)),
 })

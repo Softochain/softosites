@@ -8,7 +8,7 @@ import type { ShopRole } from './resolve'
 
 export { StaffError, type StaffErrorCode } from './tenancy.errors'
 import { StaffError } from './tenancy.errors'
-import { shopLimit } from './hooks'
+import { shopLimit, staffAccessChanged } from './hooks'
 import { shopInvitations, shopMembers, type StaffRole } from './tenancy.schema'
 import { user } from '@shopnex/core/schema'
 
@@ -32,8 +32,10 @@ export async function listMembers(shopId: string) {
         userId: shopMembers.userId,
         role: shopMembers.role,
         createdAt: shopMembers.createdAt,
+        permissions: shopMembers.permissions,
         name: user.name,
         email: user.email,
+        twoFactorEnabled: sql<boolean>`coalesce(${user.twoFactorEnabled}, false)`,
       })
       .from(shopMembers)
       .innerJoin(user, eq(user.id, shopMembers.userId))
@@ -137,6 +139,24 @@ export async function updateRole(shopId: string, actor: Actor, memberId: string,
     throw new StaffError('FORBIDDEN', 'Only owners can make someone an admin')
   }
   const [updated] = await db.update(shopMembers).set({ role }).where(eq(shopMembers.id, memberId)).returning()
+  await staffAccessChanged.run(db, { shopId, userId: member.userId })
+  return updated!
+}
+
+/**
+ * What a plain staff member may open: a list of areas (the audit module validates them against STAFF_PERMISSIONS), or
+ * null for everything. Same rules as changing a role; owners and admins always have every area, so they have none.
+ */
+export async function updatePermissions(shopId: string, actor: Actor, memberId: string, permissions: string[] | null) {
+  const member = await getMember(shopId, memberId)
+  assertCanManage(actor, member)
+  if (member.role !== 'member') throw new StaffError('FORBIDDEN', 'Owners and admins always have access to everything')
+  const [updated] = await db
+    .update(shopMembers)
+    .set({ permissions: permissions === null ? null : [...new Set(permissions)] })
+    .where(eq(shopMembers.id, memberId))
+    .returning()
+  await staffAccessChanged.run(db, { shopId, userId: member.userId })
   return updated!
 }
 
@@ -145,5 +165,6 @@ export async function removeMember(shopId: string, actor: Actor, memberId: strin
   const member = await getMember(shopId, memberId)
   assertCanManage(actor, member)
   await db.delete(shopMembers).where(eq(shopMembers.id, memberId))
+  await staffAccessChanged.run(db, { shopId, userId: member.userId })
   return member
 }

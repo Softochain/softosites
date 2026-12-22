@@ -24,6 +24,7 @@
     "@orpc/zod": "^1.16.2",
     "@shopnex/ai": "workspace:*",
     "@shopnex/apps": "workspace:*",
+    "@shopnex/audit": "workspace:*",
     "@shopnex/auth": "workspace:*",
     "@shopnex/automations": "workspace:*",
     "@shopnex/cart": "workspace:*",
