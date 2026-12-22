@@ -8,7 +8,8 @@ import { CatalogError } from './catalog.errors'
 import { sanitizeHtml } from './html'
 import { getById as getProductById } from './products'
 import { isSlugTaken, nextFreeSlug, slugify } from './slug'
-import { collections, productCollections } from './catalog.schema'
+import { collections, productCollections, type CollectionRules } from './catalog.schema'
+import { isAutomatic, syncCollection, validateRules } from './auto-collections'
 import { products } from './catalog.schema'
 
 export type CollectionInput = {
@@ -19,6 +20,8 @@ export type CollectionInput = {
   descriptionHtml?: string | null
   imageUrl?: string | null
   seo?: { title?: string | null; description?: string | null }
+  /** Rules make the collection automatic: it holds the products matching them. null on update turns it back into a manual one. */
+  rules?: CollectionRules | null
 }
 
 /** `channelId`: only collections published on that channel now (storefronts) */
@@ -91,9 +94,11 @@ export async function create(shopId: string, input: CollectionInput, conn: Conn)
         imageUrl: input.imageUrl,
         seoTitle: input.seo?.title ?? null,
         seoDescription: input.seo?.description ?? null,
+        rules: input.rules ? validateRules(input.rules) : null,
       })
       .returning()
     await publicationService.autoPublish(shopId, 'collection', row!.id, tx)
+    if (row!.rules) await syncCollection(shopId, row!.id, tx)
     return row!
   })
 }
@@ -119,9 +124,11 @@ export async function update(shopId: string, id: string, patch: Partial<Collecti
         ...(patch.imageUrl !== undefined && { imageUrl: patch.imageUrl }),
         ...(patch.seo?.title !== undefined && { seoTitle: patch.seo.title }),
         ...(patch.seo?.description !== undefined && { seoDescription: patch.seo.description }),
+        ...(patch.rules !== undefined && { rules: patch.rules ? validateRules(patch.rules) : null }),
       })
       .where(and(eq(collections.shopId, shopId), eq(collections.id, id)))
       .returning()
+    if (row?.rules && patch.rules !== undefined) await syncCollection(shopId, id, tx)
     return row ?? null
   })
 }
@@ -181,6 +188,9 @@ export async function addProduct(shopId: string, collectionId: string, productId
     if (!(await getById(shopId, collectionId, tx))) {
       throw new CatalogError('COLLECTION_NOT_FOUND', 'Collection not found')
     }
+    if (await isAutomatic(shopId, collectionId, tx)) {
+      throw new CatalogError('AUTOMATIC_COLLECTION', 'An automatic collection fills itself: change its rules instead')
+    }
     if (!(await getProductById(shopId, productId, tx))) {
       throw new CatalogError('PRODUCT_NOT_FOUND', 'Product not found')
     }
@@ -198,6 +208,9 @@ export async function addProduct(shopId: string, collectionId: string, productId
 export async function removeProduct(shopId: string, collectionId: string, productId: string, conn: Conn) {
   if (!(await getById(shopId, collectionId, conn))) {
     throw new CatalogError('COLLECTION_NOT_FOUND', 'Collection not found')
+  }
+  if (await isAutomatic(shopId, collectionId, conn)) {
+    throw new CatalogError('AUTOMATIC_COLLECTION', 'An automatic collection fills itself: change its rules instead')
   }
   await conn
     .delete(productCollections)

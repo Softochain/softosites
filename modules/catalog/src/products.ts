@@ -34,10 +34,14 @@ import {
   collections,
   productCollections,
   productImages,
+  productOptionValues,
+  productOptions,
   productVariants,
   products,
+  variantOptionValues,
   type ProductImage,
 } from './catalog.schema'
+import { syncProducts } from './auto-collections'
 import {
   applyVariants,
   listByProduct,
@@ -259,7 +263,13 @@ function filters(shopId: string, opts: FilterOptions, fuzzy: boolean) {
       ([key, value]) => sql`${products.customFields} ->> ${key} = ${value}`,
     ),
     opts.available
-      ? someVariant(or(isNull(productVariants.inventoryQuantity), sql`${productVariants.inventoryQuantity} > 0`))
+      ? someVariant(
+          or(
+            isNull(productVariants.inventoryQuantity),
+            sql`${productVariants.inventoryQuantity} > 0`,
+            eq(productVariants.inventoryPolicy, 'continue'),
+          ),
+        )
       : undefined,
   )
 }
@@ -318,6 +328,10 @@ export type Facets = {
   tags: { value: string; count: number }[]
   /** Variant prices across the matching products; null when there are none */
   price: { minCents: number; maxCents: number } | null
+  /** Option names (Size, Color…) with their values; each count is the number of matching products with a variant of that value */
+  options: { name: string; values: { value: string; count: number }[] }[]
+  /** Matching products you can buy now (some variant available) and those you can't */
+  availability: { inStock: number; outOfStock: number }
 }
 
 // Products scanned for facet counts; a shop beyond this still gets filters, with counts for the first products
@@ -357,11 +371,64 @@ export async function facets(shopId: string, opts: FilterOptions, conn: Conn): P
           ),
         )
     : []
+  const ids = rows.map((r) => r.id)
+  const variantRows = ids.length
+    ? await conn
+        .select({
+            id: productVariants.id,
+            productId: productVariants.productId,
+            qty: productVariants.inventoryQuantity,
+            policy: productVariants.inventoryPolicy,
+          })
+        .from(productVariants)
+        .where(inArray(productVariants.productId, ids))
+    : []
+  const links = variantRows.length
+    ? await conn
+        .select({
+          variantId: variantOptionValues.variantId,
+          name: productOptions.name,
+          position: productOptions.position,
+          value: productOptionValues.value,
+          valuePosition: productOptionValues.position,
+        })
+        .from(variantOptionValues)
+        .innerJoin(productOptionValues, eq(productOptionValues.id, variantOptionValues.optionValueId))
+        .innerJoin(productOptions, eq(productOptions.id, productOptionValues.optionId))
+        .where(
+          inArray(
+            variantOptionValues.variantId,
+            variantRows.map((v) => v.id),
+          ),
+        )
+    : []
+  const productOf = new Map(variantRows.map((v) => [v.id, v.productId]))
+  const byOption = new Map<string, { position: number; values: Map<string, { position: number; products: Set<string> }> }>()
+  for (const l of links) {
+    const productId = productOf.get(l.variantId)!
+    const option = byOption.get(l.name) ?? { position: l.position, values: new Map() }
+    const value = option.values.get(l.value) ?? { position: l.valuePosition, products: new Set<string>() }
+    value.products.add(productId)
+    option.values.set(l.value, value)
+    byOption.set(l.name, option)
+  }
+  const buyable = new Set(
+    variantRows.filter((v) => v.qty == null || v.qty > 0 || v.policy === 'continue').map((v) => v.productId),
+  )
   return {
     vendors: tally(rows.map((r) => r.vendor)),
     productTypes: tally(rows.map((r) => r.productType)),
     tags: tally(rows.flatMap((r) => r.tags)),
     price: range?.lo != null && range.hi != null ? { minCents: range.lo, maxCents: range.hi } : null,
+    options: [...byOption]
+      .sort((a, b) => a[1].position - b[1].position || a[0].localeCompare(b[0]))
+      .map(([name, o]) => ({
+        name,
+        values: [...o.values]
+          .sort((a, b) => a[1].position - b[1].position || a[0].localeCompare(b[0]))
+          .map(([value, v]) => ({ value, count: v.products.size })),
+      })),
+    availability: { inStock: buyable.size, outOfStock: ids.length - buyable.size },
   }
 }
 
@@ -473,6 +540,7 @@ export async function create(shopId: string, input: ProductInput, conn: Conn) {
     // Like Shopify, a new product is on the Online Store (and any channel that wants new products)
     await publicationService.autoPublish(shopId, 'product', product!.id, tx)
     if (input.images) await replaceImages(tx, product!.id, input.images)
+    await syncProducts(shopId, [product!.id], tx)
     return withDetailsAndEmit(tx, shopId, product!.id, 'product.created')
   })
 }
@@ -563,6 +631,7 @@ export async function update(
         .where(eq(productsTable.id, id))
     }
     if (images) await replaceImages(tx, id, images)
+    await syncProducts(shopId, [id], tx)
     return withDetailsAndEmit(tx, shopId, id, 'product.updated')
   })
 }

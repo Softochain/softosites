@@ -8,11 +8,14 @@ import { customFieldService } from '@shopnex/custom-fields'
 import { db, type Conn } from '@shopnex/db'
 import { createProcedures, pagination } from '@shopnex/rpc'
 import {
+  bulkRowInput,
   collectionDetailOutput,
   collectionInput,
   collectionOutput,
   collectionProductOutput,
   countOutput,
+  csvImportOutput,
+  lowStockOutput,
   okOutput,
   optionInput,
   productFields,
@@ -23,6 +26,7 @@ import {
   variantsInput,
 } from './catalog.contract'
 import * as collectionService from './collections'
+import * as csvService from './csv-service'
 import * as productService from './products'
 import { seedSampleProducts } from './sample'
 import * as variantService from './variants'
@@ -76,6 +80,34 @@ export const products = {
     .output(countOutput)
     .input(z.object({ ids: z.array(z.uuid()).min(1).max(100) }))
     .handler(({ input, context }) => productService.removeMany(context.shop.id, input.ids, db)),
+
+  // Every product as a Shopify-format CSV (one row per variant)
+  exportCsv: read
+    .route({ method: 'GET', path: '/admin/products/export' })
+    .output(z.object({ csv: z.string() }))
+    .input(z.object({ status: z.enum(['draft', 'active', 'archived']).optional() }))
+    .handler(async ({ input, context }) => ({ csv: await csvService.exportCsv(context.shop.id, db, input) })),
+
+  // Creates products with new handles and updates the ones that exist; bad products are listed in `problems`, the rest import
+  importCsv: write
+    .route({ method: 'POST', path: '/admin/products/import' })
+    .output(csvImportOutput)
+    .input(z.object({ csv: z.string().min(1).max(20_000_000) }))
+    .handler(({ input, context }) => csvService.importCsv(context.shop.id, input.csv, db)),
+
+  // The spreadsheet editor's save: price, compare-at price, stock, policy, low-stock level and status for many variants. All or nothing.
+  bulkUpdate: write
+    .route({ method: 'PATCH', path: '/admin/products/bulk' })
+    .output(z.object({ updated: z.number().int(), products: z.number().int() }))
+    .input(z.object({ rows: z.array(bulkRowInput).min(1).max(500) }))
+    .handler(({ input, context }) => variantService.bulkUpdate(context.shop.id, input.rows, db)),
+
+  // Tracked variants at or below their low-stock level, fewest units first
+  lowStock: read
+    .route({ method: 'GET', path: '/admin/inventory/low-stock' })
+    .output(lowStockOutput)
+    .input(pagination)
+    .handler(({ input, context }) => variantService.lowStock(context.shop.id, input, db)),
 
   list: read
     .route({ method: 'GET', path: '/admin/products' })

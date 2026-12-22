@@ -78,6 +78,19 @@ export function ImportDiscountsDialog({ currency }: { currency: string }) {
           (d) =>
             client.admin.discounts.create({
               ...d,
+              // The sheets carry plain code discounts: everything else takes its default
+              method: 'code',
+              title: null,
+              appliesTo: 'all',
+              productIds: [],
+              collectionIds: [],
+              minQuantity: null,
+              buyXGetY: null,
+              countryCodes: [],
+              usageLimitPerCustomer: null,
+              combinesWithProduct: false,
+              combinesWithOrder: false,
+              combinesWithShipping: true,
               startsAt: d.startsAt ? new Date(d.startsAt) : null,
               endsAt: d.endsAt ? new Date(d.endsAt) : null,
             }),

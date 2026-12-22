@@ -102,7 +102,14 @@ export const storefrontRouter = storefront.router({
       }
     }),
     facets: storefront.products.facets.handler(async ({ input, context }) => {
-      const none = { vendors: [], productTypes: [], tags: [], price: null }
+      const none = {
+        vendors: [],
+        productTypes: [],
+        tags: [],
+        price: null,
+        options: [],
+        availability: { inStock: 0, outOfStock: 0 },
+      }
       if (
         input.collection &&
         !(await collectionService.liveSlugs(context.shop.id, context.channelId, [input.collection], db)).size

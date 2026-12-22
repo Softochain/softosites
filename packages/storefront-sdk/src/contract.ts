@@ -73,6 +73,10 @@ const ProductFacets = z.object({
   tags: z.array(FacetValue),
   /** Lowest and highest variant price; null when nothing matches */
   price: z.object({ min: Money, max: Money }).nullable(),
+  /** Option names (Size, Color…) with their values; counts are matching products */
+  options: z.array(z.object({ name: z.string(), values: z.array(FacetValue) })),
+  /** Matching products a shopper can buy now, and those that are sold out */
+  availability: z.object({ inStock: z.number().int(), outOfStock: z.number().int() }),
 })
 
 const {

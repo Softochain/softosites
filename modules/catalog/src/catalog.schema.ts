@@ -18,6 +18,32 @@ import { shops } from '@shopnex/core/schema'
 export const PRODUCT_STATUSES = ['draft', 'active', 'archived'] as const
 export type ProductStatus = (typeof PRODUCT_STATUSES)[number]
 
+export const INVENTORY_POLICIES = ['deny', 'continue'] as const
+export type InventoryPolicy = (typeof INVENTORY_POLICIES)[number]
+/** Units at or below which a tracked variant counts as low stock when it has no threshold of its own */
+export const LOW_STOCK_DEFAULT = 5
+
+export const RULE_FIELDS = ['title', 'tag', 'vendor', 'type', 'price', 'compare_at_price', 'stock', 'status'] as const
+export const RULE_OPERATORS = [
+  'equals',
+  'not_equals',
+  'contains',
+  'not_contains',
+  'starts_with',
+  'ends_with',
+  'greater_than',
+  'less_than',
+  'is_set',
+  'is_not_set',
+] as const
+export type RuleField = (typeof RULE_FIELDS)[number]
+export type RuleOperator = (typeof RULE_OPERATORS)[number]
+/** An automatic collection's rules: products matching all (or any) of the conditions */
+export type CollectionRules = {
+  match: 'all' | 'any'
+  conditions: { field: RuleField; operator: RuleOperator; value?: string }[]
+}
+
 export const products = pgTable(
   'products',
   {
@@ -82,6 +108,12 @@ export const productVariants = pgTable(
     compareAtPriceCents: integer('compare_at_price_cents'),
     // NULL = not tracked (always available)
     inventoryQuantity: integer('inventory_quantity'),
+    // What happens at zero stock: 'deny' stops selling, 'continue' keeps selling (backorder) and lets stock go negative
+    inventoryPolicy: text('inventory_policy').$type<InventoryPolicy>().notNull().default('deny'),
+    // Listed as low stock at or below this many units; null = the shop default (LOW_STOCK_DEFAULT)
+    lowStockThreshold: integer('low_stock_threshold'),
+    barcode: text('barcode'),
+    weightGrams: integer('weight_grams'),
     // Optional per-variant image (URL, usually one of the product's images)
     imageUrl: text('image_url'),
     position: integer('position').notNull().default(0),
@@ -126,6 +158,8 @@ export const collections = pgTable(
     imageUrl: text('image_url'),
     seoTitle: text('seo_title'),
     seoDescription: text('seo_description'),
+    // Non-null = an automatic collection: its products are the ones matching these rules, kept up to date as products change
+    rules: jsonb('rules').$type<CollectionRules>(),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },

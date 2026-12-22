@@ -11,6 +11,13 @@ export type {
   ProductWithDetails,
 } from './products'
 export type { CollectionInput } from './collections'
+export * as autoCollections from './auto-collections'
+export * as productCsv from './csv-service'
+export { SHOPIFY_COLUMNS } from './csv'
+export type { ImportResult } from './csv-service'
+export type { BulkRow, LowStockItem } from './variants'
+export { INVENTORY_POLICIES, LOW_STOCK_DEFAULT, RULE_FIELDS, RULE_OPERATORS } from './catalog.schema'
+export type { CollectionRules, InventoryPolicy, RuleField, RuleOperator } from './catalog.schema'
 export type {
   OptionDetail,
   OptionInput,

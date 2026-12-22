@@ -588,6 +588,8 @@ describe('listing, counting and filtering', () => {
       productTypes: [],
       tags: [],
       price: null,
+      options: [],
+      availability: { inStock: 0, outOfStock: 0 },
     })
   })
 })

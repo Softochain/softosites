@@ -222,6 +222,8 @@ describe('listing products', () => {
       sf.products!.facets,
       {},
     )
+    assert.deepEqual(f.availability, { inStock: 2, outOfStock: 0 })
+    assert.deepEqual(f.options, [])
     assert.deepEqual(f.vendors, [{ value: 'Acme', count: 2 }])
     assert.deepEqual(f.productTypes, [{ value: 'Shirts', count: 2 }])
     assert.deepEqual(f.tags, [
@@ -242,6 +244,8 @@ describe('listing products', () => {
       productTypes: [],
       tags: [],
       price: null,
+      options: [],
+      availability: { inStock: 0, outOfStock: 0 },
     })
   })
 })

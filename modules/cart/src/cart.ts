@@ -141,7 +141,9 @@ export async function view(cart: Cart, conn: Conn): Promise<CartView> {
       lineTotalCents: variant.priceCents * line.quantity,
       available:
         product.status === 'active' &&
-        (variant.inventoryQuantity == null || variant.inventoryQuantity >= line.quantity),
+        (variant.inventoryQuantity == null ||
+          variant.inventoryPolicy === 'continue' ||
+          variant.inventoryQuantity >= line.quantity),
     }
   })
 
@@ -211,7 +213,7 @@ async function setLines(conn: Conn, cart: Cart, lines: LineInput[]) {
     }
     const quantity = Math.min(l.quantity, MAX_LINE_QUANTITY)
     // Friendly early check; the real guarantee is the atomic reservation at checkout
-    if (variant.inventoryQuantity != null && variant.inventoryQuantity < quantity) {
+    if (variant.inventoryQuantity != null && variant.inventoryPolicy !== 'continue' && variant.inventoryQuantity < quantity) {
       throw new CartError('OUT_OF_STOCK', `Only ${variant.inventoryQuantity} left of "${variant.title}"`, {
         variantId: variant.id,
         available: variant.inventoryQuantity,
