@@ -4,8 +4,11 @@
  *
  * Every mutating ability runs inside History::run(). While it runs, WordPress hooks record the
  * "before" state of the posts, post meta, options and terms it touches. The record is written as
- * files under uploads/softochain-ai-builder/history/<token>/ (not in the database, so a restore of
- * the database can never erase the history). Undo and Restore replay the records backwards.
+ * files under <storage>/softochain-ai-builder/history/<token>/ (not in the database, so a restore of
+ * the database can never erase the history). <storage> is a private folder outside the web root when
+ * possible (see storage() and docs/SNAPSHOT-STORAGE.md). The index and every manifest are sealed with
+ * an HMAC, so files changed outside WordPress are refused. Undo and Restore replay the records
+ * backwards; every undo is itself recorded as a "backup" entry so it can be reversed.
  * Add-ons can record extra change types (files, database snapshots) with History::add_change()
  * and undo them through the `softochain_aib_undo_change` filter.
  *
@@ -47,30 +50,547 @@ class History {
 		add_action( 'delete_option', array( __CLASS__, 'on_option_delete' ), 10, 1 );
 		add_action( 'created_term', array( __CLASS__, 'on_term_created' ), 10, 3 );
 		add_action( 'edit_term', array( __CLASS__, 'on_term_edit' ), 10, 3 );
+		add_action( 'admin_notices', array( __CLASS__, 'storage_notice' ) );
 	}
 
 	/* ---------------------------------------------------------------- storage */
 
+	const OPT_TOKEN   = 'softochain_aib_history_token';
+	const OPT_STORAGE = 'softochain_aib_history_storage';
+	const OPT_SUFFIX  = 'softochain_aib_history_suffix';
+	const OPT_FORMAT  = 'softochain_aib_history_format';
+
 	/**
-	 * History root folder (unguessable).
+	 * On-disk format: 2 = index, manifests and guard state are sealed with an HMAC.
+	 */
+	const FORMAT = 2;
+
+	/**
+	 * Folder (below the storage root) that holds the history.
+	 */
+	const SUB = 'softochain-ai-builder/history/';
+
+	/**
+	 * Marker written into the deny files so they can be refreshed.
+	 */
+	const DENY_MARK = 'softochain-aib-deny v2';
+
+	/**
+	 * Resolved storage for this request.
+	 *
+	 * @var array|null
+	 */
+	private static $storage = null;
+
+	/**
+	 * Warnings collected while undoing (rows newer than a snapshot, MyISAM tables, ...).
+	 *
+	 * @var string[]
+	 */
+	private static $warnings = array();
+
+	/**
+	 * Entries whose saved files failed the integrity check in this request (id => true).
+	 *
+	 * @var array
+	 */
+	private static $integrity = array();
+
+	/**
+	 * History folder of this site: <storage>/softochain-ai-builder/history/<token>/.
 	 *
 	 * @return string
 	 */
 	public static function dir() {
-		$token = get_option( 'softochain_aib_history_token' );
-		if ( ! $token ) {
+		$s = self::storage();
+		return $s['base'] . self::token() . '/';
+	}
+
+	/**
+	 * Unguessable per-site folder name.
+	 *
+	 * @return string
+	 */
+	private static function token() {
+		$token = get_option( self::OPT_TOKEN );
+		if ( ! is_string( $token ) || ! preg_match( '/^[a-z0-9]{12,64}$/', $token ) ) {
 			$token = strtolower( wp_generate_password( 24, false ) );
-			update_option( 'softochain_aib_history_token', $token, false );
+			update_option( self::OPT_TOKEN, $token, false );
 		}
-		$up   = wp_upload_dir( null, false );
-		$base = trailingslashit( $up['basedir'] ) . 'softochain-ai-builder/history/';
-		if ( ! is_dir( $base ) ) {
-			wp_mkdir_p( $base );
-			Fs::put( $base . 'index.php', "<?php\n// Silence is golden.\n" );
-			Fs::put( $base . '.htaccess', "Require all denied\nDeny from all\n" );
-			Fs::put( dirname( $base ) . '/index.php', "<?php\n// Silence is golden.\n" );
+		return $token;
+	}
+
+	/**
+	 * Forward slashes, no trailing slash.
+	 *
+	 * @param string $p Path.
+	 * @return string
+	 */
+	public static function norm( $p ) {
+		return rtrim( str_replace( '\\', '/', (string) $p ), '/' );
+	}
+
+	/**
+	 * Where the history lives. Order of preference:
+	 *  1. the SOFTOCHAIN_AIB_PRIVATE_DIR constant or the `softochain_aib_private_dir` filter;
+	 *  2. the place chosen earlier (kept so entries do not move around);
+	 *  3. a private folder outside the web root (next to the WordPress folder);
+	 *  4. a folder with a random name under uploads, with deny rules for Apache, IIS (and docs for nginx).
+	 * When the place changes, existing entries are moved (the old uploads/softochain-ai-builder/history included).
+	 *
+	 * @return array { base: string (ends with /), kind: string, public: bool, root: string }
+	 */
+	public static function storage() {
+		if ( null !== self::$storage ) {
+			return self::$storage;
 		}
-		return $base . $token . '/';
+		$token  = self::token();
+		$stored = get_option( self::OPT_STORAGE, array() );
+		$stored = is_array( $stored ) ? $stored : array();
+		$legacy = self::uploads_dir() . '/' . self::SUB;
+
+		$want = '';
+		$kind = '';
+		if ( defined( 'SOFTOCHAIN_AIB_PRIVATE_DIR' ) && is_string( SOFTOCHAIN_AIB_PRIVATE_DIR ) && '' !== SOFTOCHAIN_AIB_PRIVATE_DIR ) {
+			$want = SOFTOCHAIN_AIB_PRIVATE_DIR;
+			$kind = 'constant';
+		}
+		/**
+		 * Folder for the undo history and Pro snapshots (full database copies). The plugin stores its files in
+		 * softochain-ai-builder/history/ below it. Return '' for the automatic choice. Keep it outside the web root.
+		 *
+		 * @param string $dir Folder from SOFTOCHAIN_AIB_PRIVATE_DIR, or ''.
+		 */
+		$filtered = apply_filters( 'softochain_aib_private_dir', $want );
+		if ( is_string( $filtered ) && '' !== $filtered && $filtered !== $want ) {
+			$want = $filtered;
+			$kind = 'filter';
+		}
+
+		$base = '';
+		if ( '' !== $want ) {
+			$cand = self::norm( $want ) . '/' . self::SUB;
+			if ( self::usable( $cand ) ) {
+				$base = $cand;
+			}
+		}
+		if ( '' === $base && ! empty( $stored['base'] ) && in_array( $stored['kind'] ?? '', array( 'private', 'uploads', 'legacy' ), true ) ) {
+			$retry = 'legacy' === $stored['kind'] && time() >= (int) ( $stored['retry_after'] ?? 0 );
+			if ( ! $retry && self::usable( $stored['base'] ) ) {
+				$base = $stored['base'];
+				$kind = $stored['kind'];
+			}
+		}
+		if ( '' === $base ) {
+			list( $kind, $base ) = self::auto_base();
+		}
+
+		// Move entries from the previous place (or the pre-1.x uploads folder) to the new one.
+		$from = ! empty( $stored['base'] ) ? (string) $stored['base'] : $legacy;
+		$save = empty( $stored['base'] ) || $stored['base'] !== $base || ( $stored['kind'] ?? '' ) !== $kind;
+		$fail = false;
+		if ( $from !== $base && is_dir( $from . $token ) ) {
+			if ( ! self::migrate( $from . $token, $base . $token ) ) {
+				// Could not move: keep using the old place for now and try again tomorrow.
+				$fail = true;
+				$base = $from;
+				$kind = $from === $legacy ? 'legacy' : ( $stored['kind'] ?? 'legacy' );
+				$save = true;
+			}
+		}
+		if ( ! $fail && $from !== $legacy && is_dir( $legacy . $token ) && $legacy !== $base ) {
+			// Leftover copy of the old uploads folder (e.g. restored from a backup): fold it in.
+			self::migrate( $legacy . $token, $base . $token );
+		}
+
+		$root          = self::norm( dirname( self::norm( $base ) ) ) . '/';
+		self::$storage = array(
+			'base'   => $base,
+			'kind'   => $kind,
+			'root'   => $root,
+			'public' => self::is_public( $base ),
+		);
+		if ( $save ) {
+			update_option(
+				self::OPT_STORAGE,
+				array(
+					'base'        => $base,
+					'kind'        => $kind,
+					'retry_after' => $fail ? time() + DAY_IN_SECONDS : 0,
+				),
+				false
+			);
+		}
+		wp_mkdir_p( $base . $token );
+		self::protect( $root );
+		self::protect( $base );
+		self::protect( $base . $token . '/' );
+		if ( is_dir( $legacy ) && $legacy !== $base ) {
+			self::protect( self::norm( dirname( self::norm( $legacy ) ) ) . '/' );
+			self::protect( $legacy );
+		}
+		if ( (int) get_option( self::OPT_FORMAT, 1 ) < self::FORMAT ) {
+			self::upgrade_format( $base . $token . '/' );
+			update_option( self::OPT_FORMAT, self::FORMAT, false );
+		}
+		return self::$storage;
+	}
+
+	/**
+	 * Forget the resolved storage (tests, or after changing the constant/filter).
+	 *
+	 * @return void
+	 */
+	public static function reset_storage() {
+		self::$storage   = null;
+		self::$integrity = array();
+	}
+
+	/**
+	 * Uploads base folder (no trailing slash).
+	 *
+	 * @return string
+	 */
+	private static function uploads_dir() {
+		$up = wp_upload_dir( null, false );
+		return self::norm( $up['basedir'] );
+	}
+
+	/**
+	 * Automatic place: a private folder outside the web root when possible, else a random folder under uploads.
+	 *
+	 * @return array [ kind, base ]
+	 */
+	private static function auto_base() {
+		$parent = self::norm( dirname( self::norm( dirname( self::norm( WP_CONTENT_DIR ) ) ) ) );
+		$cands  = array();
+		if ( is_dir( $parent . '/private' ) ) {
+			$cands[] = $parent . '/private/softochain-private'; // Hestia/Vesta keep a per-domain "private" folder here.
+		}
+		$cands[] = $parent . '/softochain-private';
+		/**
+		 * Candidate private folders (outside the web root), tried in order.
+		 *
+		 * @param string[] $cands Folders.
+		 */
+		$cands = (array) apply_filters( 'softochain_aib_private_dir_candidates', $cands );
+		foreach ( $cands as $c ) {
+			if ( ! is_string( $c ) || '' === $c ) {
+				continue;
+			}
+			$base = self::norm( $c ) . '/' . self::SUB;
+			if ( ! self::is_public( $base ) && self::usable( $base ) ) {
+				return array( 'private', $base );
+			}
+		}
+		$suffix = get_option( self::OPT_SUFFIX );
+		if ( ! is_string( $suffix ) || ! preg_match( '/^[a-z0-9]{16,40}$/', $suffix ) ) {
+			$suffix = strtolower( wp_generate_password( 20, false ) );
+			update_option( self::OPT_SUFFIX, $suffix, false );
+		}
+		$base = self::uploads_dir() . '/softochain-ai-builder-' . $suffix . '/history/';
+		wp_mkdir_p( $base );
+		return array( 'uploads', $base );
+	}
+
+	/**
+	 * Can the folder be created and written?
+	 *
+	 * @param string $dir Folder.
+	 * @return bool
+	 */
+	private static function usable( $dir ) {
+		$dir = (string) $dir;
+		if ( '' === $dir || false !== strpos( $dir, "\0" ) || preg_match( '#(^|/)\.\.(/|$)#', str_replace( '\\', '/', $dir ) ) ) {
+			return false;
+		}
+		if ( ! @is_dir( $dir ) && ! @wp_mkdir_p( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors -- open_basedir may forbid it.
+			return false;
+		}
+		return @is_dir( $dir ) && wp_is_writable( $dir ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+	}
+
+	/**
+	 * Is a folder inside the web root (so a web server could serve it)?
+	 *
+	 * @param string $dir Folder.
+	 * @return bool
+	 */
+	public static function is_public( $dir ) {
+		$dir   = self::real( $dir );
+		$roots = array( self::real( ABSPATH ), self::real( WP_CONTENT_DIR ), self::real( self::uploads_dir() ) );
+		if ( ! empty( $_SERVER['DOCUMENT_ROOT'] ) && is_string( $_SERVER['DOCUMENT_ROOT'] ) ) {
+			$roots[] = self::real( sanitize_text_field( wp_unslash( $_SERVER['DOCUMENT_ROOT'] ) ) );
+		}
+		foreach ( array_filter( $roots ) as $r ) {
+			if ( self::inside( $dir, $r ) ) {
+				return true;
+			}
+		}
+		// A folder that holds a front controller is most likely a web root too (checked from the storage root
+		// upwards; the plugin's own folders below it hold an index.php on purpose).
+		$p   = $dir;
+		$sub = '/' . rtrim( self::SUB, '/' );
+		if ( strlen( $p ) > strlen( $sub ) && substr( $p, -strlen( $sub ) ) === $sub ) {
+			$p = substr( $p, 0, -strlen( $sub ) );
+		}
+		for ( $i = 0; $i < 3 && '' !== $p; $i++ ) {
+			if ( @is_file( $p . '/index.php' ) || @is_file( $p . '/.htaccess' ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+				return true;
+			}
+			$up = self::norm( dirname( $p ) );
+			if ( $up === $p ) {
+				break;
+			}
+			$p = $up;
+		}
+		return false;
+	}
+
+	/**
+	 * Real path of a folder, or of its nearest existing parent plus the rest.
+	 *
+	 * @param string $p Path.
+	 * @return string
+	 */
+	public static function real( $p ) {
+		$p    = self::norm( $p );
+		$tail = '';
+		for ( $i = 0; $i < 64 && '' !== $p; $i++ ) {
+			$r = @realpath( $p ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false !== $r ) {
+				return self::norm( $r ) . $tail;
+			}
+			$tail = '/' . basename( $p ) . $tail;
+			$up   = self::norm( dirname( $p ) );
+			if ( $up === $p ) {
+				break;
+			}
+			$p = $up;
+		}
+		return self::norm( $p ) . $tail;
+	}
+
+	/**
+	 * Is a path equal to or below a folder (case-insensitive on Windows)?
+	 *
+	 * @param string $path Path.
+	 * @param string $dir  Folder.
+	 * @return bool
+	 */
+	public static function inside( $path, $dir ) {
+		$path = self::norm( $path ) . '/';
+		$dir  = self::norm( $dir ) . '/';
+		if ( '/' === $dir ) {
+			return false;
+		}
+		if ( 'Windows' === PHP_OS_FAMILY ) {
+			$path = strtolower( $path );
+			$dir  = strtolower( $dir );
+		}
+		return 0 === strpos( $path, $dir );
+	}
+
+	/**
+	 * Folders that agents must never read or write (all places the history lives or lived).
+	 *
+	 * @return string[]
+	 */
+	public static function protected_roots() {
+		$s     = self::storage();
+		$roots = array( $s['root'], self::uploads_dir() . '/softochain-ai-builder/' );
+		$st    = get_option( self::OPT_STORAGE, array() );
+		if ( is_array( $st ) && ! empty( $st['base'] ) ) {
+			$roots[] = self::norm( dirname( self::norm( $st['base'] ) ) ) . '/';
+		}
+		$out = array();
+		foreach ( $roots as $r ) {
+			$out[] = self::norm( $r ) . '/';
+			$out[] = self::real( $r ) . '/';
+		}
+		return array_values( array_unique( $out ) );
+	}
+
+	/**
+	 * Put deny files in a folder: index.php, .htaccess (Apache 2.2 and 2.4) and web.config (IIS). nginx ignores
+	 * them; see docs/SNAPSHOT-STORAGE.md for the nginx rule.
+	 *
+	 * @param string $dir Folder.
+	 * @return void
+	 */
+	private static function protect( $dir ) {
+		$dir = self::norm( $dir ) . '/';
+		if ( ! @is_dir( $dir ) ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			return;
+		}
+		if ( ! is_file( $dir . 'index.php' ) ) {
+			Fs::put( $dir . 'index.php', "<?php\n// Silence is golden.\n" );
+		}
+		$ht = is_file( $dir . '.htaccess' ) ? (string) Fs::get( $dir . '.htaccess' ) : '';
+		if ( false === strpos( $ht, self::DENY_MARK ) ) {
+			Fs::put(
+				$dir . '.htaccess',
+				'# ' . self::DENY_MARK . "\n"
+				. "<IfModule mod_authz_core.c>\n\tRequire all denied\n</IfModule>\n"
+				. "<IfModule !mod_authz_core.c>\n\tOrder allow,deny\n\tDeny from all\n</IfModule>\n"
+			);
+		}
+		if ( ! is_file( $dir . 'web.config' ) ) {
+			Fs::put(
+				$dir . 'web.config',
+				'<?xml version="1.0" encoding="UTF-8"?>' . "\n<!-- " . self::DENY_MARK . " -->\n<configuration>\n\t<system.webServer>\n"
+				. "\t\t<security>\n\t\t\t<authorization>\n\t\t\t\t<remove users=\"*\" roles=\"\" verbs=\"\" />\n\t\t\t\t<add accessType=\"Deny\" users=\"*\" />\n\t\t\t</authorization>\n"
+				. "\t\t\t<requestFiltering>\n\t\t\t\t<fileExtensions allowUnlisted=\"false\" />\n\t\t\t</requestFiltering>\n\t\t</security>\n"
+				. "\t</system.webServer>\n</configuration>\n"
+			);
+		}
+	}
+
+	/**
+	 * Move a history folder. Tries a rename first, then a copy (existing files at the target are kept).
+	 *
+	 * @param string $from Old token folder.
+	 * @param string $to   New token folder.
+	 * @return bool
+	 */
+	private static function migrate( $from, $to ) {
+		$from = self::norm( $from );
+		$to   = self::norm( $to );
+		if ( ! is_dir( $from ) || self::norm( self::real( $from ) ) === self::norm( self::real( $to ) ) ) {
+			return true;
+		}
+		$old_raw = Fs::get( $from . '/index.json' );
+		if ( ! file_exists( $to ) ) {
+			wp_mkdir_p( dirname( $to ) );
+			if ( @rename( $from, $to ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
+				return true;
+			}
+		}
+		$new_raw = Fs::get( $to . '/index.json' );
+		if ( ! Fs::copy_dir( $from, $to, false ) ) {
+			return false;
+		}
+		// Both places had entries: merge the two indexes (by id, oldest first).
+		if ( $old_raw && $new_raw ) {
+			$a    = self::unseal( 'index', $old_raw, true );
+			$b    = self::unseal( 'index', $new_raw, true );
+			$byid = array();
+			foreach ( array_merge( is_array( $a ) ? $a : array(), is_array( $b ) ? $b : array() ) as $e ) {
+				if ( is_array( $e ) && isset( $e['id'] ) ) {
+					$byid[ (string) $e['id'] ] = $e;
+				}
+			}
+			uasort(
+				$byid,
+				static function ( $x, $y ) {
+					return (int) ( $x['time'] ?? 0 ) <=> (int) ( $y['time'] ?? 0 );
+				}
+			);
+			// Unsigned (legacy) entries are re-sealed by upgrade_format(); signed ones keep their seal.
+			Fs::put_atomic( $to . '/index.json', self::seal( 'index', array_values( $byid ) ) );
+		}
+		Fs::rm( $from );
+		return true;
+	}
+
+	/**
+	 * One-time upgrade of a format-1 folder: seal the index and every manifest. Files that were written before the
+	 * upgrade are trusted once (they lived where the plugin put them); anything unsigned after that is refused.
+	 *
+	 * @param string $dir Token folder.
+	 * @return void
+	 */
+	private static function upgrade_format( $dir ) {
+		if ( ! is_dir( $dir ) ) {
+			return;
+		}
+		$raw = Fs::get( $dir . 'index.json' );
+		if ( $raw ) {
+			$list = self::unseal( 'index', $raw, true );
+			if ( is_array( $list ) ) {
+				Fs::put_atomic( $dir . 'index.json', self::seal( 'index', array_values( $list ) ) );
+			}
+		}
+		foreach ( (array) scandir( $dir ) as $name ) {
+			if ( ! self::valid_id( $name ) || ! is_file( $dir . $name . '/manifest.json' ) ) {
+				continue;
+			}
+			$m = self::unseal( 'manifest:' . $name, (string) Fs::get( $dir . $name . '/manifest.json' ), true );
+			if ( is_array( $m ) ) {
+				Fs::put_atomic( $dir . $name . '/manifest.json', self::seal( 'manifest:' . $name, $m ) );
+			}
+		}
+	}
+
+	/**
+	 * Key for sealing history files (derived from the site's AUTH salt; changing the salts invalidates the seals).
+	 *
+	 * @return string
+	 */
+	public static function mac_key() {
+		return hash_hmac( 'sha256', 'softochain-aib-history-v2', wp_salt( 'auth' ) );
+	}
+
+	/**
+	 * HMAC of a named body.
+	 *
+	 * @param string $name Name the body is bound to (e.g. "manifest:<id>").
+	 * @param string $body Body.
+	 * @return string
+	 */
+	public static function mac( $name, $body ) {
+		return hash_hmac( 'sha256', $name . "\n" . $body, self::mac_key() );
+	}
+
+	/**
+	 * Seal data: {"v":2,"sig":HMAC,"body":"<json>"}.
+	 *
+	 * @param string $name Name.
+	 * @param mixed  $data Data.
+	 * @return string
+	 */
+	public static function seal( $name, $data ) {
+		$body = (string) wp_json_encode( $data );
+		return (string) wp_json_encode(
+			array(
+				'v'    => self::FORMAT,
+				'sig'  => self::mac( $name, $body ),
+				'body' => $body,
+			)
+		);
+	}
+
+	/**
+	 * Read sealed data.
+	 *
+	 * @param string $name         Name.
+	 * @param string $raw          File content.
+	 * @param bool   $allow_legacy Accept unsigned format-1 JSON (only during the one-time upgrade).
+	 * @return array|null|false Data, null when empty, false when the seal is wrong or missing.
+	 */
+	public static function unseal( $name, $raw, $allow_legacy = false ) {
+		if ( ! is_string( $raw ) || '' === $raw ) {
+			return null;
+		}
+		$w = json_decode( $raw, true );
+		if ( is_array( $w ) && isset( $w['sig'], $w['body'] ) && is_string( $w['sig'] ) && is_string( $w['body'] ) ) {
+			if ( ! hash_equals( self::mac( $name, $w['body'] ), $w['sig'] ) ) {
+				return false;
+			}
+			$d = json_decode( $w['body'], true );
+			return is_array( $d ) ? $d : false;
+		}
+		return ( $allow_legacy && is_array( $w ) ) ? $w : false;
+	}
+
+	/**
+	 * Is this an entry id (Ymd-His-xxxxxx)?
+	 *
+	 * @param string $id Id.
+	 * @return bool
+	 */
+	public static function valid_id( $id ) {
+		return is_string( $id ) && (bool) preg_match( '/^\d{8}-\d{6}-[a-z0-9]{4,12}$/', $id );
 	}
 
 	/**
@@ -84,14 +604,53 @@ class History {
 	}
 
 	/**
+	 * Folder holding the snapshot blobs of an entry (written by the Pro add-on).
+	 *
+	 * @param string $id Entry id.
+	 * @return string
+	 */
+	public static function blob_dir( $id ) {
+		return self::dir() . 'blobs/' . sanitize_file_name( $id ) . '/';
+	}
+
+	/**
+	 * Absolute path of a blob named in a manifest, or '' when the name is not a blob of this store.
+	 *
+	 * @param string $rel Relative name ("blobs/<id>/<name>.bin").
+	 * @return string
+	 */
+	public static function blob_path( $rel ) {
+		if ( ! is_string( $rel ) || ! preg_match( '#^blobs/[A-Za-z0-9-]{1,40}/[A-Za-z0-9]{6,40}\.bin$#', $rel ) ) {
+			return '';
+		}
+		return self::dir() . $rel;
+	}
+
+	/**
+	 * Bytes used by an entry, snapshot blobs included.
+	 *
+	 * @param string $id Entry id.
+	 * @return int
+	 */
+	public static function entry_bytes( $id ) {
+		return Fs::size( self::entry_dir( $id ) ) + Fs::size( self::blob_dir( $id ) );
+	}
+
+	/**
 	 * Index (summaries, oldest first).
 	 *
 	 * @return array
 	 */
 	public static function index() {
-		$raw  = Fs::get( self::dir() . 'index.json' );
-		$list = $raw ? json_decode( $raw, true ) : array();
-		return is_array( $list ) ? $list : array();
+		$file = self::dir() . 'index.json';
+		$list = self::unseal( 'index', Fs::get( $file ) );
+		if ( false === $list ) {
+			// Changed outside WordPress (or the salts changed): do not trust it. Keep it aside for inspection.
+			self::$integrity['index'] = true;
+			@rename( $file, $file . '.untrusted-' . time() ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
+			return array();
+		}
+		return is_array( $list ) ? array_values( array_filter( $list, 'is_array' ) ) : array();
 	}
 
 	/**
@@ -101,38 +660,123 @@ class History {
 	 * @return void
 	 */
 	private static function save_index( array $list ) {
-		Fs::put( self::dir() . 'index.json', wp_json_encode( array_values( $list ) ) );
+		Fs::put_atomic( self::dir() . 'index.json', self::seal( 'index', array_values( $list ) ) );
 	}
 
 	/**
-	 * Load an entry manifest.
+	 * Load an entry manifest (only when its seal is valid).
 	 *
 	 * @param string $id Entry id.
 	 * @return array|null
 	 */
 	public static function manifest( $id ) {
-		$raw = Fs::get( self::entry_dir( $id ) . 'manifest.json' );
-		$m   = $raw ? json_decode( $raw, true ) : null;
+		if ( ! self::valid_id( $id ) ) {
+			return null;
+		}
+		$m = self::unseal( 'manifest:' . $id, Fs::get( self::entry_dir( $id ) . 'manifest.json' ) );
+		if ( false === $m ) {
+			self::$integrity[ $id ] = true;
+			return null;
+		}
 		return is_array( $m ) ? $m : null;
 	}
 
 	/**
-	 * Settings.
+	 * Settings. Constants SOFTOCHAIN_AIB_HISTORY_MAX_MB, SOFTOCHAIN_AIB_HISTORY_MAX_ENTRIES and
+	 * SOFTOCHAIN_AIB_HISTORY_MAX_DAYS override the saved values.
 	 *
-	 * @return array
+	 * @return array { max_entries: int, max_mb: int (total, blobs included), max_days: int (0 = no age limit) }
 	 */
 	public static function settings() {
-		$s                = get_option( 'softochain_aib_history_settings', array() );
-		$s                = wp_parse_args(
+		$s = get_option( 'softochain_aib_history_settings', array() );
+		$s = wp_parse_args(
 			is_array( $s ) ? $s : array(),
 			array(
 				'max_entries' => 200,
 				'max_mb'      => 500,
+				'max_days'    => 90,
 			)
 		);
-		$s['max_entries'] = max( 5, min( 5000, (int) $s['max_entries'] ) );
-		$s['max_mb']      = max( 10, min( 20000, (int) $s['max_mb'] ) );
+		foreach ( array(
+			'max_mb'      => 'SOFTOCHAIN_AIB_HISTORY_MAX_MB',
+			'max_entries' => 'SOFTOCHAIN_AIB_HISTORY_MAX_ENTRIES',
+			'max_days'    => 'SOFTOCHAIN_AIB_HISTORY_MAX_DAYS',
+		) as $k => $const ) {
+			if ( defined( $const ) ) {
+				$s[ $k ] = (int) constant( $const );
+			}
+		}
+		/**
+		 * History limits.
+		 *
+		 * @param array $s Limits.
+		 */
+		$s                = (array) apply_filters( 'softochain_aib_history_limits', $s );
+		$s['max_entries'] = max( 5, min( 5000, (int) ( $s['max_entries'] ?? 200 ) ) );
+		$s['max_mb']      = max( 10, min( 20000, (int) ( $s['max_mb'] ?? 500 ) ) );
+		$s['max_days']    = max( 0, min( 3650, (int) ( $s['max_days'] ?? 90 ) ) );
 		return $s;
+	}
+
+	/**
+	 * Admin notice when the history (which can hold full database copies) sits inside the web root.
+	 *
+	 * @return void
+	 */
+	public static function storage_notice() {
+		if ( ! current_user_can( 'manage_options' ) || ! function_exists( 'get_current_screen' ) ) {
+			return;
+		}
+		$screen = get_current_screen();
+		if ( ! $screen || false === strpos( (string) $screen->id, 'softochain' ) ) {
+			return;
+		}
+		$s = self::storage();
+		if ( empty( $s['public'] ) ) {
+			return;
+		}
+		$rule = self::nginx_rule();
+		echo '<div class="notice notice-warning"><p><strong>' . esc_html__( 'SoftoChain AI Builder: the undo history is stored inside the web root.', 'softochain-ai-builder' ) . '</strong> '
+			. esc_html__( 'It can hold full copies of your database. Apache and IIS are blocked by the files the plugin writes, but nginx ignores them. Add this rule to the server block (before the PHP location), or set SOFTOCHAIN_AIB_PRIVATE_DIR in wp-config.php to a folder outside the web root:', 'softochain-ai-builder' )
+			. '</p><p><code>' . esc_html( $rule ) . '</code></p></div>';
+	}
+
+	/**
+	 * The nginx rule that blocks the storage folder (when it is under the web root).
+	 *
+	 * @return string
+	 */
+	public static function nginx_rule() {
+		$s    = self::storage();
+		$up   = wp_upload_dir( null, false );
+		$path = '/wp-content/uploads/softochain-ai-builder/';
+		$root = self::norm( $s['root'] );
+		$upd  = self::uploads_dir();
+		if ( self::inside( $root, $upd ) ) {
+			$url  = (string) wp_parse_url( $up['baseurl'], PHP_URL_PATH );
+			$path = rtrim( $url, '/' ) . '/' . ltrim( substr( $root, strlen( $upd ) ), '/' ) . '/';
+		}
+		return 'location ^~ ' . $path . ' { deny all; return 404; }';
+	}
+
+	/**
+	 * Add a warning to the result of the running undo.
+	 *
+	 * @param string $msg Message.
+	 * @return void
+	 */
+	public static function warn( $msg ) {
+		self::$warnings[] = (string) $msg;
+	}
+
+	/**
+	 * Did a saved file of this entry fail its integrity check?
+	 *
+	 * @param string $id Entry id.
+	 * @return bool
+	 */
+	public static function integrity_failed( $id ) {
+		return ! empty( self::$integrity[ $id ] );
 	}
 
 	/* ---------------------------------------------------------------- running */
@@ -305,9 +949,10 @@ class History {
 	 * @param array  $input   Input.
 	 * @param array  $changes Changes.
 	 * @param string $status  Status.
+	 * @param array  $extra   Extra summary fields (e.g. undo_of for backup entries).
 	 * @return void
 	 */
-	private static function save_entry( $id, $ability, array $input, array $changes, $status ) {
+	private static function save_entry( $id, $ability, array $input, array $changes, $status, array $extra = array() ) {
 		$kinds = array();
 		foreach ( $changes as $c ) {
 			$kinds[ $c['t'] ] = ( $kinds[ $c['t'] ] ?? 0 ) + 1;
@@ -323,10 +968,13 @@ class History {
 				'kinds'    => $kinds,
 				'changes'  => count( $changes ),
 			),
-			self::actor()
+			self::actor(),
+			$extra
 		);
-		Fs::put( self::entry_dir( $id ) . 'manifest.json', wp_json_encode( array_merge( $entry, array( 'items' => $changes ) ) ) );
-		$entry['bytes'] = Fs::size( self::entry_dir( $id ) );
+		Fs::put_atomic( self::entry_dir( $id ) . 'manifest.json', self::seal( 'manifest:' . $id, array_merge( $entry, array( 'items' => $changes ) ) ) );
+		// Count the snapshot blobs too (they hold full table dumps and are the bulk of the store).
+		$entry['bytes'] = self::entry_bytes( $id );
+		$entry['bv']    = 2;
 		$list           = self::index();
 		$list[]         = $entry;
 		self::save_index( $list );
@@ -363,13 +1011,34 @@ class History {
 		$list   = self::index();
 		$list[] = $entry;
 		if ( count( $list ) > 1000 ) {
+			foreach ( array_slice( $list, 0, count( $list ) - 1000 ) as $old ) {
+				self::remove_entry_files( (string) ( $old['id'] ?? '' ) );
+			}
 			$list = array_slice( $list, -1000 );
 		}
 		self::save_index( $list );
 	}
 
 	/**
-	 * Prune the oldest entries past the retention limits.
+	 * Delete the files of an entry (manifest and snapshot blobs).
+	 *
+	 * @param string $id Entry id.
+	 * @return void
+	 */
+	private static function remove_entry_files( $id ) {
+		if ( ! self::valid_id( $id ) ) {
+			return;
+		}
+		Fs::rm( self::entry_dir( $id ) );
+		Fs::rm( self::blob_dir( $id ) );
+		/** Add-ons can free their own files for a pruned entry. */
+		do_action( 'softochain_aib_history_entry_removed', $id );
+	}
+
+	/**
+	 * Prune the oldest entries past the retention limits: number of entries, total bytes (snapshot blobs
+	 * included) and age. The newest undoable entry is always kept so the last step can be undone.
+	 * Blob and entry folders that no index entry points to are removed too.
 	 *
 	 * @return int Number of entries removed.
 	 */
@@ -377,27 +1046,80 @@ class History {
 		$s       = self::settings();
 		$list    = self::index();
 		$removed = 0;
+		$dirty   = false;
 		$bytes   = 0;
-		foreach ( $list as $e ) {
-			$bytes += (int) ( $e['bytes'] ?? 0 );
-		}
-		$undoable = count( $list );
+		$cap     = $s['max_mb'] * MB_IN_BYTES;
+		$cut     = $s['max_days'] ? time() - $s['max_days'] * DAY_IN_SECONDS : 0;
+		$keep    = '';
 		foreach ( $list as $i => $e ) {
-			if ( $undoable <= $s['max_entries'] && $bytes <= $s['max_mb'] * MB_IN_BYTES ) {
-				break;
+			if ( ! empty( $e['undoable'] ) && empty( $e['bv'] ) ) {
+				// Entries written before 2.x did not count their blobs.
+				$list[ $i ]['bytes'] = self::entry_bytes( (string) $e['id'] );
+				$list[ $i ]['bv']    = 2;
+				$dirty               = true;
 			}
-			Fs::rm( self::entry_dir( $e['id'] ) );
-			/** Add-ons can free their own files for a pruned entry. */
-			do_action( 'softochain_aib_history_entry_removed', $e['id'] );
-			$bytes -= (int) ( $e['bytes'] ?? 0 );
-			--$undoable;
-			++$removed;
-			unset( $list[ $i ] );
+			$bytes += (int) ( $list[ $i ]['bytes'] ?? 0 );
+			if ( ! empty( $e['undoable'] ) && in_array( $e['status'] ?? '', array( 'done', 'partial' ), true ) ) {
+				$keep = (string) $e['id'];
+			}
 		}
-		if ( $removed ) {
+		// Backups made by an undo or restore are pruned first (oldest first), so a restore does not push
+		// the steps it went back to out of the history. Then the oldest normal entries go.
+		$count = count( $list );
+		foreach ( array( true, false ) as $backups_pass ) {
+			foreach ( $list as $i => $e ) {
+				if ( (string) ( $e['id'] ?? '' ) === $keep || ( 'backup' === ( $e['status'] ?? '' ) ) !== $backups_pass ) {
+					continue;
+				}
+				$too_old = $cut && (int) ( $e['time'] ?? 0 ) < $cut;
+				if ( $count <= $s['max_entries'] && $bytes <= $cap && ! $too_old ) {
+					if ( $backups_pass ) {
+						continue; // A later backup may still be too old.
+					}
+					break;
+				}
+				self::remove_entry_files( (string) ( $e['id'] ?? '' ) );
+				$bytes -= (int) ( $e['bytes'] ?? 0 );
+				--$count;
+				++$removed;
+				unset( $list[ $i ] );
+			}
+		}
+		if ( $removed || $dirty ) {
 			self::save_index( $list );
 		}
+		self::sweep_orphans( $list );
 		return $removed;
+	}
+
+	/**
+	 * Remove blob and entry folders older than a few hours that no index entry refers to (left by a crashed
+	 * step, or by an index trimmed in an older version).
+	 *
+	 * @param array $list Index.
+	 * @return void
+	 */
+	private static function sweep_orphans( array $list ) {
+		$ids = array();
+		foreach ( $list as $e ) {
+			$ids[ (string) ( $e['id'] ?? '' ) ] = true;
+		}
+		$ids[ self::current_id() ] = true;
+		$old                       = time() - 6 * HOUR_IN_SECONDS;
+		$dir                       = self::dir();
+		foreach ( array( $dir . 'blobs/', $dir ) as $base ) {
+			if ( ! is_dir( $base ) ) {
+				continue;
+			}
+			foreach ( (array) scandir( $base ) as $name ) {
+				if ( ! self::valid_id( $name ) || isset( $ids[ $name ] ) || ! is_dir( $base . $name ) ) {
+					continue;
+				}
+				if ( (int) @filemtime( $base . $name ) < $old ) { // phpcs:ignore WordPress.PHP.NoSilencedErrors
+					Fs::rm( $base . $name );
+				}
+			}
+		}
 	}
 
 	/* ---------------------------------------------------------------- recorder hooks */
@@ -670,6 +1392,13 @@ class History {
 	 * @return array|\WP_Error
 	 */
 	public static function undo( $id = '' ) {
+		if ( $id ) {
+			foreach ( self::index() as $e ) {
+				if ( ( $e['id'] ?? '' ) === $id && 'backup' === ( $e['status'] ?? '' ) ) {
+					return self::undo_backup( $e );
+				}
+			}
+		}
 		$open = self::open_entries();
 		if ( ! $open ) {
 			return new \WP_Error( 'softochain_aib_nothing_to_undo', __( 'There is nothing to undo.', 'softochain-ai-builder' ), array( 'status' => 404 ) );
@@ -756,22 +1485,56 @@ class History {
 		if ( is_wp_error( $preview ) ) {
 			return $preview;
 		}
-		$done = array();
+		$done     = array();
+		$backups  = array();
+		$warnings = array();
 		foreach ( $preview['steps'] as $step ) {
 			$r = self::undo_entry( $step['id'] );
 			if ( is_wp_error( $r ) ) {
 				return $r;
 			}
 			$done[] = $step['id'];
+			if ( ! empty( $r['backup'] ) ) {
+				$backups[] = $r['backup'];
+			}
+			$warnings = array_merge( $warnings, (array) ( $r['warnings'] ?? array() ) );
 		}
 		return array(
 			'restored_to' => $id,
 			'undone'      => $done,
+			'backups'     => $backups,
+			'warnings'    => $warnings,
 		);
 	}
 
 	/**
-	 * Replay one entry backwards.
+	 * Reverse an undo: replay the "backup" entry recorded while that undo ran. Only allowed while nothing newer
+	 * has been done (or undone) since.
+	 *
+	 * @param array $e Backup index entry.
+	 * @return array|\WP_Error
+	 */
+	private static function undo_backup( array $e ) {
+		foreach ( array_reverse( self::index() ) as $x ) {
+			if ( ( $x['id'] ?? '' ) === $e['id'] ) {
+				break;
+			}
+			if ( ! empty( $x['undoable'] ) && in_array( $x['status'] ?? '', array( 'done', 'partial', 'backup' ), true ) ) {
+				return new \WP_Error( 'softochain_aib_not_latest', __( 'Newer changes were made after that undo, so it cannot be reversed on its own.', 'softochain-ai-builder' ), array( 'status' => 409 ) );
+			}
+		}
+		$r = self::undo_entry( $e['id'] );
+		if ( ! is_wp_error( $r ) && ! empty( $e['undo_of'] ) && self::valid_id( (string) $e['undo_of'] ) ) {
+			self::mark_status( (string) $e['undo_of'], 'done' );
+		}
+		return $r;
+	}
+
+	/**
+	 * Replay one entry backwards. Everything the undo changes is recorded in a new "backup" entry first
+	 * (Pro: a fresh copy of every table and file it is about to overwrite), so the undo itself can be
+	 * reversed with history-undo and the backup id. If the undo fails halfway, the backup is saved as
+	 * "partial" so a plain Undo puts the site back to where it was before the failed undo.
 	 *
 	 * @param string $id Entry id.
 	 * @return array|\WP_Error
@@ -779,34 +1542,77 @@ class History {
 	private static function undo_entry( $id ) {
 		$m = self::manifest( $id );
 		if ( ! $m ) {
+			if ( self::integrity_failed( $id ) ) {
+				return new \WP_Error( 'softochain_aib_integrity', __( 'The saved state for that step failed its integrity check (it was changed outside WordPress, or the security keys in wp-config.php changed), so it will not be used.', 'softochain-ai-builder' ), array( 'status' => 409 ) );
+			}
 			return new \WP_Error( 'softochain_aib_missing_manifest', __( 'The saved state for that step is missing.', 'softochain-ai-builder' ), array( 'status' => 410 ) );
 		}
-		$items = array_reverse( (array) $m['items'] );
+		$outer          = self::$rec;
+		$bid            = gmdate( 'Ymd-His' ) . '-' . strtolower( wp_generate_password( 6, false ) );
+		self::$rec      = array(
+			'changes' => array(),
+			'seen'    => array(),
+			'id'      => $bid,
+			'ability' => 'undo-backup',
+			'input'   => array( 'undo' => $id ),
+		);
+		self::$warnings = array();
+		self::arm_crash_save();
+		$items = array_reverse( (array) ( $m['items'] ?? array() ) );
 		$count = 0;
-		foreach ( $items as $c ) {
-			$handled = apply_filters( 'softochain_aib_undo_change', null, $c, $m );
-			if ( null !== $handled ) {
-				if ( is_wp_error( $handled ) ) {
-					return $handled;
+		$error = null;
+		try {
+			foreach ( $items as $c ) {
+				if ( ! is_array( $c ) || ! isset( $c['t'] ) ) {
+					continue;
 				}
-				$count += (int) (bool) $handled;
-				continue;
+				$handled = apply_filters( 'softochain_aib_undo_change', null, $c, $m );
+				if ( null !== $handled ) {
+					if ( is_wp_error( $handled ) ) {
+						$error = $handled;
+						break;
+					}
+					$count += (int) (bool) $handled;
+					continue;
+				}
+				$count += (int) self::undo_change( $c );
 			}
-			$count += (int) self::undo_change( $c );
+		} catch ( \Throwable $t ) {
+			$error = new \WP_Error( 'softochain_aib_exception', $t->getMessage(), array( 'status' => 500 ) );
+		}
+		$rec       = self::$rec;
+		self::$rec = $outer;
+		$backup    = '';
+		if ( ! empty( $rec['changes'] ) ) {
+			$backup = $bid;
+			self::save_entry( $bid, 'undo-backup', array( 'undo' => $id ), $rec['changes'], $error ? 'partial' : 'backup', array( 'undo_of' => $id ) );
+		}
+		$warnings       = self::$warnings;
+		self::$warnings = array();
+		if ( $error ) {
+			if ( $backup ) {
+				$error->add_data( array_merge( (array) $error->get_error_data(), array( 'backup' => $backup ) ) );
+			}
+			return $error;
 		}
 		$list = self::index();
 		foreach ( $list as &$e ) {
 			if ( $e['id'] === $id ) {
 				$e['status']    = 'undone';
 				$e['undone_at'] = time();
+				if ( $backup ) {
+					$e['backup'] = $backup;
+				}
 			}
 		}
 		unset( $e );
 		self::save_index( $list );
 		do_action( 'softochain_aib_history_undone', $id );
 		return array(
-			'undone'  => $id,
-			'changes' => $count,
+			'undone'   => $id,
+			'changes'  => $count,
+			'backup'   => $backup,
+			'warnings' => $warnings,
 		);
 	}
 
@@ -833,7 +1639,7 @@ class History {
 				return self::restore_post( $c, true );
 			case 'option':
 				if ( ! empty( $c['exists'] ) ) {
-					update_option( $c['name'], maybe_unserialize( $c['old'] ) );
+					update_option( $c['name'], self::safe_unserialize( $c['old'] ?? '' ) );
 				} else {
 					delete_option( $c['name'] );
 				}
@@ -884,9 +1690,31 @@ class History {
 			}
 		}
 		foreach ( (array) $c['meta'] as $pair ) {
-			add_post_meta( $new, $pair[0], wp_slash( maybe_unserialize( $pair[1] ) ) );
+			if ( is_array( $pair ) && isset( $pair[0] ) && is_string( $pair[0] ) ) {
+				add_post_meta( $new, $pair[0], wp_slash( self::safe_unserialize( $pair[1] ?? '' ) ) );
+			}
 		}
 		clean_post_cache( $new );
 		return true;
+	}
+
+	/**
+	 * Unserialize a stored value without creating objects of arbitrary classes (only stdClass is allowed).
+	 * Other objects come back as __PHP_Incomplete_Class, which serializes back to the same bytes, so the
+	 * value is still stored unchanged but no class code (__wakeup, __destruct) can run.
+	 *
+	 * @param mixed $v Stored value.
+	 * @return mixed
+	 */
+	public static function safe_unserialize( $v ) {
+		if ( ! is_string( $v ) || ! is_serialized( $v ) ) {
+			return $v;
+		}
+		$t = trim( $v );
+		$r = @unserialize( $t, array( 'allowed_classes' => array( 'stdClass' ) ) ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.serialize_unserialize, WordPress.PHP.NoSilencedErrors
+		if ( false === $r && 'b:0;' !== $t ) {
+			return $v;
+		}
+		return $r;
 	}
 }

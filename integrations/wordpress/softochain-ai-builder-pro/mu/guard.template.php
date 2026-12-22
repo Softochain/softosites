@@ -17,35 +17,145 @@ if ( ! defined( 'SCAIBP_GUARD_DIR' ) ) {
 	define( 'SCAIBP_GUARD_DIR', '__GUARD_DIR__' );
 	define( 'SCAIBP_GUARD_VERSION', '__GUARD_VERSION__' );
 	define( 'SCAIBP_GEN_DIR', '__GEN_DIR__' );
+	// Sealing key for guard.json (derived from the site's AUTH salt by the add-on; treat this file like wp-config.php).
+	define( 'SCAIBP_GUARD_KEY', '__GUARD_KEY__' );
 }
 
 if ( ! function_exists( 'scaibp_guard_read' ) ) {
 
+	/** HMAC used to seal guard.json (same format as the add-on's History::seal()). */
+	function scaibp_guard_mac( $body ) {
+		return hash_hmac( 'sha256', "guard\n" . $body, SCAIBP_GUARD_KEY );
+	}
+
+	/** Read guard.json; an unsigned or tampered file is ignored (default state). */
 	function scaibp_guard_read() {
-		$f = SCAIBP_GUARD_DIR . 'guard.json';
-		$j = is_readable( $f ) ? json_decode( (string) file_get_contents( $f ), true ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
-		return is_array( $j ) ? $j : array( 'watch' => array(), 'events' => array(), 'secret_hash' => '' );
+		$def = array( 'watch' => array(), 'events' => array(), 'secret_hash' => '' );
+		$f   = SCAIBP_GUARD_DIR . 'guard.json';
+		$w   = is_readable( $f ) ? json_decode( (string) file_get_contents( $f ), true ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
+		if ( ! is_array( $w ) || ! isset( $w['sig'], $w['body'] ) || ! is_string( $w['sig'] ) || ! is_string( $w['body'] ) || '__GUARD_' . 'KEY__' === SCAIBP_GUARD_KEY ) {
+			return $def;
+		}
+		if ( ! hash_equals( scaibp_guard_mac( $w['body'] ), $w['sig'] ) ) {
+			return $def;
+		}
+		$j = json_decode( $w['body'], true );
+		if ( ! is_array( $j ) ) {
+			return $def;
+		}
+		$j = array_merge( $def, $j );
+		foreach ( array( 'watch', 'events' ) as $k ) {
+			$j[ $k ] = is_array( $j[ $k ] ) ? array_values( array_filter( $j[ $k ], 'is_array' ) ) : array();
+		}
+		$j['secret_hash'] = is_string( $j['secret_hash'] ) ? $j['secret_hash'] : '';
+		return $j;
 	}
 
 	function scaibp_guard_write( array $s ) {
 		$s['watch']  = array_slice( array_values( $s['watch'] ), -40 );
 		$s['events'] = array_slice( array_values( $s['events'] ), -60 );
-		@file_put_contents( SCAIBP_GUARD_DIR . 'guard.json', wp_json_encode( $s ), LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
+		$body        = (string) wp_json_encode( $s );
+		$raw         = (string) wp_json_encode( array( 'v' => 2, 'sig' => scaibp_guard_mac( $body ), 'body' => $body ) );
+		$f           = SCAIBP_GUARD_DIR . 'guard.json';
+		$tmp         = $f . '.' . substr( md5( uniqid( '', true ) ), 0, 8 ) . '.tmp';
+		if ( false !== @file_put_contents( $tmp, $raw, LOCK_EX ) && @rename( $tmp, $f ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
+			return;
+		}
+		@unlink( $tmp ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
+		@file_put_contents( $f, $raw, LOCK_EX ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
 	}
 
-	/** Put an entry's files back (plain file copies). */
+	/** Normalise a path (forward slashes, no trailing slash). */
+	function scaibp_guard_norm( $p ) {
+		return rtrim( str_replace( '\\', '/', (string) $p ), '/' );
+	}
+
+	/** Real path of the nearest existing parent, plus the part that does not exist yet. */
+	function scaibp_guard_real( $p ) {
+		$p    = scaibp_guard_norm( $p );
+		$tail = '';
+		for ( $i = 0; $i < 64 && '' !== $p; $i++ ) {
+			$r = @realpath( $p ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false !== $r ) {
+				return scaibp_guard_norm( $r ) . $tail;
+			}
+			$tail = '/' . basename( $p ) . $tail;
+			$up   = scaibp_guard_norm( dirname( $p ) );
+			if ( $up === $p ) {
+				break;
+			}
+			$p = $up;
+		}
+		return $p . $tail;
+	}
+
+	/** Is $path equal to or below $dir (case-insensitive on Windows)? */
+	function scaibp_guard_inside( $path, $dir ) {
+		$path = scaibp_guard_norm( $path ) . '/';
+		$dir  = scaibp_guard_norm( $dir ) . '/';
+		if ( '/' === $dir ) {
+			return false;
+		}
+		return '\\' === DIRECTORY_SEPARATOR ? 0 === stripos( $path, $dir ) : 0 === strpos( $path, $dir );
+	}
+
+	/**
+	 * May the guard write or delete this path? Absolute, no "." or ".." segments, inside the WordPress
+	 * folder or wp-content after resolving links, not a link, not wp-config.php, not the history store,
+	 * not this guard, not inside .git.
+	 */
+	function scaibp_guard_safe_path( $p ) {
+		if ( ! is_string( $p ) || '' === $p || false !== strpos( $p, "\0" ) ) {
+			return false;
+		}
+		$p = scaibp_guard_norm( $p );
+		if ( ! preg_match( '#^([A-Za-z]:)?/#', $p ) || preg_match( '#(^|/)\.{1,2}(/|$)#', $p ) ) {
+			return false;
+		}
+		$real = scaibp_guard_real( $p );
+		$in   = false;
+		foreach ( array( ABSPATH, WP_CONTENT_DIR ) as $root ) {
+			$r = @realpath( $root ); // phpcs:ignore WordPress.PHP.NoSilencedErrors
+			if ( false !== $r && scaibp_guard_inside( $real, $r ) && ( scaibp_guard_inside( $p, $r ) || scaibp_guard_inside( $p, $root ) ) ) {
+				$in = true;
+			}
+		}
+		if ( ! $in || is_link( $p ) || 'wp-config.php' === strtolower( basename( $p ) ) ) {
+			return false;
+		}
+		$store = dirname( scaibp_guard_norm( SCAIBP_GUARD_DIR ) );
+		foreach ( array( $p, $real ) as $x ) {
+			if ( scaibp_guard_inside( $x, $store ) || scaibp_guard_inside( $x, scaibp_guard_real( $store ) ) || false !== stripos( $x . '/', '/.git/' ) || 0 === strcasecmp( basename( $x ), basename( __FILE__ ) ) ) {
+				return false;
+			}
+		}
+		return true;
+	}
+
+	/** Blob name from guard.json, resolved inside the history folder (or '' when invalid). */
+	function scaibp_guard_blob( $rel ) {
+		if ( ! is_string( $rel ) || ! preg_match( '#^blobs/[A-Za-z0-9-]{1,40}/[A-Za-z0-9]{6,40}\.bin$#', $rel ) ) {
+			return '';
+		}
+		return SCAIBP_GUARD_DIR . $rel;
+	}
+
+	/** Put an entry's files back (plain file copies). Paths and blob names are re-checked first. */
 	function scaibp_guard_revert_entry( array &$entry ) {
 		$ok = 0;
-		foreach ( (array) $entry['files'] as $f ) {
+		foreach ( (array) ( $entry['files'] ?? array() ) as $f ) {
+			if ( ! is_array( $f ) || ! scaibp_guard_safe_path( $f['path'] ?? '' ) ) {
+				continue;
+			}
 			if ( ! empty( $f['blob'] ) ) {
-				$src = SCAIBP_GUARD_DIR . $f['blob'];
-				if ( is_readable( $src ) ) {
+				$src = scaibp_guard_blob( $f['blob'] );
+				if ( '' !== $src && is_readable( $src ) && ! is_link( $src ) ) {
 					@mkdir( dirname( $f['path'] ), 0755, true ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
 					if ( @copy( $src, $f['path'] ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
 						++$ok;
 					}
 				}
-			} elseif ( is_file( $f['path'] ) ) {
+			} elseif ( is_file( $f['path'] ) && ! is_link( $f['path'] ) ) {
 				@unlink( $f['path'] ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
 				++$ok;
 			}

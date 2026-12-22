@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 class Guard {
 
 	const FILE    = '0-softochain-aib-guard.php';
-	const VERSION = '1.0.1';
+	const VERSION = '1.1.0';
 	const KEY_OPT = 'softochain_aibp_recovery_key';
 
 	/**
@@ -66,12 +66,23 @@ class Guard {
 			return false;
 		}
 		$code = str_replace(
-			array( '__GUARD_DIR__', '__GUARD_VERSION__', '__GEN_DIR__' ),
-			array( addslashes( Snapshot::norm( $dir ) . '/' ), self::VERSION . '|' . md5( Snapshot::norm( $dir ) ), addslashes( Snapshot::norm( Generator::root() ) . '/' ) ),
+			array( '__GUARD_DIR__', '__GUARD_VERSION__', '__GEN_DIR__', '__GUARD_KEY__' ),
+			array( addslashes( Snapshot::norm( $dir ) . '/' ), self::marker(), addslashes( Snapshot::norm( Generator::root() ) . '/' ), History::mac_key() ),
 			$tpl
 		);
 		wp_mkdir_p( WPMU_PLUGIN_DIR );
-		return false !== Fs::put( self::mu_path(), $code );
+		return false !== Fs::put_atomic( self::mu_path(), $code );
+	}
+
+	/**
+	 * Version marker baked into the must-use file: guard version, history folder and a fingerprint of the
+	 * sealing key (so a moved history folder or rotated salts trigger a reinstall). The key itself is never
+	 * derivable from the marker.
+	 *
+	 * @return string
+	 */
+	public static function marker() {
+		return self::VERSION . '|' . md5( Snapshot::norm( History::dir() ) ) . '|' . substr( hash( 'sha256', 'm' . History::mac_key() ), 0, 12 );
 	}
 
 	/**
@@ -81,7 +92,7 @@ class Guard {
 	 */
 	public static function maybe_reinstall() {
 		$f = self::mu_path();
-		if ( ! is_readable( $f ) || false === strpos( (string) Fs::get( $f ), self::VERSION . '|' . md5( Snapshot::norm( History::dir() ) ) ) ) {
+		if ( ! is_readable( $f ) || false === strpos( (string) Fs::get( $f ), self::marker() ) ) {
 			self::install();
 		}
 	}
@@ -106,28 +117,39 @@ class Guard {
 	}
 
 	/**
-	 * Read guard.json.
+	 * Read guard.json. The file is sealed with an HMAC (see History::seal()); an unsigned, tampered or
+	 * unreadable file is ignored and the default state is used (install() then writes a fresh secret hash).
 	 *
 	 * @return array
 	 */
 	public static function state() {
-		$raw = Fs::get( History::dir() . 'guard.json' );
-		$j   = $raw ? json_decode( $raw, true ) : null;
-		return is_array( $j ) ? $j : array(
+		$def = array(
 			'watch'       => array(),
 			'events'      => array(),
 			'secret_hash' => '',
 		);
+		$j   = History::unseal( 'guard', (string) Fs::get( History::dir() . 'guard.json' ) );
+		if ( ! is_array( $j ) ) {
+			return $def;
+		}
+		$j = array_merge( $def, $j );
+		foreach ( array( 'watch', 'events' ) as $k ) {
+			$j[ $k ] = is_array( $j[ $k ] ) ? array_values( array_filter( $j[ $k ], 'is_array' ) ) : array();
+		}
+		$j['secret_hash'] = is_string( $j['secret_hash'] ) ? $j['secret_hash'] : '';
+		return $j;
 	}
 
 	/**
-	 * Write guard.json.
+	 * Write guard.json (sealed, atomic).
 	 *
 	 * @param array $s State.
 	 * @return void
 	 */
 	private static function save_state( array $s ) {
-		Fs::put( History::dir() . 'guard.json', wp_json_encode( $s ) );
+		$s['watch']  = array_slice( array_values( (array) $s['watch'] ), -40 );
+		$s['events'] = array_slice( array_values( (array) $s['events'] ), -60 );
+		Fs::put_atomic( History::dir() . 'guard.json', History::seal( 'guard', $s ) );
 	}
 
 	/**
@@ -147,14 +169,24 @@ class Guard {
 			'req'   => self::req(),
 			'files' => array(),
 		);
+		self::maybe_reinstall();
 		$state = self::state();
 		foreach ( $paths as $p ) {
-			$p    = Snapshot::norm( $p );
+			$p = Snapshot::safe_target( $p );
+			if ( is_wp_error( $p ) ) {
+				continue; // Never ask the guard to write or delete outside the site.
+			}
 			$blob = Snapshot::blob_for( $p );
+			if ( '' !== $blob && ! History::blob_path( $blob ) ) {
+				continue;
+			}
 			$entry['files'][] = array(
 				'path' => $p,
 				'blob' => $blob,
 			);
+		}
+		if ( ! $entry['files'] ) {
+			return;
 		}
 		$state['watch'][] = $entry;
 		self::save_state( $state );
@@ -183,7 +215,7 @@ class Guard {
 		$dirty = false;
 		foreach ( $s['events'] as &$ev ) {
 			if ( empty( $ev['reconciled'] ) ) {
-				if ( ! empty( $ev['entry'] ) ) {
+				if ( ! empty( $ev['entry'] ) && History::valid_id( $ev['entry'] ) ) {
 					History::mark_status( $ev['entry'], 'rolled_back' );
 				}
 				$ev['reconciled'] = true;
