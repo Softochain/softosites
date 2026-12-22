@@ -17,6 +17,9 @@ export const shopMembers = pgTable(
       .notNull()
       .references(() => user.id, { onDelete: 'cascade' }),
     role: text('role').notNull().default('member'),
+    // SoftoChain WS-8: what a plain staff member (role member) may open, as STAFF_PERMISSIONS areas. Null = everything,
+    // as before permissions existed. Owners and admins always have every area.
+    permissions: text('permissions').array(),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (t) => [uniqueIndex('shop_members_shop_user_idx').on(t.organizationId, t.userId)],
