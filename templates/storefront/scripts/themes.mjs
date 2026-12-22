@@ -28,6 +28,7 @@ export async function buildThemes({ watch = false } = {}) {
   const scripts = [
     { name: 'preview', entry: join(root, 'src/runtime/preview.ts'), out: join(root, 'built/preview.js') },
     { name: 'consent', entry: join(root, 'src/runtime/consent.ts'), out: join(root, 'built/consent.js') },
+    { name: 'track', entry: join(root, 'src/runtime/track.ts'), out: join(root, 'built/track.js') },
   ]
   const styles = []
   for (const id of themes) {
