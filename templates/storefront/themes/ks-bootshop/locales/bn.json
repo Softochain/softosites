@@ -1,0 +1,87 @@
+{
+  "cart": {
+    "proceed_to_checkout": "চেকআউট করুন",
+    "shipping_and_taxes_are_calculated_at": "ডেলিভারি চার্জ ও ট্যাক্স চেকআউটে হিসাব করা হবে।",
+    "title": "আপনার কার্ট",
+    "total": "মোট"
+  },
+  "collection": {
+    "all_products": "সব পণ্য",
+    "apply": "প্রয়োগ করুন",
+    "clear_all": "সব মুছুন",
+    "clear_filters": "ফিল্টার মুছুন",
+    "filter_availability": "প্রাপ্যতা",
+    "filter_price": "দাম",
+    "filter_product_type": "পণ্যের ধরন",
+    "filter_tag": "ট্যাগ",
+    "filter_vendor": "ব্র্যান্ড",
+    "filters": "ফিল্টার",
+    "first_page": "প্রথম পাতা",
+    "highest_price": "সর্বোচ্চ দাম",
+    "in_stock": "স্টকে আছে",
+    "lowest_price": "সর্বনিম্ন দাম",
+    "next_page": "পরের পাতা",
+    "no_products_found": "কোনো পণ্য পাওয়া যায়নি",
+    "no_products_found_period": "কোনো পণ্য পাওয়া যায়নি।",
+    "no_products_match_these_filters": "এই ফিল্টারের সাথে কোনো পণ্য মেলেনি",
+    "price_from": "{{ amount }} থেকে",
+    "price_up_to": "{{ amount }} পর্যন্ত",
+    "search_for_something": "কিছু খুঁজুন",
+    "search_products": "পণ্য খুঁজুন",
+    "see_all_products": "সব পণ্য দেখুন",
+    "sort_alphabetical": "বর্ণানুক্রমে, A–Z",
+    "sort_by_colon": "সাজান:",
+    "sort_featured": "বাছাই করা",
+    "sort_latest_arrivals": "নতুন এসেছে",
+    "sort_price_high_low": "দাম: বেশি থেকে কম",
+    "sort_price_low_high": "দাম: কম থেকে বেশি"
+  },
+  "error": {
+    "back_to_the_store": "স্টোরে ফিরে যান",
+    "error_404": "ত্রুটি ৪০৪",
+    "page_not_found": "পাতাটি পাওয়া যায়নি",
+    "the_page_youre_looking_for_doesnt": "আপনি যে পাতাটি খুঁজছেন সেটি নেই অথবা সরিয়ে নেওয়া হয়েছে।"
+  },
+  "general": {
+    "account": "অ্যাকাউন্ট",
+    "announcements": "ঘোষণা",
+    "breadcrumb": "ব্রেডক্রাম্ব",
+    "close": "বন্ধ করুন",
+    "home": "হোম",
+    "main_navigation": "প্রধান",
+    "no": "না",
+    "open_cart": "কার্ট খুলুন",
+    "pagination": "পাতা নম্বর",
+    "search": "খুঁজুন",
+    "shop": "শপ",
+    "skip_to_content": "মূল কনটেন্টে যান",
+    "toggle_menu": "মেনু খুলুন/বন্ধ করুন",
+    "yes": "হ্যাঁ"
+  },
+  "js": {
+    "cart": {
+      "adding": "যোগ হচ্ছে…",
+      "discount": "ডিসকাউন্ট ({{ code }})",
+      "empty": "আপনার কার্ট খালি।",
+      "not_enough_stock": "পর্যাপ্ত স্টক নেই",
+      "one_fewer": "একটি কমান",
+      "one_more": "আরেকটি যোগ করুন",
+      "remove": "সরান"
+    },
+    "product": {
+      "add_to_cart": "কার্টে যোগ করুন",
+      "sold_out": "স্টক শেষ",
+      "unavailable": "পাওয়া যাচ্ছে না"
+    }
+  },
+  "product": {
+    "add_to_cart": "কার্টে যোগ করুন",
+    "choose_options": "অপশন বেছে নিন",
+    "from": "শুরু",
+    "sale": "অফার",
+    "sku": "SKU:",
+    "sold_out": "স্টক শেষ",
+    "type_colon": "ধরন:",
+    "view_file": "ফাইল দেখুন"
+  }
+}
