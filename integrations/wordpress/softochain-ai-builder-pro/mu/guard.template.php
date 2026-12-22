@@ -285,8 +285,23 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 		1
 	);
 
+	// Recovery: the link is ?scaib_recover=1#KEY. The key after "#" is never sent to the server; this page copies it
+	// into a POST body, so it stays out of access logs. A key in the query string (old links) is still accepted.
 	if ( isset( $_GET['scaib_recover'] ) && is_string( $_GET['scaib_recover'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
-		$k = preg_replace( '/[^A-Za-z0-9]/', '', wp_unslash( $_GET['scaib_recover'] ) ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		$k = '';
+		if ( isset( $_POST['scaib_recover_key'] ) && is_string( $_POST['scaib_recover_key'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$k = preg_replace( '/[^A-Za-z0-9]/', '', wp_unslash( $_POST['scaib_recover_key'] ) ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		} elseif ( strlen( $_GET['scaib_recover'] ) > 1 ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$k = preg_replace( '/[^A-Za-z0-9]/', '', wp_unslash( $_GET['scaib_recover'] ) ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		}
+		if ( '' === $k ) {
+			header( 'Content-Type: text/html; charset=utf-8' );
+			header( 'X-Robots-Tag: noindex' );
+			header( 'Referrer-Policy: no-referrer' );
+			header( 'Cache-Control: no-store' );
+			echo '<!doctype html><meta charset="utf-8"><title>Recovery</title><body style="font:16px system-ui;max-width:640px;margin:60px auto"><h1>Recover this site</h1><form method="post" action="?scaib_recover=1"><p><label>Recovery key <input name="scaib_recover_key" id="k" autocomplete="off" size="40"></label></p><p><button>Restore the last 2 days of AI changes</button></p></form><script>var h=location.hash.slice(1);if(h){document.getElementById("k").value=h;history.replaceState(null,"",location.pathname+location.search);}</script></body>';
+			exit;
+		}
 		if ( scaibp_guard_recover_page( $k ) ) {
 			exit;
 		}
