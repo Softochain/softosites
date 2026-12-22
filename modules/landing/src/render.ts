@@ -488,7 +488,7 @@ p{margin:0 0 .75em}
 .sub{color:#52525b;font-size:1.05rem}
 .hp{margin:6px 0 14px;font-size:1.5rem}
 .pr b{color:var(--a);font-weight:800}
-.pr s{color:#a1a1aa;font-size:.8em;margin-left:4px}
+.pr s{color:#71717a;font-size:.8em;margin-left:4px}
 .pr em{font-style:normal;background:#fee2e2;color:#b91c1c;font-size:.7em;font-weight:700;padding:2px 6px;border-radius:6px;margin-left:4px;vertical-align:middle}
 .btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;padding:12px 20px;border:0;border-radius:12px;background:var(--a);color:#fff;font:inherit;font-weight:800;font-size:1.1rem;text-decoration:none;cursor:pointer;box-shadow:0 6px 16px -6px var(--a);touch-action:manipulation}
 .btn:active{transform:translateY(1px)}
@@ -500,7 +500,7 @@ p{margin:0 0 .75em}
 .trust ul{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:1fr 1fr;gap:8px 12px}
 .trust li{display:flex;align-items:center;gap:6px;font-size:.9rem;font-weight:600}
 .trust svg,.ben svg{color:#16a34a;flex:none}
-.sec{padding:28px 16px;border-bottom:8px solid #f4f4f5}
+.sec{padding:28px 16px;border-bottom:8px solid #f4f4f5;content-visibility:auto;contain-intrinsic-size:auto 500px}
 .lead{text-align:center;color:#52525b}
 .ben{list-style:none;margin:0;padding:0;display:grid;gap:12px}
 .ben li{display:flex;gap:10px;align-items:flex-start;background:#fafafa;border-radius:12px;padding:12px}
@@ -637,13 +637,15 @@ function payload(extra){var ls=lines(),s=subtotal();var o={currency:D.currency,v
 function track(e,p){if(!D.preview)return w.softoTrack(e,p)}
 var fired={};function once(e){if(fired[e])return;if(e==='InitiateCheckout')once('AddToCart');fired[e]=1;if(e==='AddToCart'&&!lines().length){fired[e]=0;return}track(e,payload())}
 // prices and totals on the page
+// Writes only what changed: the page arrives already filled in, and rewriting equal text re-lays out the whole page
+function H(el,h){if(el.innerHTML!==h)el.innerHTML=h}function T(el,t){t=String(t);if(el.textContent!==t)el.textContent=t}
 function paint(){
-D.products.forEach(function(p){var v=vr(p.id);if(!v)return;$$('[data-price="'+p.id+'"]').forEach(function(el){el.innerHTML='<b>'+money(v.p)+'</b>'+(v.c&&v.c>v.p?' <s>'+money(v.c)+'</s> <em>-'+Math.round((v.c-v.p)/v.c*100)+'%</em>':'')})});
+D.products.forEach(function(p){var v=vr(p.id);if(!v)return;$$('[data-price="'+p.id+'"]').forEach(function(el){H(el,'<b>'+money(v.p)+'</b>'+(v.c&&v.c>v.p?' <s>'+money(v.c)+'</s> <em>-'+Math.round((v.c-v.p)/v.c*100)+'%</em>':''))})});
 var s=subtotal(),sh=shipCost(s),t=s+sh;
-D.shipping.forEach(function(r){var el=$('[data-ship-price="'+r.id+'"]');if(el)el.textContent=r.f!=null&&s>=r.f||!r.p?U.free:money(r.p)});
-var e;if(e=$('[data-subtotal]'))e.textContent=money(s);if(e=$('[data-shipping]'))e.textContent=sh?money(sh):U.free;if(e=$('[data-total]'))e.textContent=money(t);
-if(e=$('[data-total-btn]'))e.textContent=s?'\\u00B7 '+money(t):'';if(e=$('[data-sticky-price]'))e.textContent=money(s||(D.products[0]&&vr(D.products[0].id)?vr(D.products[0].id).p:0));
-var sum=$('[data-summary]');if(sum){var ls=lines();sum.innerHTML=ls.length?ls.map(function(l){return '<li><span>'+esc(l.p.t)+(l.p.v.length>1?' ('+esc(l.v.t)+')':'')+' \\u00D7 '+l.n+'</span><b>'+money(l.v.p*l.n)+'</b></li>'}).join(''):'<li class="muted">'+esc(U.none)+'</li>'}}
+D.shipping.forEach(function(r){var el=$('[data-ship-price="'+r.id+'"]');if(el)T(el,r.f!=null&&s>=r.f||!r.p?U.free:money(r.p))});
+var e;if(e=$('[data-subtotal]'))T(e,money(s));if(e=$('[data-shipping]'))T(e,sh?money(sh):U.free);if(e=$('[data-total]'))T(e,money(t));
+if(e=$('[data-total-btn]'))T(e,s?'\\u00B7 '+money(t):'');if(e=$('[data-sticky-price]'))T(e,money(s||(D.products[0]&&vr(D.products[0].id)?vr(D.products[0].id).p:0)));
+var sum=$('[data-summary]');if(sum){var ls=lines();H(sum,ls.length?ls.map(function(l){return '<li><span>'+esc(l.p.t)+(l.p.v.length>1?' ('+esc(l.v.t)+')':'')+' \\u00D7 '+l.n+'</span><b>'+money(l.v.p*l.n)+'</b></li>'}).join(''):'<li class="muted">'+esc(U.none)+'</li>')}}
 function esc(s){return String(s).replace(/[&<>"]/g,function(c){return '&#'+c.charCodeAt(0)+';'})}
 function setQ(key,n){var inp=$('[data-qi="'+key+'"]');var min=inp?+inp.getAttribute('data-min'):0;n=Math.max(min,Math.min(50,n));if(key==='bundle')bq=n;else qty[key]=n;$$('[data-qv="'+key+'"]').forEach(function(o){o.textContent=n});$$('[data-qi="'+key+'"]').forEach(function(i){i.value=n});paint()}
 d.addEventListener('click',function(ev){var b=ev.target.closest&&ev.target.closest('[data-step]');if(b){var k=b.getAttribute('data-q');var cur=k==='bundle'?bq:qty[k];if(k!=='bundle'&&!vr(k))return;setQ(k,cur+(+b.getAttribute('data-step')));if(+b.getAttribute('data-step')>0)once('AddToCart');return}
@@ -714,7 +716,11 @@ export function renderLandingPage(view: LandingView, opts: RenderOptions) {
   const origin = opts.origin.replace(/\/$/, '')
   const canonical = `${origin}/lp/${view.page.slug}`
   const title = view.page.seoTitle || heroSection?.headline || view.page.title
-  const description = view.page.seoDescription || heroSection?.subheadline || ''
+  const plain = (h: string | null | undefined) =>
+    (h ?? '').replace(/<[^>]*>/g, ' ').replace(/&[a-z#0-9]+;/gi, ' ').replace(/\s+/g, ' ').trim()
+  const clip = (t: string) => (t.length > 160 ? `${t.slice(0, 157).replace(/\s+\S*$/, '')}…` : t)
+  // Ads and link previews need a description even when the owner left SEO blank
+  const description = view.page.seoDescription || clip(heroSection?.subheadline || plain(first?.descriptionHtml))
   const ogRaw = safeUrl(view.page.ogImage) || (heroSection ? safeUrl(heroImage(ctx, heroSection)) : '')
   const og = ogRaw.startsWith('/') ? `${origin}${sized(ogRaw, 1080)}` : ogRaw
   const lcp = heroSection ? safeUrl(heroImage(ctx, heroSection)) : ''

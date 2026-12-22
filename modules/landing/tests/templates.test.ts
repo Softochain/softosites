@@ -61,3 +61,16 @@ test('order form input: needs name, phone, address and a line', () => {
   assert.throws(() => landingOrderInput.parse({ ...ok, lines: [{ ...ok.lines[0], quantity: 51 }] }))
   assert.throws(() => landingOrderInput.parse({ ...ok, eventId: 'bad id with spaces' }))
 })
+
+test('each template colour reads on white (WCAG AA 4.5:1), for buttons and prices alike', () => {
+  const lum = (hex: string) => {
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4))
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  for (const t of LANDING_TEMPLATES) {
+    const accent = t.build({ language: 'en', productTitle: 'Demo' }).settings.accent
+    if (!accent) continue
+    const ratio = 1.05 / (lum(accent) + 0.05)
+    assert.ok(ratio >= 4.5, `${t.id} accent ${accent} contrast ${ratio.toFixed(2)}`)
+  }
+})

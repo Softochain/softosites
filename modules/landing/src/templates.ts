@@ -197,7 +197,7 @@ export const LANDING_TEMPLATES: LandingTemplate[] = [
           order(c),
           faq(c, 3),
         ],
-        { accent: '#ea580c' },
+        { accent: '#c2410c' },
         language,
       )
     },
@@ -242,7 +242,7 @@ export const LANDING_TEMPLATES: LandingTemplate[] = [
           faq(c),
           order(c),
         ],
-        { accent: '#0d9488' },
+        { accent: '#0f766e' },
         language,
       )
     },

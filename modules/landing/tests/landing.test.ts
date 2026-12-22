@@ -1,5 +1,6 @@
 import { after, before, beforeEach, describe, test } from 'node:test'
 import assert from 'node:assert/strict'
+import type { LandingDocument } from '../src/landing.contract'
 import * as fx from './fixtures'
 
 const { db, landing, landingOrders, orders, eq, SHOP, OTHER_SHOP } = fx
@@ -262,6 +263,22 @@ describe('render', () => {
     const html2 = renderLandingPage(await landingService.buildView(page2, db, { preview: true }), { origin: 'http://localhost:4321', orderUrl: '/x' })
     assert.ok(html2.includes('src="https://cdn.example.com/a.jpg"'))
     assert.ok(!html2.includes('cdn.example.com/a.jpg?width'))
+  })
+
+  test('a description always ships; the script leaves server-rendered prices alone; off-screen sections skip layout', async () => {
+    const p = await fx.product({ descriptionHtml: `<p>${'Soft cotton &amp; neat stitching. '.repeat(10)}</p>` })
+    const page = await landingService.createFromTemplate(SHOP, { template: 'single-offer', products: [{ productId: p.id }], language: 'en' }, db)
+    const doc = page.document as LandingDocument
+    const noSub = { ...doc, sections: doc.sections.map((s) => (s.type === 'hero' ? { ...s, subheadline: '' } : s)) }
+    const edited = await landingService.update(SHOP, page.id, { document: noSub }, db)
+    const html = renderLandingPage(await landingService.buildView(edited, db, { preview: true }), { origin: 'http://localhost:4321', orderUrl: '/x' })
+    const m = /<meta name="description" content="([^"]*)">/.exec(html)
+    assert.ok(m, 'meta description')
+    assert.ok(m[1]!.startsWith('Soft cotton'))
+    assert.ok(m[1]!.length <= 160)
+    assert.ok(!m[1]!.includes('<p>'))
+    assert.ok(html.includes('if(el.innerHTML!==h)'))
+    assert.match(html, /\.sec\{[^}]*content-visibility:auto/)
   })
 
   test('preview says so and never indexes', async () => {
