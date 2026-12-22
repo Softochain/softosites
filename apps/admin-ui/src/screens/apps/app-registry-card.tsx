@@ -24,18 +24,20 @@ import { orpc, type Outputs } from '@/lib/orpc'
 import { scopeSummary } from '@/lib/scopes'
 import { ScopesField } from '../settings/api-tokens-card'
 import { AppIcon } from './installed-apps-card'
+import { useBrand } from '@/lib/brand'
 
 type App = Outputs['admin']['appRegistry']['list'][number]
 type Credentials = { clientId: string; privateKey: string; redirectUri: string | undefined }
 
 export function AppRegistryCard() {
+  const { name: platform } = useBrand()
   const { data, error, isPending } = useQuery(orpc.admin.appRegistry.list.queryOptions())
   return (
     <Card>
       <CardHeader>
         <CardTitle>Custom apps</CardTitle>
         <CardDescription>
-          Private apps for this ShopNex install, not listed in the marketplace (e.g. your own integrations). Only super
+          Private apps for this {platform} install, not listed in the marketplace (e.g. your own integrations). Only super
           admins see this.
         </CardDescription>
         <CardAction>
@@ -252,13 +254,14 @@ function RedirectUrlsField<T extends FieldValues>({ control }: { control: Contro
 }
 
 function CredentialsView({ title, credentials }: { title: string; credentials: Credentials }) {
+  const { name: platform } = useBrand()
   return (
     <>
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>
           Give these to the app&apos;s developer (<code>SHOPNEX_CLIENT_ID</code>, <code>SHOPNEX_APP_KEY</code>). The
-          private key is shown only now and never stored here: ShopNex keeps the public half. Rotate it if it&apos;s
+          private key is shown only now and never stored here: {platform} keeps the public half. Rotate it if it&apos;s
           lost.
         </DialogDescription>
       </DialogHeader>

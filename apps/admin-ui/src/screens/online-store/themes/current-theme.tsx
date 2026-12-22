@@ -13,6 +13,7 @@ import type { Storefront } from './definition'
 import { StorefrontThumbnail } from './storefront-thumbnail'
 import { useThemeDialogs, type Theme } from './theme-dialogs'
 import { ThemeMenu, copySettings } from './theme-menu'
+import { useBrand } from '@/lib/brand'
 
 type Props = {
   /** The storefront's themes; null when it can't be reached */
@@ -27,6 +28,7 @@ function status(theme: Theme) {
 }
 
 export function CurrentTheme({ storefront, storefrontError }: Props) {
+  const { name: platform } = useBrand()
   const queryClient = useQueryClient()
   const { data, error, isPending } = useQuery(orpc.admin.themes.list.queryOptions())
   const { open, dialogs } = useThemeDialogs()
@@ -66,7 +68,7 @@ export function CurrentTheme({ storefront, storefrontError }: Props) {
       ) : !current ? (
         <Card>
           <CardContent className="text-sm text-muted-foreground">
-            No theme yet. It’s added when ShopNex can reach your storefront.
+            No theme yet. It’s added when {platform} can reach your storefront.
           </CardContent>
         </Card>
       ) : (

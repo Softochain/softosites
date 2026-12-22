@@ -19,6 +19,7 @@ import { Field, FieldGroup } from '@/components/ui/field'
 import { Skeleton } from '@/components/ui/skeleton'
 import { formatDateTime } from '@/lib/format'
 import { orpc, type Outputs } from '@/lib/orpc'
+import { useBrand } from '@/lib/brand'
 
 // This install's link to the app marketplace (super admins)
 export function MarketplaceCard({
@@ -28,13 +29,14 @@ export function MarketplaceCard({
   defaultMarketplaceUrl: string
   defaultPublicUrl: string
 }) {
+  const { name: platform } = useBrand()
   const { data: connection, error, isPending } = useQuery(orpc.admin.marketplace.get.queryOptions())
   return (
     <Card>
       <CardHeader>
         <CardTitle>Marketplace</CardTitle>
         <CardDescription>
-          Connects this ShopNex install to the app marketplace: its apps appear under Discover apps for every shop, and
+          Connects this {platform} install to the app marketplace: its apps appear under Discover apps for every shop, and
           installs are reported so apps can trust them.
         </CardDescription>
       </CardHeader>
