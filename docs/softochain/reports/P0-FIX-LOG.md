@@ -10,8 +10,8 @@ How the suites were run (2026-12-22, Windows dev box):
 | Finding | Status | Commit | Tests run (real result) |
 |---|---|---|---|
 | C1 identity binding | done | a5564214 | softochain: 110/110 pass after fix (7 new in identity.test.ts; full suite run showed 109/110 before updating the old super-admin test to send a ref, then that file 2/2); tsc clean. PHPUnit 119 OK (369 assertions). |
-
-| H1-H3 sync (activating state, stale jobs, stable keys, stale claims) | done | (this commit) | PHPUnit 126 OK, 397 assertions (7 new, 3 updated; same 4 old deprecations). softochain: new sync-fixes.test.ts 5/5; full suite with `--test-concurrency=1`: 87/88, the one failure was lifecycle.test.ts dying with no test output while other worktrees were running suites in parallel; that file alone: 28/28. So all 115 tests pass. tsc clean. |
+| H1-H3 sync (activating state, stale jobs, stable keys, stale claims) | done | 08fb16c9 | PHPUnit 126 OK, 397 assertions (7 new, 3 updated; same 4 old deprecations). softochain: new sync-fixes.test.ts 5/5; full suite with `--test-concurrency=1`: 87/88, the one failure was lifecycle.test.ts dying with no test output while other worktrees were running suites in parallel; that file alone: 28/28. So all 115 tests pass. tsc clean. |
+| H9 image pin, backup/restore, healthz + alerting | done (built on fix/h9-deploy-backup by a parallel thread, merged here) | 3f5782c6, 3056ada6 (merge: see below) | After merge into softochain: tsc clean; healthz + routes + sync-fixes 23/23 pass (`--test-concurrency=1`); `bash deploy/ops/tests/ops-selftest.sh` 41 passed, 0 failed. Merged cleanly (routes.ts auto-merged with the H3 change). |
 
 ## Notes per finding
 
@@ -40,3 +40,8 @@ How the suites were run (2026-12-22, Windows dev box):
   `update()`, and once per process at cron. No manual migration is needed on the server.
 - Line endings: C1 had first been committed with CRLF line endings; it was amended to LF (content unchanged) before
   any push.
+
+### Integration (softochain)
+- Parallel branches merged with `--no-ff`, re-tested after each merge: fix/h9-deploy-backup (clean merge).
+- Still open on their own threads when this was written (no commits yet beyond a5564214): fix/h4-status-gate,
+  fix/h5-ai-pool, fix/wp-hardening.
