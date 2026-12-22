@@ -179,7 +179,8 @@ describe('the app resolving a payment', () => {
     const [sale] = await transactionsOf(o.id)
     assert.equal(sale?.kind, 'sale')
     assert.equal(sale?.status, 'success')
-    assert.equal(sale?.gateway, 'app')
+    // SoftoChain (WS-2): booked under the gateway of the method that took the money
+    assert.equal(sale?.gateway, 'fakepay')
     assert.equal(sale?.amountCents, 2500)
     assert.equal(sale?.externalId, 'pi_123')
     assert.equal(resolved.transactionId, sale?.id)

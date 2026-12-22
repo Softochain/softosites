@@ -121,6 +121,62 @@ services:
       SHOPNEX_INTERNAL_URL: http://admin:3000
       PORT: 5300
       PAYPAL_APP_KEY: ${PAYPAL_APP_KEY:-}
+  # SoftoChain (WS-2): Bangladeshi payment apps, `--profile bdpay`
+  bkash:
+    profiles: [bdpay]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+      args: { APP: bkash }
+    ports:
+      - '5510:5510'
+    environment:
+      BKASH_APP_URL: '${BKASH_APP_URL:-http://localhost:5510}'
+      SHOPNEX_INTERNAL_URL: http://admin:3000
+      PORT: 5510
+      BKASH_APP_KEY: ${BKASH_APP_KEY:-}
+
+  nagad:
+    profiles: [bdpay]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+      args: { APP: nagad }
+    ports:
+      - '5520:5520'
+    environment:
+      NAGAD_APP_URL: '${NAGAD_APP_URL:-http://localhost:5520}'
+      SHOPNEX_INTERNAL_URL: http://admin:3000
+      PORT: 5520
+      NAGAD_APP_KEY: ${NAGAD_APP_KEY:-}
+
+  sslcommerz:
+    profiles: [bdpay]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+      args: { APP: sslcommerz }
+    ports:
+      - '5530:5530'
+    environment:
+      SSLCOMMERZ_APP_URL: '${SSLCOMMERZ_APP_URL:-http://localhost:5530}'
+      SHOPNEX_INTERNAL_URL: http://admin:3000
+      PORT: 5530
+      SSLCOMMERZ_APP_KEY: ${SSLCOMMERZ_APP_KEY:-}
+
+  aamarpay:
+    profiles: [bdpay]
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile.app
+      args: { APP: aamarpay }
+    ports:
+      - '5540:5540'
+    environment:
+      AAMARPAY_APP_URL: '${AAMARPAY_APP_URL:-http://localhost:5540}'
+      SHOPNEX_INTERNAL_URL: http://admin:3000
+      PORT: 5540
+      AAMARPAY_APP_KEY: ${AAMARPAY_APP_KEY:-}
 
 volumes:
   db:

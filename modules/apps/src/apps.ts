@@ -770,6 +770,39 @@ const BUNDLED_APPS = [
     description: 'Accept PayPal, Pay Later and card payments with PayPal Checkout.',
     scopes: ['read_orders', 'write_payment_sessions'] as ApiScope[],
   },
+  // SoftoChain (WS-2): Bangladeshi payment gateways, one app each on @shopnex/bd-payments (docs/softochain/BD-PAYMENTS.md)
+  {
+    clientId: 'app_bkash',
+    urlEnv: 'BKASH_APP_URL',
+    internalUrl: 'http://bkash:5510',
+    name: 'bKash',
+    description: 'Accept bKash payments (Tokenized Checkout) with server-side verification.',
+    scopes: ['read_orders', 'write_payment_sessions'] as ApiScope[],
+  },
+  {
+    clientId: 'app_nagad',
+    urlEnv: 'NAGAD_APP_URL',
+    internalUrl: 'http://nagad:5520',
+    name: 'Nagad',
+    description: 'Accept Nagad payments. Built from unofficial API sources: test in sandbox first.',
+    scopes: ['read_orders', 'write_payment_sessions'] as ApiScope[],
+  },
+  {
+    clientId: 'app_sslcommerz',
+    urlEnv: 'SSLCOMMERZ_APP_URL',
+    internalUrl: 'http://sslcommerz:5530',
+    name: 'SSLCommerz',
+    description: 'Accept cards, mobile banking and internet banking through SSLCommerz.',
+    scopes: ['read_orders', 'write_payment_sessions'] as ApiScope[],
+  },
+  {
+    clientId: 'app_aamarpay',
+    urlEnv: 'AAMARPAY_APP_URL',
+    internalUrl: 'http://aamarpay:5540',
+    name: 'aamarPay',
+    description: 'Accept cards, bKash, Nagad, Rocket and internet banking through aamarPay.',
+    scopes: ['read_orders', 'write_payment_sessions'] as ApiScope[],
+  },
 ]
 
 type BundledApp = (typeof BUNDLED_APPS)[number]

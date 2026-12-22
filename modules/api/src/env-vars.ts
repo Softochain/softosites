@@ -157,6 +157,30 @@ export const ENV_VARS: EnvVar[] = [
       'Public URL of the optional PayPal app (`apps/paypal`, port 5300). Set it on ShopNex to make the app installable; under Docker set it on the `paypal` service (defaults to `https://paypal.<DOMAIN>` when `DOMAIN` is set in the deploy compose file). PayPal calls this app for every payment and refund event, so it must be reachable from the internet over https. The app also reads `PAYPAL_APP_KEY`; the PayPal keys themselves are entered in the admin, not here.',
   },
   {
+    name: 'BKASH_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional bKash payments app (`apps/bkash`, port 5510; SoftoChain WS-2). Set it on ShopNex to make the app installable. The gateway sends buyers back and posts notifications here, so it must be a public https URL. The app also reads `BKASH_APP_KEY`; the bKash keys are entered in the app settings, not here.',
+  },
+  {
+    name: 'NAGAD_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional Nagad payments app (`apps/nagad`, port 5520; SoftoChain WS-2). Set it on ShopNex to make the app installable. The gateway sends buyers back and posts notifications here, so it must be a public https URL. The app also reads `NAGAD_APP_KEY`; the Nagad keys are entered in the app settings, not here.',
+  },
+  {
+    name: 'SSLCOMMERZ_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional SSLCommerz payments app (`apps/sslcommerz`, port 5530; SoftoChain WS-2). Set it on ShopNex to make the app installable. The gateway sends buyers back and posts notifications here, so it must be a public https URL. The app also reads `SSLCOMMERZ_APP_KEY`; the SSLCommerz keys are entered in the app settings, not here.',
+  },
+  {
+    name: 'AAMARPAY_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional aamarPay payments app (`apps/aamarpay`, port 5540; SoftoChain WS-2). Set it on ShopNex to make the app installable. The gateway sends buyers back and posts notifications here, so it must be a public https URL. The app also reads `AAMARPAY_APP_KEY`; the aamarPay keys are entered in the app settings, not here.',
+  },
+  {
     name: 'SHIPPO_APP_URL',
     required: false,
     description: 'Public URL of the optional Shippo app. Set it on ShopNex to make the app installable.',
