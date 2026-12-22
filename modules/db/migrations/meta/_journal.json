@@ -470,6 +470,13 @@
       "when": 1797938256940,
       "tag": "0066_softochain_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797939176296,
+      "tag": "0067_visitors",
+      "breakpoints": true
     }
   ]
 }

@@ -350,6 +350,11 @@ function contentForHeader(
     // editor's preview, where a banner would be in the way of the page being edited
     !preview && `<meta name="shopnex-consent" content="${cookieBanner ? 'banner' : 'off'}">`,
     !preview && `<script type="module" src="${consentScriptUrl()}"></script>`,
+    // First-party visitor analytics (modules/visitors): no cookies, nothing about the visitor in the HTML, so cached pages
+    // stay shareable. The stub queues window.softoTrack(event, value) calls made before the tracker has loaded.
+    !preview &&
+      `<script>window.softoTrack=window.softoTrack||function(){(softoTrack.q=softoTrack.q||[]).push(arguments)}</script>` +
+        `<script defer src="${attr(browserBaseUrl())}/api/visitors/t.js"></script>`,
     // The theme's text its scripts show (the cart drawer…), in the visitor's language; read there with `t` from @shopnex/storefront-sdk/i18n
     Object.keys(messages).length > 0 &&
       `<script type="application/json" id="shopnex-i18n">${JSON.stringify(messages).replace(/[<>&]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}</script>`,
