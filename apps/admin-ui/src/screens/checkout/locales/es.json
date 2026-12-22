@@ -50,7 +50,21 @@
     "placeOrder": "Realizar pedido",
     "couldNotPlace": "No se pudo realizar el pedido.",
     "checkFields": "Revisa los campos resaltados.",
-    "expired": "Este carrito ha caducado."
+    "expired": "Este carrito ha caducado.",
+    "mobile": "Número de móvil",
+    "mobileHint": "El repartidor llama a este número por tu entrega",
+    "emailOptional": "Correo electrónico (opcional)",
+    "division": "División",
+    "district": "Distrito",
+    "thana": "Upazila / Thana",
+    "area": "Zona",
+    "addressBd": "Casa, calle, pueblo",
+    "loadingAreas": "Cargando zonas…",
+    "searchPlaceholder": "Escribe para buscar",
+    "noMatches": "Sin resultados",
+    "freeGap": "Añade {{ amount }} más para envío gratis",
+    "duplicate": "Hiciste este mismo pedido hace unos minutos. ¿Hacerlo otra vez?",
+    "placeAgain": "Sí, hacerlo otra vez"
   },
   "pickup": {
     "title": "Punto de recogida",
@@ -76,7 +90,11 @@
     "postalInvalid": "Introduce un código postal válido",
     "phone": "Introduce un número de teléfono",
     "company": "Introduce una empresa",
-    "address2": "Introduce el apartamento, local, etc."
+    "address2": "Introduce el apartamento, local, etc.",
+    "mobile": "Introduce un número de móvil válido (01XXXXXXXXX)",
+    "division": "Elige una división",
+    "district": "Elige un distrito",
+    "thana": "Elige un upazila o thana"
   },
   "code": {
     "placeholder": "Código de descuento o tarjeta regalo",
@@ -104,7 +122,8 @@
     "reference": "Usa {{ name }} como referencia de pago. Tu pedido se envía en cuanto se reciba el pago.",
     "shippingTo": "Envío a",
     "continueShopping": "Seguir comprando",
-    "pickupAt": "Punto de recogida"
+    "pickupAt": "Punto de recogida",
+    "confirmedPhone": "Tu pedido está confirmado. Llamaremos al {{ phone }} por la entrega."
   },
   "offsite": {
     "waiting": "Esperando la confirmación de tu pago. Esta página se actualiza sola. Si no terminaste de pagar, continúa más abajo.",

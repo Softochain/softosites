@@ -13,7 +13,8 @@ import {
   FieldSet,
 } from '@/components/ui/field'
 import { formatMoney } from '@/lib/money'
-import { buyerIn, postalCodeRequired, regionRequired, type FieldRules } from './buyer-schema'
+import { buyerIn, isBd, postalCodeRequired, regionRequired, type FieldRules } from './buyer-schema'
+import { BdAddressPicker, type BdValue } from './bd-address'
 import { findPickupPoints, placeOrder, quoteRates, saveReminderContact, type CheckoutFields } from './functions'
 import type { PickupPoint } from '@shopnex/marketplace-sdk/shipping'
 import { useSay } from './say-context'
@@ -37,7 +38,11 @@ export type CheckoutOptionsView = {
   paymentMethods: { id: string; name: string; additionalDetails: string | null; offsite: boolean }[]
   /** The shop's rules for the buyer's phone, company and second address line */
   fields: FieldRules
+  /** SoftoChain: the delivery estimate and how much more for free shipping, for the address quoted */
+  shippingNote?: ShippingNote | null
 }
+
+export type ShippingNote = { estimate: string | null; freeShippingGapCents: number | null }
 
 export function CheckoutForm({
   token,
@@ -72,6 +77,11 @@ export function CheckoutForm({
       countryCode: defaultCountry,
       zip: '',
       phone: '',
+      bdDivision: '',
+      bdDistrict: '',
+      bdThana: '',
+      bdArea: '',
+      allowDuplicate: '',
       shippingRateId: options.shippingRates[0]?.id ?? '',
       pickupPoint: '',
       paymentMethodId: options.paymentMethods[0]?.id ?? '',
@@ -84,12 +94,36 @@ export function CheckoutForm({
   // A quote for the address has come back (empty or not): no rates then means none for this address
   const [quoted, setQuoted] = useState(false)
   const latestQuote = useRef(0)
+  const [note, setNote] = useState<ShippingNote | null>(options.shippingNote ?? null)
+  // The order number of the same order placed minutes ago, when the server asked to confirm placing it again
+  const [duplicateOf, setDuplicateOf] = useState<string | null>(null)
   // Optional fields stay behind a link until the buyer wants them, and appear in the order they are opened
   const [opened, setOpened] = useState<string[]>([])
-  const [rateId = '', methodId = '', country = defaultCountry, province = '', pickupPoint = ''] = useWatch({
+  const [
+    rateId = '',
+    methodId = '',
+    country = defaultCountry,
+    province = '',
+    pickupPoint = '',
+    bdDivision = '',
+    bdDistrict = '',
+    bdThana = '',
+    bdArea = '',
+  ] = useWatch({
     control,
-    name: ['shippingRateId', 'paymentMethodId', 'countryCode', 'province', 'pickupPoint'],
+    name: [
+      'shippingRateId',
+      'paymentMethodId',
+      'countryCode',
+      'province',
+      'pickupPoint',
+      'bdDivision',
+      'bdDistrict',
+      'bdThana',
+      'bdArea',
+    ],
   })
+  const bd = isBd(country)
   // Tax follows the address as it's typed, and the order summary beside the form follows the totals
   const { setCountry, setProvince, setShippingCents, giftCard } = useCheckoutTotals()
   useEffect(() => setCountry(country), [country, setCountry])
@@ -109,16 +143,18 @@ export function CheckoutForm({
 
   // Carrier services quote for the address, so ask again when it changes (flat rates come back unchanged).
   // Only the newest answer counts: the buyer may keep typing.
+  // Bangladesh: the shop's shipping zones price the district or thana as soon as it is picked
   async function refreshRates() {
-    if (!options.liveRates) return
     const values = form.getValues()
     const text = (value: string | undefined) => value?.trim() || undefined
     const countryCode = text(values.countryCode)
-    if (!countryCode || !text(values.address1) || !text(values.city)) return
+    const inBd = !!countryCode && isBd(countryCode)
+    if (inBd ? !values.bdDistrict : !options.liveRates) return
+    if (!countryCode || (!inBd && (!text(values.address1) || !text(values.city)))) return
     const quote = ++latestQuote.current
     setRatesPending(true)
     try {
-      const next = await quoteRates({
+      const answer = await quoteRates({
         data: {
           token,
           address: {
@@ -127,10 +163,21 @@ export function CheckoutForm({
             city: text(values.city),
             zip: text(values.zip),
             address1: text(values.address1),
+            bd:
+              inBd && values.bdDivision && values.bdDistrict
+                ? {
+                    divisionId: values.bdDivision,
+                    districtId: values.bdDistrict,
+                    thanaId: values.bdThana || null,
+                    area: values.bdArea || null,
+                  }
+                : undefined,
           },
         },
       })
-      if (quote !== latestQuote.current || !next) return
+      if (quote !== latestQuote.current || !answer) return
+      const next = answer.rates
+      setNote(answer.note ?? null)
       setRates(next)
       setQuoted(true)
       // Keep the buyer's choice while it is still offered
@@ -171,6 +218,7 @@ export function CheckoutForm({
       form.setError('root', { message: say('pickup.choose') })
       return
     }
+    setDuplicateOf(null)
     try {
       // The raw strings: the server parses them with the same schema
       const result = await placeOrder({
@@ -178,6 +226,10 @@ export function CheckoutForm({
       })
       if (result.redirectTo) {
         window.location.assign(result.redirectTo)
+        return
+      }
+      if (result.duplicateOf !== undefined) {
+        setDuplicateOf(result.duplicateOf)
         return
       }
       // Refused by the server: its messages go on the fields they belong to
@@ -221,8 +273,20 @@ export function CheckoutForm({
     { name: 'company', label: say('form.company'), props: { autoComplete: 'organization' } },
     { name: 'phone', label: say('form.phone'), props: { type: 'tel', autoComplete: 'tel' } },
   ]
-  const optionalAddressFields = extraAddressFields.filter((f) => options.fields[f.name] === 'optional')
-  const requiredAddressFields = extraAddressFields.filter((f) => options.fields[f.name] === 'required')
+  // In Bangladesh the mobile number is asked for under Contact instead
+  const addressFields = extraAddressFields.filter((f) => !(bd && f.name === 'phone'))
+  const optionalAddressFields = addressFields.filter((f) => options.fields[f.name] === 'optional')
+  const requiredAddressFields = addressFields.filter((f) => options.fields[f.name] === 'required')
+  const bdValue: BdValue = { division: bdDivision, district: bdDistrict, thana: bdThana, area: bdArea }
+  const setBd = (next: BdValue) => {
+    const set = (name: 'bdDivision' | 'bdDistrict' | 'bdThana' | 'bdArea', v: string) =>
+      form.setValue(name, v, { shouldValidate: formState.isSubmitted || !!formState.errors[name] })
+    set('bdDivision', next.division)
+    set('bdDistrict', next.district)
+    set('bdThana', next.thana)
+    set('bdArea', next.area)
+    if (next.district !== bdDistrict || next.thana !== bdThana) void refreshRates()
+  }
 
   return (
     <form
@@ -238,13 +302,26 @@ export function CheckoutForm({
       <FieldSet>
         <FieldLegend>{say('form.contact')}</FieldLegend>
         <FieldGroup>
+          {bd && (
+            <TextField
+              control={control}
+              name="phone"
+              label={say('form.mobile')}
+              type="tel"
+              inputMode="tel"
+              autoComplete="tel"
+              placeholder="01XXXXXXXXX"
+              required
+              hint={say('form.mobileHint')}
+            />
+          )}
           <TextField
             control={control}
             name="email"
-            label={say('form.email')}
+            label={bd ? say('form.emailOptional') : say('form.email')}
             type="email"
             autoComplete="email"
-            required
+            required={!bd}
             hint={offerReminder ? say('form.emailHint') : undefined}
           />
         </FieldGroup>
@@ -268,6 +345,12 @@ export function CheckoutForm({
                 countryField.field.onChange(e.target.value)
                 // What was typed for the old country may not fit the new one
                 for (const name of ['zip', 'province'] as const) if (form.getValues(name)) void form.trigger(name)
+                // A Bangladesh zone's rate doesn't apply elsewhere: back to the shop's own until the next quote
+                if (isBd(e.target.value) !== bd) {
+                  setRates(options.shippingRates)
+                  setNote(null)
+                  setRateId(options.shippingRates[0]?.id ?? '')
+                }
                 void refreshRates()
               }}
               className="h-9 w-full rounded-md border bg-background px-2.5 text-sm"
@@ -290,14 +373,25 @@ export function CheckoutForm({
               required
             />
           </div>
+          {bd && (
+            <BdAddressPicker
+              value={bdValue}
+              onChange={setBd}
+              errors={{
+                division: formState.errors.bdDivision?.message,
+                district: formState.errors.bdDistrict?.message,
+                thana: formState.errors.bdThana?.message,
+              }}
+            />
+          )}
           <TextField
             control={control}
             name="address1"
-            label={say('form.address')}
+            label={bd ? say('form.addressBd') : say('form.address')}
             autoComplete="address-line1"
             required
           />
-          <div className="grid gap-4 sm:grid-cols-3">
+          {!bd && <div className="grid gap-4 sm:grid-cols-3">
             <TextField
               control={control}
               name="zip"
@@ -313,7 +407,7 @@ export function CheckoutForm({
               required={regionRequired(country)}
               autoComplete="address-level1"
             />
-          </div>
+          </div>}
           {requiredAddressFields.map((item) => (
             <TextField key={item.name} control={control} name={item.name} label={item.label} required {...item.props} />
           ))}
@@ -344,6 +438,16 @@ export function CheckoutForm({
                   : (r.description ?? undefined),
             }))}
           />
+          {note && (note.estimate || note.freeShippingGapCents) && (
+            <p className="text-sm text-muted-foreground" aria-live="polite">
+              {[
+                note.estimate,
+                note.freeShippingGapCents ? say('form.freeGap', { amount: money(note.freeShippingGapCents) }) : null,
+              ]
+                .filter(Boolean)
+                .join(' · ')}
+            </p>
+          )}
           {rate?.pickupPoint && (
             <PickupPointPicker
               key={rate.id}
@@ -388,6 +492,23 @@ export function CheckoutForm({
 
       <div className="space-y-3">
         <FormError form={form} />
+        {duplicateOf !== null && (
+          <div role="alert" className="space-y-2 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            <p>{say('form.duplicate')}{duplicateOf ? ` (#${duplicateOf})` : ''}</p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={formState.isSubmitting}
+              onClick={() => {
+                form.setValue('allowDuplicate', '1')
+                void onSubmit()
+              }}
+            >
+              {say('form.placeAgain')}
+            </Button>
+          </div>
+        )}
         <Button
           data-ph-capture="place-order"
           type="submit"

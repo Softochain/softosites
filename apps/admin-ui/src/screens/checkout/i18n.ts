@@ -7,6 +7,7 @@ import {
   type MessageKeys,
   type Messages,
 } from '@shopnex/storefront-sdk/i18n'
+import bn from './locales/bn.json'
 import de from './locales/de.json'
 import en from './locales/en.json'
 import es from './locales/es.json'
@@ -17,6 +18,8 @@ const CATALOG: Record<string, Messages> = {
   fr: flattenMessages(fr),
   de: flattenMessages(de),
   es: flattenMessages(es),
+  // SoftoChain: Bangla for Bangladeshi shops
+  bn: flattenMessages(bn),
 }
 
 /** A key of locales/en.json */

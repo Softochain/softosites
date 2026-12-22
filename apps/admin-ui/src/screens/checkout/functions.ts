@@ -13,7 +13,7 @@ import { languageService } from '@shopnex/languages'
 import { getShopById } from '@shopnex/tenancy'
 import { countryOptionsIn } from '@/lib/countries'
 import { checkoutBranding } from './branding'
-import { buyerIn, checkoutFieldNames } from './buyer-schema'
+import { buyerIn, checkoutFieldNames, isBd } from './buyer-schema'
 import { checkoutLanguage, checkoutText } from './i18n'
 
 // The checkout's text in a language with the shop's own wording over it (an unknown shop has none)
@@ -102,9 +102,14 @@ export type RatesAddress = {
   city?: string
   zip?: string
   address1?: string
+  /** SoftoChain: the Bangladesh address picked so far (prices the shop's shipping zones) */
+  bd?: { divisionId: string; districtId: string; thanaId: string | null; area: string | null }
 }
 
-/** The shipping methods for the address typed so far: the shop's flat rates plus its carrier services' live rates */
+/**
+ * The shipping methods for the address typed so far: the shop's flat rates, its carrier services' live rates, or
+ * (Bangladesh) the shipping zone that covers the district or thana, with its delivery estimate
+ */
 export const quoteRates = publicFn({ method: 'POST' })
   .validator((input: { token: string; address: RatesAddress }) => input)
   .handler(async ({ data }) => {
@@ -112,11 +117,20 @@ export const quoteRates = publicFn({ method: 'POST' })
     if (!found || found.status === 'completed') return null
     if (!/^[A-Z]{2}$/.test(data.address.countryCode)) return null
     const cart = await cartService.view(found, db)
-    const { shippingRates } = await checkoutService.options(found.shopId, cart.subtotalCents, db, {
+    const bd = data.address.bd
+    const { shippingRates, shippingNote } = await checkoutService.options(found.shopId, cart.subtotalCents, db, {
       cart,
-      address: data.address,
+      address: {
+        ...data.address,
+        bd: bd
+          ? {
+              districtId: String(bd.districtId).slice(0, 20),
+              thanaId: bd.thanaId ? String(bd.thanaId).slice(0, 40) : null,
+            }
+          : undefined,
+      },
     })
-    return shippingRates
+    return { rates: shippingRates, note: shippingNote }
   })
 
 /** The pickup points the carrier app behind a rate offers near a place (for a rate that needs one) */
@@ -168,6 +182,8 @@ export type PlaceOrderState = {
   fieldErrors?: Record<string, string>
   values?: CheckoutFields
   redirectTo?: string
+  /** SoftoChain: the same order was placed minutes ago; resubmitting with allowDuplicate places it anyway */
+  duplicateOf?: string
 }
 
 export const placeOrder = publicFn({ method: 'POST' })
@@ -190,23 +206,42 @@ export const placeOrder = publicFn({ method: 'POST' })
     }
     if (!found) return { error: say('form.expired'), values }
     const cart = found
-    const { email, phone, shippingRateId, pickupPoint, paymentMethodId, note, ...address } = parsed.data
+    const {
+      email,
+      phone,
+      shippingRateId,
+      pickupPoint,
+      paymentMethodId,
+      note,
+      bdDivision,
+      bdDistrict,
+      bdThana,
+      bdArea,
+      allowDuplicate,
+      ...address
+    } = parsed.data
+    // Bangladesh: the picked ids go with the address; checkout validates them and fills city, region and postcode
+    const bd =
+      isBd(address.countryCode) && bdDivision && bdDistrict
+        ? { divisionId: bdDivision, districtId: bdDistrict, thanaId: bdThana ?? null, area: bdArea ?? null }
+        : undefined
     let paymentUrl: string | null
     try {
       ;({ paymentUrl } = await checkoutService.complete(
         cart.shopId,
         data.token,
         {
-          email,
+          email: email || null,
           name: [address.firstName, address.lastName].filter(Boolean).join(' '),
           phone,
-          shippingAddress: checkoutService.toMailingAddress({ ...address, phone }),
+          shippingAddress: checkoutService.toMailingAddress({ ...address, phone, bd }),
           shippingRateId,
           // As listed (signature included): checkout checks it is a point listed for this rate
           pickupPoint: pickupPoint ? (parseJson(pickupPoint) as CheckoutInput['pickupPoint']) : null,
           paymentMethodId,
           note,
           giftCardCode: data.giftCardCode,
+          allowDuplicate: allowDuplicate === '1',
         },
         { returnUrl: confirmationUrl(data.token), visitorIp: clientIp(getRequest().headers) },
         db,
@@ -218,6 +253,12 @@ export const placeOrder = publicFn({ method: 'POST' })
           fieldErrors: { [error.data.field]: say(`validation.${error.data.field}`) },
           values,
         }
+      if (error instanceof CartError && error.code === 'DUPLICATE_ORDER')
+        return { error: say('form.duplicate'), duplicateOf: String(error.data.orderNumber ?? ''), values }
+      if (error instanceof CartError && ['INVALID_PHONE', 'CONTACT_REQUIRED', 'INVALID_EMAIL', 'INVALID_ADDRESS'].includes(error.code)) {
+        const field = BD_FIELDS[error.data.field ?? ''] ?? error.data.field ?? 'phone'
+        return { error: error.message, fieldErrors: { [field]: error.message }, values }
+      }
       if (error instanceof CartError && error.code === 'PICKUP_POINT_REQUIRED')
         return { error: say('pickup.choose'), values: { ...values, pickupPoint: '' } }
       if (error instanceof OrderError || error instanceof CartError) return { error: error.message, values }
@@ -226,6 +267,9 @@ export const placeOrder = publicFn({ method: 'POST' })
     // Payments app: pay on the provider's page, which sends the buyer back to the confirmation
     return { redirectTo: paymentUrl ?? `/checkout/${data.token}` }
   })
+
+// The checkout error's field → the form's field
+const BD_FIELDS: Record<string, string> = { division: 'bdDivision', district: 'bdDistrict', thana: 'bdThana' }
 
 const parseJson = (text: string): unknown => {
   try {

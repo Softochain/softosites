@@ -50,7 +50,21 @@
     "placeOrder": "Place order",
     "couldNotPlace": "Could not place the order.",
     "checkFields": "Check the highlighted fields.",
-    "expired": "This cart has expired."
+    "expired": "This cart has expired.",
+    "mobile": "Mobile number",
+    "mobileHint": "The courier calls this number about your delivery",
+    "emailOptional": "Email (optional)",
+    "division": "Division",
+    "district": "District",
+    "thana": "Upazila / Thana",
+    "area": "Area",
+    "addressBd": "House, road, village",
+    "loadingAreas": "Loading areas…",
+    "searchPlaceholder": "Type to search",
+    "noMatches": "No matches",
+    "freeGap": "Add {{ amount }} more for free delivery",
+    "duplicate": "You placed this same order a few minutes ago. Place it again?",
+    "placeAgain": "Yes, place it again"
   },
   "pickup": {
     "title": "Pickup point",
@@ -76,7 +90,11 @@
     "postalInvalid": "Enter a valid postal code",
     "phone": "Enter a phone number",
     "company": "Enter a company",
-    "address2": "Enter the apartment, suite, etc."
+    "address2": "Enter the apartment, suite, etc.",
+    "mobile": "Enter a valid mobile number (01XXXXXXXXX)",
+    "division": "Choose a division",
+    "district": "Choose a district",
+    "thana": "Choose an upazila or thana"
   },
   "code": {
     "placeholder": "Discount code or gift card",
@@ -104,7 +122,8 @@
     "reference": "Use {{ name }} as the payment reference. Your order ships once payment is received.",
     "shippingTo": "Shipping to",
     "continueShopping": "Continue shopping",
-    "pickupAt": "Pickup point"
+    "pickupAt": "Pickup point",
+    "confirmedPhone": "Your order is confirmed. We will call {{ phone }} about delivery."
   },
   "offsite": {
     "waiting": "Waiting for your payment to be confirmed. This page updates by itself. If you didn't finish paying, continue below.",
