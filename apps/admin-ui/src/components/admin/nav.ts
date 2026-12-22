@@ -13,6 +13,7 @@ import {
   KeyRoundIcon,
   LayersIcon,
   MailIcon,
+  MegaphoneIcon,
   MenuIcon,
   NotebookTextIcon,
   PackageIcon,
@@ -84,6 +85,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
         children: [
           { href: '/admin/online-store/pages', label: 'Pages', icon: NotebookTextIcon },
           { href: '/admin/online-store/navigation', label: 'Navigation', icon: MenuIcon },
+          { href: '/admin/online-store/landing-pages', label: 'Landing pages', icon: MegaphoneIcon },
         ],
       },
       { href: '/admin/translations', label: 'Translations', icon: LanguagesIcon, needsLanguage: true },
