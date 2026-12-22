@@ -245,6 +245,19 @@ describe('render', () => {
     assert.doesNotThrow(() => JSON.parse(data[1]!))
   })
 
+  test('uploaded images (absolute /api/files URLs) are served resized with a srcset; the hero image loads first', async () => {
+    const p = await fx.product({ images: [{ url: 'http://localhost:3000/api/files/default/panjabi.webp', alt: 'Demo panjabi' }] })
+    const page = await landingService.createFromTemplate(SHOP, { template: 'single-long', products: [{ productId: p.id }], language: 'en' }, db)
+    const html = renderLandingPage(await landingService.buildView(page, db, { preview: true }), { origin: 'http://localhost:4321', orderUrl: '/x' })
+    assert.match(html, /<img src="http:\/\/localhost:3000\/api\/files\/default\/panjabi\.webp\?width=\d+" srcset="[^"]+ 360w/)
+    assert.match(html, /fetchpriority="high"/)
+    const outside = await fx.product({ images: [{ url: 'https://cdn.example.com/a.jpg', alt: 'Demo' }] })
+    const page2 = await landingService.createFromTemplate(SHOP, { template: 'single-long', products: [{ productId: outside.id }], language: 'en' }, db)
+    const html2 = renderLandingPage(await landingService.buildView(page2, db, { preview: true }), { origin: 'http://localhost:4321', orderUrl: '/x' })
+    assert.ok(html2.includes('src="https://cdn.example.com/a.jpg"'))
+    assert.ok(!html2.includes('cdn.example.com/a.jpg?width'))
+  })
+
   test('preview says so and never indexes', async () => {
     const p = await fx.product()
     const page = await landingService.createFromTemplate(SHOP, { template: 'flash-sale', products: [{ productId: p.id }] }, db)

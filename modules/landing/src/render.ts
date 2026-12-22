@@ -26,8 +26,8 @@ export interface RenderOptions {
 const ESC: Record<string, string> = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
 export const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c) => ESC[c]!)
 
-/** Only https links and paths on the shop reach an attribute */
-const safeUrl = (u: string | null | undefined) => (u && /^(https:\/\/|\/(?!\/))/i.test(u.trim()) ? u.trim() : '')
+// Links and images: http(s) or a path on the shop. Never javascript:, data: or protocol-relative URLs
+const safeUrl = (u: string | null | undefined) => (u && /^(https?:\/\/|\/(?!\/))/i.test(u.trim()) ? u.trim() : '')
 
 const digitsOf = (currency: string) => {
   try {
@@ -57,8 +57,9 @@ export function formatMoney(cents: number, currency: string) {
   }
 }
 
-// Local files are resized on request (/api/files/<key>?width=); other hosts are served as they are
-const isLocalFile = (u: string) => u.startsWith('/api/files/')
+// Local files are resized on request (/api/files/<key>?width=); other hosts are served as they are. Uploads are
+// stored as absolute URLs (<origin>/api/files/<key>), so the origin is optional here
+const isLocalFile = (u: string) => /^(?:https?:\/\/[^/?#]+)?\/api\/files\/[^?#]+$/.test(u)
 const sized = (u: string, w: number) => (isLocalFile(u) ? `${u}${u.includes('?') ? '&' : '?'}width=${String(w)}` : u)
 function img(
   url: string,
