@@ -15,7 +15,7 @@ const walk = (dir: string): string[] =>
 describe('server functions', () => {
   test('are only made with adminFn or publicFn', () => {
     const offenders = walk(src)
-      .filter((file) => !file.endsWith('routeTree.gen.ts') && !file.endsWith('lib/server-fn.ts'))
+      .filter((file) => !file.endsWith('routeTree.gen.ts') && !file.replaceAll('\\', '/').endsWith('lib/server-fn.ts'))
       .filter((file) => /\bcreateServerFn\b/.test(readFileSync(file, 'utf8')))
       .map((file) => relative(src, file))
     assert.deepEqual(offenders, [], 'use adminFn (or publicFn, with a comment saying why) from @/lib/server-fn')
