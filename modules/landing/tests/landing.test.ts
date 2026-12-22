@@ -56,6 +56,9 @@ describe('pages', () => {
       db,
     )
     assert.equal(combo.products.length, 2)
+    // A combo leads with its own name, not the first product's
+    const hero = (combo.document as { sections: { type: string; headline?: string }[] }).sections.find((x) => x.type === 'hero')
+    assert.equal(hero?.headline, 'Combo')
   })
 
   test("another shop's products and pages are out of reach", async () => {

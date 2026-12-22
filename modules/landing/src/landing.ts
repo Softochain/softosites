@@ -145,7 +145,9 @@ export async function createFromTemplate(
   const [shop] = await conn.select({ language: shops.language }).from(shops).where(eq(shops.id, shopId))
   const language: TemplateLanguage = input.language ?? (shop?.language.startsWith('en') ? 'en' : 'bn')
   const title = input.title?.trim() || first.title
-  const document = t.build({ language, productTitle: first.title })
+  // A page about several products leads with its own name (the combo, the collection), not the first product's
+  const headline = input.products.length > 1 && input.title?.trim() ? input.title.trim() : first.title
+  const document = t.build({ language, productTitle: headline })
   return create(shopId, { title, template: t.id, products: input.products, document }, conn)
 }
 
