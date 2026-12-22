@@ -73,7 +73,18 @@ export const cancelOrderInput = z.object({
   restock: z.boolean(),
 })
 
-export const refundOrderInput = z.object({
-  // In the smallest unit of the order's currency (cents), above zero and at most what is left to refund
-  amountCents: z.number().int().positive(),
-})
+export const refundOrderInput = z
+  .object({
+    // In the smallest unit of the order's currency (cents), at most what is left to refund. Omitted with `lines`: the
+    // value of those items. Zero with `lines`: the items leave the order (and are restocked) without money back
+    amountCents: z.number().int().min(0).optional(),
+    // SoftoChain: item-level refund; `restock` puts the units back into stock
+    lines: z
+      .array(z.object({ orderItemId: z.uuid(), quantity: z.number().int().min(1).max(9999), restock: z.boolean() }))
+      .max(500)
+      .optional(),
+    note: z.string().trim().max(1000).optional(),
+  })
+  .refine((v) => (v.amountCents ?? 0) > 0 || (v.lines?.length ?? 0) > 0, {
+    message: 'Give an amount above zero or the items to refund',
+  })

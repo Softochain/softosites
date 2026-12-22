@@ -1,6 +1,15 @@
 import { defineError, type ErrorCode } from '@shopnex/kit'
 
-export type OrderErrorData = { variantIds?: string[]; productIds?: string[]; variantId?: string; available?: number }
+export type OrderErrorData = {
+  variantIds?: string[]
+  productIds?: string[]
+  variantId?: string
+  available?: number
+  orderItemId?: string
+  fulfillable?: number
+  refundable?: number
+  returnable?: number
+}
 
 // Each code's status is the one the Admin API answers with; the Storefront maps the same errors to its typed ones
 const OrderErrorBase = defineError('OrderError', {
@@ -20,6 +29,9 @@ const OrderErrorBase = defineError('OrderError', {
   INVALID_PAYMENT: 'BAD_REQUEST',
   // Unknown, inactive, used up, already used by this customer, or the subtotal is below its minimum
   DISCOUNT_NOT_APPLICABLE: 'BAD_REQUEST',
+  // SoftoChain: a return or draft order that is not in this shop, or a step its status does not allow
+  RETURN_NOT_FOUND: 'NOT_FOUND',
+  DRAFT_NOT_FOUND: 'NOT_FOUND',
 })
 export type OrderErrorCode = ErrorCode<typeof OrderErrorBase>
 

@@ -6,8 +6,10 @@ import type * as orders from './orders'
 export type OrderEvent =
   | 'order.created'
   | 'order.paid'
+  | 'order.partially_fulfilled'
   | 'order.fulfilled'
   | 'order.delivered'
+  | 'order.returned'
   | 'order.cancelled'
   | 'order.refunded'
 
@@ -34,3 +36,12 @@ export const orderFullyRefunded = defineHook<{ shopId: string; orderId: string }
 export const orderCreditRefunded = defineHook<{ shopId: string; orderId: string; amountCents: number }, Conn>(
   'order.credit-refunded',
 )
+
+/**
+ * SoftoChain: an order took a variant's stock down to the shop's low-stock threshold or below (it was above before). Runs in the
+ * order's transaction; listeners alert staff (email, push). The `inventory.low_stock` webhook is sent with it.
+ */
+export const inventoryLow = defineHook<
+  { shopId: string; variantId: string; productId: string; sku: string | null; inventoryQuantity: number; threshold: number },
+  Conn
+>('inventory.low')
