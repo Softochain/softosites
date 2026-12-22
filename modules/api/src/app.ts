@@ -15,6 +15,7 @@ import { router } from './router'
 import { createContext } from './orpc'
 import { assertRpcConfigured } from '@shopnex/rpc'
 import { softochainRoutes } from '@shopnex/softochain/routes'
+import { landingRoutes } from '@shopnex/landing/routes'
 import { visitorsRoutes } from '@shopnex/visitors/routes'
 import { marketingRoutes } from '@shopnex/marketing/routes'
 import { log } from './log'
@@ -159,6 +160,9 @@ app.on(['GET', 'POST'], '/auth/*', (c) => auth.handler(c.req.raw))
 app.route('/', softochainRoutes)
 // --- SoftoChain marketing: /api/marketing/page, /redirect, /events (storefront tracking and SEO) ---
 app.route('/', marketingRoutes)
+
+// --- SoftoSites landing pages: /api/lp/{slug} (HTML) and /api/lp/{slug}/order (the one-step order form) ---
+app.route('/', landingRoutes)
 
 // --- oRPC: typed RPC for the TanStack admin ---
 app.use('/rpc/*', async (c, next) => {

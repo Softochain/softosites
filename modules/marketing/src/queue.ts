@@ -39,8 +39,9 @@ export const cartHash = (token: string) => sha256(`cart:${token}`)
  * Fills in what the browser knew (fbp, fbc, ttclid, GA client id, IP, user agent) for an order's event, from the
  * identifiers recorded for the cart it was placed from. Returns null when that visitor refused the category.
  */
-export async function enrich(conn: Conn, shopId: string, event: TrackedEvent, platform: Platform, respectConsent: boolean): Promise<TrackedEvent | 'refused'> {
-  if (!event.orderRef) return event
+export async function enrich(conn: Conn, shopId: string, input: TrackedEvent, platform: Platform, respectConsent: boolean): Promise<TrackedEvent | 'refused'> {
+  if (!input.orderRef) return input
+  const event = await fromLandingPage(conn, shopId, input)
   const [cart] = await conn
     .select({ token: carts.token })
     .from(carts)
@@ -65,6 +66,33 @@ export async function enrich(conn: Conn, shopId: string, event: TrackedEvent, pl
   set('ip', ctx.ip)
   set('userAgent', ctx.userAgent)
   return { ...event, user, url: event.url ?? ctx.pageUrl ?? undefined }
+}
+
+/**
+ * An order placed on a landing page (modules/landing, /lp/<slug>) fired its browser Purchase with the page's own
+ * event_id, recorded in landing_orders: the server event takes that id so Meta and TikTok keep one of the two, and the
+ * click ids the page captured (fbp, fbc, ttclid) when the cart has none.
+ */
+async function fromLandingPage(conn: Conn, shopId: string, event: TrackedEvent): Promise<TrackedEvent> {
+  let row: { event_id: string | null; attribution: Record<string, unknown> | null } | undefined
+  try {
+    const result = await conn.execute(
+      sql`select event_id, attribution from landing_orders where shop_id = ${shopId} and order_id = ${event.orderRef} limit 1`,
+    )
+    row = result.rows[0] as typeof row
+  } catch {
+    return event // no landing pages in this build
+  }
+  if (!row) return event
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 500) : undefined)
+  const a = row.attribution ?? {}
+  const user = { ...event.user }
+  for (const k of ['fbp', 'fbc', 'ttclid'] as const) {
+    const v = text(a[k])
+    if (v && !user[k]) user[k] = v
+  }
+  const eventId = text(row.event_id)
+  return { ...event, ...(eventId && /^[A-Za-z0-9_.:-]{1,100}$/.test(eventId) && { eventId }), user }
 }
 
 async function claim(conn: Conn, ids?: string[]): Promise<MarketingEvent[]> {

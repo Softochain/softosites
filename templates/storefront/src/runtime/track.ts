@@ -45,6 +45,8 @@ declare global {
     _fbq?: Fn
     ttq?: Fn & { load?: (id: string) => void; page?: () => void; track?: (...a: unknown[]) => void; instance?: unknown }
     TiktokAnalyticsObject?: string
+    /** Calls made before this script, by the landing pages' fallback (docs/softochain/TRACKING-EVENTS.md) */
+    softoTrackQueue?: { event: string; data?: Record<string, unknown> }[]
   }
 }
 
@@ -316,8 +318,30 @@ function toServer(event: EventName, data: TrackData, eventId: string) {
   void fetch('/shopnex/events', { method: 'POST', body, keepalive: true, headers: { 'content-type': 'application/json' } }).catch(() => {})
 }
 
-function track(event: EventName, data: TrackData = {}): string | undefined {
+/** The landing pages' payload (snake_case, GA4-shaped items) read as this bus's own */
+function normalize(input: TrackData): TrackData {
+  const data: TrackData = { ...input }
+  if (data.eventId === undefined && typeof data.event_id === 'string') data.eventId = data.event_id
+  if (data.orderId === undefined && (typeof data.order_id === 'string' || typeof data.order_id === 'number')) data.orderId = String(data.order_id)
+  if (!data.items?.length && Array.isArray(data.contents)) {
+    // Meta-shaped contents ({ id, quantity, item_price }) or GA4 items ({ item_id, item_name, price, quantity })
+    data.items = (data.contents as Record<string, unknown>[]).map((c) => ({ id: String(c.id), quantity: Number(c.quantity) || 1, price: Number(c.item_price) || undefined }))
+  }
+  if (data.items?.length && (data.items as Record<string, unknown>[]).some((i) => i.id === undefined && i.item_id !== undefined)) {
+    data.items = (data.items as Record<string, unknown>[]).map((i) => ({
+      id: String(i.id ?? i.item_id),
+      ...(i.item_name !== undefined || i.name !== undefined ? { name: String(i.name ?? i.item_name) } : {}),
+      ...(i.item_variant !== undefined || i.variant !== undefined ? { variant: String(i.variant ?? i.item_variant) } : {}),
+      ...(typeof i.price === 'number' && { price: i.price }),
+      ...(typeof i.quantity === 'number' && { quantity: i.quantity }),
+    }))
+  }
+  return data
+}
+
+function track(event: EventName, input: TrackData = {}): string | undefined {
   if (!EVENTS.includes(event)) return undefined
+  const data = normalize(input)
   // A purchase uses the order as its id, like the server's copy from the order (order_<id>), so it is counted once
   const eventId =
     typeof data.eventId === 'string' && /^[A-Za-z0-9_.:-]{6,100}$/.test(data.eventId)
@@ -329,7 +353,7 @@ function track(event: EventName, data: TrackData = {}): string | undefined {
   const { email: _e, phone: _p, ...safe } = data
   toPixels(event, safe, eventId)
   toServer(event, data, eventId)
-  document.dispatchEvent(new CustomEvent('softo:track', { detail: { event, eventId, data: safe } }))
+  window.dispatchEvent(new CustomEvent('softo:track', { detail: { event, eventId, data: { ...safe, event_id: eventId }, ts: Date.now() } }))
   return eventId
 }
 
@@ -411,6 +435,8 @@ function start() {
   captureClickIds()
   autoEvents()
   for (const args of queued) track(args[0] as EventName, args[1] as TrackData)
+  // A landing page's own fallback may have queued events before this script arrived
+  for (const item of window.softoTrackQueue?.splice(0) ?? []) track(item.event as EventName, (item.data ?? {}) as TrackData)
 
   const go = () => loadAllowed()
   if (settings.loading === 'immediate') go()

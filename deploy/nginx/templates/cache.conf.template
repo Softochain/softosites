@@ -1,0 +1,13 @@
+# managed-by: softosites
+# http-level part of the storefront microcache (rendered by softosites-install-base.sh into conf.d, which nginx reads
+# inside http {}). The cache is opt-in: nginx keeps ONLY responses whose Cache-Control allows a shared cache
+# (`public, s-maxage=N`); the storefront sends that for catalog, product and content pages and nothing else.
+# Responses with Set-Cookie, private or no-store are never stored. ShopNex purges the storefront's own page cache
+# on every change; this one is short (s-maxage, ~10 s) and serves stale while it refreshes in the background.
+proxy_cache_path @@CACHE_DIR@@ levels=1:2 keys_zone=softosites_pages:20m max_size=@@CACHE_MAX_SIZE@@ inactive=1h use_temp_path=off;
+
+# A signed-in customer, the theme editor's preview, or an Authorization header: straight to the storefront, never stored
+map $cookie_shopnex_customer $softosites_skip_customer { default 1; "" 0; }
+map $arg_shopnex_preview     $softosites_skip_preview  { default 1; "" 0; }
+
+# Compression is HestiaCP's: its nginx.conf already has `gzip on` in http {} (a second one fails nginx -t). See README.

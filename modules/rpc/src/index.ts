@@ -6,6 +6,15 @@ import { ORPCError, os } from '@orpc/server'
 import { z } from 'zod'
 import { domainErrorData, domainErrorStatus, isDomainError, type ErrorMapper } from '@shopnex/kit'
 import { type ApiScope, type ApiToken, type Shop } from '@shopnex/core/schema'
+import { purgeStorefront } from './storefront-purge'
+
+export {
+  purgeStorefront,
+  purgeStorefrontNow,
+  storefrontPurgeToken,
+  storefrontPurgeUrl,
+  setStorefrontPurgeSender,
+} from './storefront-purge'
 
 // The roles a member can have in a shop (tenancy's ShopRole is the same union; rpc does not depend on tenancy)
 export type ShopRole = 'owner' | 'admin' | 'member'
@@ -89,8 +98,23 @@ export function addRouteGate(name: string, gate: RouteGate) {
   gates().set(name, gate)
 }
 
-export async function checkRouteGates(shopId: string, path: readonly string[], extra: Omit<RouteGateInfo, 'shopId' | 'path'> = {}) {
+export async function checkRouteGates(
+  shopId: string,
+  path: readonly string[],
+  extra: Omit<RouteGateInfo, 'shopId' | 'path'> = {},
+) {
   for (const gate of gates().values()) await gate({ shopId, path, ...extra })
+}
+
+const READS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/**
+ * After an admin route that writes succeeded for a shop: its storefront pages may have changed (a product, the theme, a
+ * menu, settings), so the storefront's page cache for the shop is purged (debounced, see storefront-purge.ts). Reads never purge.
+ */
+export function afterAdminRoute(shopId: string, method: string) {
+  if (READS.has(method.toUpperCase())) return
+  purgeStorefront(shopId)
 }
 
 /** The HTTP method a procedure declares (POST when it declares none, as oRPC's OpenAPI handler does) */
@@ -146,8 +170,11 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
   // Admin procedures: signed-in member of the active shop, or a super admin
   const admin = authed.use(async ({ context, next, path, procedure }) => {
     const tenant = await staffTenant(context)
-    await checkRouteGates(tenant.shop.id, path, { method: methodOf(procedure), superAdmin: tenant.superAdmin, viaToken: false })
-    return next({ context: { shop: tenant.shop, role: tenant.role, superAdmin: tenant.superAdmin } })
+    const method = methodOf(procedure)
+    await checkRouteGates(tenant.shop.id, path, { method, superAdmin: tenant.superAdmin, viaToken: false })
+    const result = await next({ context: { shop: tenant.shop, role: tenant.role, superAdmin: tenant.superAdmin } })
+    afterAdminRoute(tenant.shop.id, method)
+    return result
   })
 
   // Who is calling an admin API procedure: staff (token null) or an API token (role and userId null)
@@ -183,12 +210,15 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
         userId: session.user.id,
       }
     }
+    const method = methodOf(procedure)
     await checkRouteGates(caller.shop.id, path, {
-      method: methodOf(procedure),
+      method,
       superAdmin: caller.superAdmin,
       viaToken: caller.token !== null,
     })
-    return next({ context: caller })
+    const result = await next({ context: caller })
+    afterAdminRoute(caller.shop.id, method)
+    return result
   })
 
   // Staff always pass; tokens need the scope (write_* includes read_*)

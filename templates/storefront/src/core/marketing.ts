@@ -75,6 +75,11 @@ async function getJson<T>(path: string, params: Record<string, string | undefine
 }
 
 /** The marketing setup of this page, or null (none, or ShopNex did not answer in time) */
+/** Forgets every shop's settings: the page cache was purged (an admin change), so the next render reads them afresh */
+export function clearMarketingCache() {
+  cache.clear()
+}
+
 export async function marketingFor(page: ThemePage, url: URL, preview: boolean): Promise<MarketingPage | null> {
   if (process.env.SOFTO_MARKETING === 'off') return null
   const info = pageInfo(page, url)

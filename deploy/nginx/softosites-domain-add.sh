@@ -34,7 +34,7 @@ CONF="$(conf_path "$DOMAIN")"
 WORK="$(mktemp -d)"; trap 'rm -rf "$WORK"' EXIT
 
 args=("DOMAIN=$DOMAIN" "STATUS=$STATUS" "ACME_WEBROOT=$ACME_WEBROOT" "CERT_DIR=$(cert_dir "$DOMAIN")"
-      "ADMIN_UPSTREAM=$ADMIN_UPSTREAM" "STOREFRONT_UPSTREAM=$STOREFRONT_UPSTREAM" "PROXY_SNIPPET=$PROXY_SNIPPET")
+      "ADMIN_UPSTREAM=$ADMIN_UPSTREAM" "STOREFRONT_UPSTREAM=$STOREFRONT_UPSTREAM" "PROXY_SNIPPET=$PROXY_SNIPPET" "CACHE_SNIPPET=$CACHE_SNIPPET")
 if [ "$STATUS" = suspended ]; then
   args+=('ROBOTS_LINE=    add_header X-Robots-Tag "noindex, nofollow" always;')
 else
@@ -52,7 +52,7 @@ if ! cert_exists "$DOMAIN"; then
     say_dry "issue certificate ($ACME_CLIENT, webroot $ACME_WEBROOT) for $DOMAIN"
   else
     mkdir -p "$ACME_WEBROOT"
-    ensure_proxy_snippet
+    ensure_proxy_snippet; ensure_cache_files
     install_conf "$CONF" "$WORK/acme.conf" || die "could not install the port-80 block for $DOMAIN"
     issued=0
     case "$ACME_CLIENT" in
@@ -91,5 +91,6 @@ if [ -e "$CONF" ] && cmp -s "$CONF" "$WORK/full.conf"; then
   exit 0
 fi
 ensure_proxy_snippet
+ensure_cache_files
 install_conf "$CONF" "$WORK/full.conf" || die "could not install the block for $DOMAIN (previous state restored)"
 log "$DOMAIN: serving ($STATUS)"

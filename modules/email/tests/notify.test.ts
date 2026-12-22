@@ -126,6 +126,14 @@ describe('which emails an event queues', () => {
     assert.deepEqual(await sent(), [])
   })
 
+  test('a phone-only buyer (placeholder .invalid address) gets no email; the shop owners still hear of the order', async () => {
+    await turnOn()
+    const to = await owner()
+    const o = await order({ email: 'p01712345678@phone.invalid' })
+    await notify(db, SHOP, 'order.created', () => Promise.resolve(view(o)))
+    assert.deepEqual(await sent(), [['staff_order', to]])
+  })
+
   test('fulfilling sends the shipping confirmation to the buyer', async () => {
     await turnOn()
     const o = await order()

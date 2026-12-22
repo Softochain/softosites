@@ -27,3 +27,7 @@ upstream releases stay mergeable. Base: upstream tag v0.19.0.
 | 2026-12-22 | modules/rpc/src/index.ts | H4 | Route gates also receive the route's HTTP method, `superAdmin` and `viaToken` (optional third argument of `checkRouteGates`), so the softochain status gate can make a suspended/ended shop read-only and let super admins through. Existing gates and callers unchanged |
 | 2026-12-22 | modules/api/src/env-vars.ts | H4 | Documents `SOFTOCHAIN_BILLING_URL` (named in the read-only message) |
 | 2026-12-22 | apps/admin-ui: routes/admin/route.tsx, new components/admin/shop-standing.tsx | H4 | Read-only banner while suspended / preview ended, a "site deleted" card instead of pages once the API refuses the shop |
+| 2026-12-22 | modules/api/src/app.ts, modules/api/src/router.ts, modules/api/package.json | Landing pages | Mounts the public landing routes (`GET /api/lp/:slug`, `POST /api/lp/:slug/order`) and `admin.landingPages` from the new `modules/landing` |
+| 2026-12-22 | modules/db/migrations/0068_landing_pages.sql (+meta) | Landing pages | Additive: `landing_pages`, `landing_orders` tables, no change to core tables |
+| 2026-12-22 | modules/email/src/notifications.ts | Landing pages | Buyer emails skip placeholder addresses on the reserved `.invalid` domain (phone-only landing buyers get `p<digits>@phone.invalid`); staff emails unchanged |
+| 2026-12-22 | apps/admin-ui: components/admin/nav.ts, routeTree.gen.ts, package.json | Landing pages | "Landing pages" under Online store; new routes/screens live under `online-store/landing-pages` |

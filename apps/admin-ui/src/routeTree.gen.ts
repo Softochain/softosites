@@ -42,6 +42,7 @@ import { Route as AdminCustomersIdRouteImport } from './routes/admin/customers/$
 import { Route as AdminInviteIdRouteImport } from './routes/admin/invite/$id'
 import { Route as AdminOauthAuthorizeRouteImport } from './routes/admin/oauth/authorize'
 import { Route as AdminOnlineStoreIndexRouteImport } from './routes/admin/online-store/index'
+import { Route as AdminOnlineStoreLandingPagesRouteRouteImport } from './routes/admin/online-store/landing-pages/route'
 import { Route as AdminOnlineStoreNavigationRouteRouteImport } from './routes/admin/online-store/navigation/route'
 import { Route as AdminOnlineStorePagesRouteRouteImport } from './routes/admin/online-store/pages/route'
 import { Route as AdminOrdersIdRouteImport } from './routes/admin/orders/$id'
@@ -71,6 +72,8 @@ import { Route as AdminVisitorsIndexRouteImport } from './routes/admin/visitors/
 import { Route as AdminVisitorsHistoryRouteImport } from './routes/admin/visitors/history'
 import { Route as AdminVisitorsSettingsRouteImport } from './routes/admin/visitors/settings'
 import { Route as AdminOnlineStoreEditorIdRouteImport } from './routes/admin/online-store/editor/$id'
+import { Route as AdminOnlineStoreLandingPagesIdRouteImport } from './routes/admin/online-store/landing-pages/$id'
+import { Route as AdminOnlineStoreLandingPagesNewRouteImport } from './routes/admin/online-store/landing-pages/new'
 import { Route as AdminOnlineStoreNavigationIdRouteImport } from './routes/admin/online-store/navigation/$id'
 import { Route as AdminOnlineStorePagesIdRouteImport } from './routes/admin/online-store/pages/$id'
 import { Route as AdminOrdersIdInvoiceRouteImport } from './routes/admin/orders/$id_.invoice'
@@ -243,6 +246,12 @@ const AdminOnlineStoreIndexRoute = AdminOnlineStoreIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminOnlineStoreRouteRoute,
 } as any)
+const AdminOnlineStoreLandingPagesRouteRoute =
+  AdminOnlineStoreLandingPagesRouteRouteImport.update({
+    id: '/landing-pages',
+    path: '/landing-pages',
+    getParentRoute: () => AdminOnlineStoreRouteRoute,
+  } as any)
 const AdminOnlineStoreNavigationRouteRoute =
   AdminOnlineStoreNavigationRouteRouteImport.update({
     id: '/navigation',
@@ -395,6 +404,18 @@ const AdminOnlineStoreEditorIdRoute =
     path: '/editor/$id',
     getParentRoute: () => AdminOnlineStoreRouteRoute,
   } as any)
+const AdminOnlineStoreLandingPagesIdRoute =
+  AdminOnlineStoreLandingPagesIdRouteImport.update({
+    id: '/$id',
+    path: '/$id',
+    getParentRoute: () => AdminOnlineStoreLandingPagesRouteRoute,
+  } as any)
+const AdminOnlineStoreLandingPagesNewRoute =
+  AdminOnlineStoreLandingPagesNewRouteImport.update({
+    id: '/new',
+    path: '/new',
+    getParentRoute: () => AdminOnlineStoreLandingPagesRouteRoute,
+  } as any)
 const AdminOnlineStoreNavigationIdRoute =
   AdminOnlineStoreNavigationIdRouteImport.update({
     id: '/$id',
@@ -454,6 +475,7 @@ export interface FileRoutesByFullPath {
   '/checkout/$token': typeof CheckoutTokenRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/online-store/landing-pages': typeof AdminOnlineStoreLandingPagesRouteRouteWithChildren
   '/admin/online-store/navigation': typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   '/admin/online-store/pages': typeof AdminOnlineStorePagesRouteRouteWithChildren
   '/admin/settings/notifications': typeof AdminSettingsNotificationsRouteRouteWithChildren
@@ -493,6 +515,8 @@ export interface FileRoutesByFullPath {
   '/admin/online-store/': typeof AdminOnlineStoreIndexRoute
   '/admin/visitors/': typeof AdminVisitorsIndexRoute
   '/admin/online-store/editor/$id': typeof AdminOnlineStoreEditorIdRoute
+  '/admin/online-store/landing-pages/$id': typeof AdminOnlineStoreLandingPagesIdRoute
+  '/admin/online-store/landing-pages/new': typeof AdminOnlineStoreLandingPagesNewRoute
   '/admin/online-store/navigation/$id': typeof AdminOnlineStoreNavigationIdRoute
   '/admin/online-store/pages/$id': typeof AdminOnlineStorePagesIdRoute
   '/admin/orders/$id/invoice': typeof AdminOrdersIdInvoiceRoute
@@ -522,6 +546,7 @@ export interface FileRoutesByTo {
   '/checkout/$token': typeof CheckoutTokenRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin': typeof AdminIndexRoute
+  '/admin/online-store/landing-pages': typeof AdminOnlineStoreLandingPagesRouteRouteWithChildren
   '/admin/online-store/navigation': typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   '/admin/online-store/pages': typeof AdminOnlineStorePagesRouteRouteWithChildren
   '/admin/settings/notifications': typeof AdminSettingsNotificationsRouteRouteWithChildren
@@ -561,6 +586,8 @@ export interface FileRoutesByTo {
   '/admin/online-store': typeof AdminOnlineStoreIndexRoute
   '/admin/visitors': typeof AdminVisitorsIndexRoute
   '/admin/online-store/editor/$id': typeof AdminOnlineStoreEditorIdRoute
+  '/admin/online-store/landing-pages/$id': typeof AdminOnlineStoreLandingPagesIdRoute
+  '/admin/online-store/landing-pages/new': typeof AdminOnlineStoreLandingPagesNewRoute
   '/admin/online-store/navigation/$id': typeof AdminOnlineStoreNavigationIdRoute
   '/admin/online-store/pages/$id': typeof AdminOnlineStorePagesIdRoute
   '/admin/orders/$id/invoice': typeof AdminOrdersIdInvoiceRoute
@@ -593,6 +620,7 @@ export interface FileRoutesById {
   '/checkout/$token': typeof CheckoutTokenRoute
   '/unsubscribe/$token': typeof UnsubscribeTokenRoute
   '/admin/': typeof AdminIndexRoute
+  '/admin/online-store/landing-pages': typeof AdminOnlineStoreLandingPagesRouteRouteWithChildren
   '/admin/online-store/navigation': typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   '/admin/online-store/pages': typeof AdminOnlineStorePagesRouteRouteWithChildren
   '/admin/settings/notifications': typeof AdminSettingsNotificationsRouteRouteWithChildren
@@ -632,6 +660,8 @@ export interface FileRoutesById {
   '/admin/online-store/': typeof AdminOnlineStoreIndexRoute
   '/admin/visitors/': typeof AdminVisitorsIndexRoute
   '/admin/online-store/editor/$id': typeof AdminOnlineStoreEditorIdRoute
+  '/admin/online-store/landing-pages/$id': typeof AdminOnlineStoreLandingPagesIdRoute
+  '/admin/online-store/landing-pages/new': typeof AdminOnlineStoreLandingPagesNewRoute
   '/admin/online-store/navigation/$id': typeof AdminOnlineStoreNavigationIdRoute
   '/admin/online-store/pages/$id': typeof AdminOnlineStorePagesIdRoute
   '/admin/orders/$id_/invoice': typeof AdminOrdersIdInvoiceRoute
@@ -665,6 +695,7 @@ export interface FileRouteTypes {
     | '/checkout/$token'
     | '/unsubscribe/$token'
     | '/admin/'
+    | '/admin/online-store/landing-pages'
     | '/admin/online-store/navigation'
     | '/admin/online-store/pages'
     | '/admin/settings/notifications'
@@ -704,6 +735,8 @@ export interface FileRouteTypes {
     | '/admin/online-store/'
     | '/admin/visitors/'
     | '/admin/online-store/editor/$id'
+    | '/admin/online-store/landing-pages/$id'
+    | '/admin/online-store/landing-pages/new'
     | '/admin/online-store/navigation/$id'
     | '/admin/online-store/pages/$id'
     | '/admin/orders/$id/invoice'
@@ -733,6 +766,7 @@ export interface FileRouteTypes {
     | '/checkout/$token'
     | '/unsubscribe/$token'
     | '/admin'
+    | '/admin/online-store/landing-pages'
     | '/admin/online-store/navigation'
     | '/admin/online-store/pages'
     | '/admin/settings/notifications'
@@ -772,6 +806,8 @@ export interface FileRouteTypes {
     | '/admin/online-store'
     | '/admin/visitors'
     | '/admin/online-store/editor/$id'
+    | '/admin/online-store/landing-pages/$id'
+    | '/admin/online-store/landing-pages/new'
     | '/admin/online-store/navigation/$id'
     | '/admin/online-store/pages/$id'
     | '/admin/orders/$id/invoice'
@@ -803,6 +839,7 @@ export interface FileRouteTypes {
     | '/checkout/$token'
     | '/unsubscribe/$token'
     | '/admin/'
+    | '/admin/online-store/landing-pages'
     | '/admin/online-store/navigation'
     | '/admin/online-store/pages'
     | '/admin/settings/notifications'
@@ -842,6 +879,8 @@ export interface FileRouteTypes {
     | '/admin/online-store/'
     | '/admin/visitors/'
     | '/admin/online-store/editor/$id'
+    | '/admin/online-store/landing-pages/$id'
+    | '/admin/online-store/landing-pages/new'
     | '/admin/online-store/navigation/$id'
     | '/admin/online-store/pages/$id'
     | '/admin/orders/$id_/invoice'
@@ -1091,6 +1130,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminOnlineStoreIndexRouteImport
       parentRoute: typeof AdminOnlineStoreRouteRoute
     }
+    '/admin/online-store/landing-pages': {
+      id: '/admin/online-store/landing-pages'
+      path: '/landing-pages'
+      fullPath: '/admin/online-store/landing-pages'
+      preLoaderRoute: typeof AdminOnlineStoreLandingPagesRouteRouteImport
+      parentRoute: typeof AdminOnlineStoreRouteRoute
+    }
     '/admin/online-store/navigation': {
       id: '/admin/online-store/navigation'
       path: '/navigation'
@@ -1294,6 +1340,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminOnlineStoreEditorIdRouteImport
       parentRoute: typeof AdminOnlineStoreRouteRoute
     }
+    '/admin/online-store/landing-pages/$id': {
+      id: '/admin/online-store/landing-pages/$id'
+      path: '/$id'
+      fullPath: '/admin/online-store/landing-pages/$id'
+      preLoaderRoute: typeof AdminOnlineStoreLandingPagesIdRouteImport
+      parentRoute: typeof AdminOnlineStoreLandingPagesRouteRoute
+    }
+    '/admin/online-store/landing-pages/new': {
+      id: '/admin/online-store/landing-pages/new'
+      path: '/new'
+      fullPath: '/admin/online-store/landing-pages/new'
+      preLoaderRoute: typeof AdminOnlineStoreLandingPagesNewRouteImport
+      parentRoute: typeof AdminOnlineStoreLandingPagesRouteRoute
+    }
     '/admin/online-store/navigation/$id': {
       id: '/admin/online-store/navigation/$id'
       path: '/$id'
@@ -1377,6 +1437,22 @@ const AdminCustomersRouteRouteChildren: AdminCustomersRouteRouteChildren = {
 const AdminCustomersRouteRouteWithChildren =
   AdminCustomersRouteRoute._addFileChildren(AdminCustomersRouteRouteChildren)
 
+interface AdminOnlineStoreLandingPagesRouteRouteChildren {
+  AdminOnlineStoreLandingPagesIdRoute: typeof AdminOnlineStoreLandingPagesIdRoute
+  AdminOnlineStoreLandingPagesNewRoute: typeof AdminOnlineStoreLandingPagesNewRoute
+}
+
+const AdminOnlineStoreLandingPagesRouteRouteChildren: AdminOnlineStoreLandingPagesRouteRouteChildren =
+  {
+    AdminOnlineStoreLandingPagesIdRoute: AdminOnlineStoreLandingPagesIdRoute,
+    AdminOnlineStoreLandingPagesNewRoute: AdminOnlineStoreLandingPagesNewRoute,
+  }
+
+const AdminOnlineStoreLandingPagesRouteRouteWithChildren =
+  AdminOnlineStoreLandingPagesRouteRoute._addFileChildren(
+    AdminOnlineStoreLandingPagesRouteRouteChildren,
+  )
+
 interface AdminOnlineStoreNavigationRouteRouteChildren {
   AdminOnlineStoreNavigationIdRoute: typeof AdminOnlineStoreNavigationIdRoute
 }
@@ -1406,6 +1482,7 @@ const AdminOnlineStorePagesRouteRouteWithChildren =
   )
 
 interface AdminOnlineStoreRouteRouteChildren {
+  AdminOnlineStoreLandingPagesRouteRoute: typeof AdminOnlineStoreLandingPagesRouteRouteWithChildren
   AdminOnlineStoreNavigationRouteRoute: typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   AdminOnlineStorePagesRouteRoute: typeof AdminOnlineStorePagesRouteRouteWithChildren
   AdminOnlineStoreIndexRoute: typeof AdminOnlineStoreIndexRoute
@@ -1414,6 +1491,8 @@ interface AdminOnlineStoreRouteRouteChildren {
 }
 
 const AdminOnlineStoreRouteRouteChildren: AdminOnlineStoreRouteRouteChildren = {
+  AdminOnlineStoreLandingPagesRouteRoute:
+    AdminOnlineStoreLandingPagesRouteRouteWithChildren,
   AdminOnlineStoreNavigationRouteRoute:
     AdminOnlineStoreNavigationRouteRouteWithChildren,
   AdminOnlineStorePagesRouteRoute: AdminOnlineStorePagesRouteRouteWithChildren,
@@ -1595,10 +1674,13 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
+
 import type { createStart } from '@tanstack/react-start'
+
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
+
     router: Awaited<ReturnType<typeof getRouter>>
   }
 }

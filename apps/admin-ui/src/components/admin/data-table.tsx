@@ -137,8 +137,102 @@ export function DataTable<TData extends RowData>({
 
   return (
     <div className="space-y-3">
+      {/* Phones: one card per row (a table this wide scrolls sideways at 390 px) */}
+      <ul className="space-y-2 md:hidden" aria-busy={loading || undefined}>
+        {selectable && selectedIds.length > 0 && (
+          <li className="flex flex-wrap items-center gap-3 rounded-xl bg-card px-4 py-3 text-sm shadow-card">
+            <span>{selectedIds.length} selected</span>
+            {selectionActions?.(selectedIds, () => table.resetRowSelection(true))}
+            {bulkDelete && (
+              <DeleteSelectedButton
+                ids={selectedIds}
+                entity={selectedIds.length === 1 ? bulkDelete.entity : `${bulkDelete.entity}s`}
+                remove={bulkDelete.remove}
+                onDeleted={async () => {
+                  table.resetRowSelection(true)
+                  await queryClient.invalidateQueries({ queryKey: bulkDelete.invalidate })
+                }}
+              />
+            )}
+          </li>
+        )}
+        {loading ? (
+          Array.from({ length: known ? Math.min(known, PAGE_SIZE) : 5 }, (_, i) => (
+            <li key={i} className="space-y-2 rounded-xl bg-card p-4 shadow-card">
+              <Skeleton className="h-4 w-2/3" />
+              <Skeleton className="h-3 w-1/2" />
+            </li>
+          ))
+        ) : error ? (
+          <li className="rounded-xl bg-card p-6 text-center text-destructive shadow-card">{error.message}</li>
+        ) : rows.length === 0 ? (
+          <li className="rounded-xl bg-card p-6 text-center text-muted-foreground shadow-card">{empty}</li>
+        ) : (
+          rows.map((row) => {
+            const [first, ...rest] = row.getAllCells()
+            return (
+              <li
+                key={row.id}
+                onClick={clickRow(row.original)}
+                className={`flex gap-3 rounded-xl bg-card p-4 shadow-card ${rowLink || onRowClick ? 'cursor-pointer active:bg-muted/60' : ''}`}
+              >
+                {selectable && (
+                  <label
+                    className="-m-2 flex min-h-11 min-w-11 shrink-0 cursor-pointer items-start justify-center pt-2"
+                    onClick={(event) => event.stopPropagation()}
+                  >
+                    <input
+                      type="checkbox"
+                      aria-label={`Select row ${row.id}`}
+                      checked={row.getIsSelected()}
+                      onChange={row.getToggleSelectedHandler()}
+                      className="size-5 cursor-pointer accent-primary"
+                    />
+                  </label>
+                )}
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  {first && (
+                    <div className="min-w-0 break-words font-medium">
+                      {rowLink ? (
+                        <Link {...rowLink(row.original)} className="block py-0.5 hover:underline">
+                          <table.FlexRender cell={first} />
+                        </Link>
+                      ) : onRowClick ? (
+                        <button
+                          type="button"
+                          onClick={() => onRowClick(row.original)}
+                          className="block w-full cursor-pointer py-0.5 text-left hover:underline"
+                        >
+                          <table.FlexRender cell={first} />
+                        </button>
+                      ) : (
+                        <table.FlexRender cell={first} />
+                      )}
+                    </div>
+                  )}
+                  {rest.length > 0 && (
+                    <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-sm">
+                      {rest.map((cell) => {
+                        const label = cell.column.columnDef.header
+                        return (
+                          <div key={cell.id} className="contents">
+                            <dt className="text-muted-foreground">{typeof label === 'string' ? label : ''}</dt>
+                            <dd className="min-w-0 break-words">
+                              <table.FlexRender cell={cell} />
+                            </dd>
+                          </div>
+                        )
+                      })}
+                    </dl>
+                  )}
+                </div>
+              </li>
+            )
+          })
+        )}
+      </ul>
       {/* On the page a raised card; inside a card an inset well */}
-      <div className="overflow-hidden rounded-xl bg-card shadow-card in-data-[slot=card]:rounded-lg in-data-[slot=card]:surface-inset">
+      <div className="hidden overflow-hidden rounded-xl bg-card shadow-card md:block in-data-[slot=card]:rounded-lg in-data-[slot=card]:surface-inset">
         <Table>
           <TableHeader>
             {table.getHeaderGroups().map((group) => (
