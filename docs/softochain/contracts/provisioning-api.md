@@ -154,9 +154,11 @@ Turning a feature off hides it and never deletes data; turning it on restores it
 ### GET `/shops/{shop_id}/usage?days=7`
 ```json
 { "ai_builds_today": 2, "ai_builds_limit": 5, "ai_edits_today": 11, "ai_edits_limit": 20,
-  "visitors_7d": 140, "orders_7d": 3,
-  "history": [ { "day": "2026-12-17", "ai_builds": 2, "ai_edits": 11 } ] }
+  "visitors_7d": 140, "orders_7d": 3, "ai_input_tokens_today": 5400, "ai_output_tokens_today": 2100,
+  "history": [ { "day": "2026-12-17", "ai_builds": 2, "ai_edits": 11, "ai_input_tokens": 5400, "ai_output_tokens": 2100 } ] }
 ```
+Every AI run in the shop counts (H5, 2026-12-22): it is reserved before the model is called (refused with
+`limit_reached` at the plan's daily cap), given back if the call fails, and its tokens are added after it answers.
 
 ### DELETE `/shops/{shop_id}` — delete a preview (only allowed in status `trial`/`expired`; `409` otherwise) → `{ "ok": true }`
 

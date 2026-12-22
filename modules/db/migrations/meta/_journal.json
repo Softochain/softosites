@@ -456,6 +456,13 @@
       "when": 1797922290192,
       "tag": "0064_softochain_identities",
       "breakpoints": true
+    },
+    {
+      "idx": 65,
+      "version": "7",
+      "when": 1797929354909,
+      "tag": "0065_softochain_ai_tokens",
+      "breakpoints": true
     }
   ]
 }

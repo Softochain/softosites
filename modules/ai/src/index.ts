@@ -3,6 +3,16 @@ export * as aiService from './generations'
 export * as aiProviderService from './providers'
 export * as aiSettingsService from './builtin'
 export { BUILTIN } from './providers'
+export { aiMeter, AI_METER_HOOK, type AiMeterKind, type AiMeterPayload } from './meter'
+export {
+  PlatformAi,
+  PlatformAiError,
+  configFromEnv as platformAiConfigFromEnv,
+  platformAi,
+  setPlatformAi,
+  type PlatformConfig,
+} from './platform/gateway'
+export { KeyPool, parseKeys, type KeyHealth } from './platform/pool'
 export type { SettingsInput as AiSettingsInput } from './builtin'
 export type { ConfigureInput } from './providers'
 export type { RunInput } from './generations'

@@ -21,6 +21,7 @@ import {
 import * as builtin from './builtin'
 import { AiError } from './ai.errors'
 import { aiGenerations, type AiFeedback } from './ai.schema'
+import { aiMeter, type AiMeterKind } from './meter'
 import { BUILTIN, providers } from './providers'
 import * as subjects from './subjects'
 import { shops } from '@shopnex/core/schema'
@@ -37,6 +38,8 @@ export interface RunInput<C extends AiCapability = AiCapability> {
   providerId?: string
   /** Staff who asked; null for an API token */
   userId?: string | null
+  /** What the run counts as against the shop's daily AI limits; edit unless the AI builder writes a whole site */
+  kind?: AiMeterKind
 }
 
 export interface RunResult<C extends AiCapability = AiCapability> {
@@ -184,6 +187,9 @@ export async function run<C extends AiCapability>(
     input,
     userId: request.userId ?? null,
   }
+  // Counted before the call (refused at the plan's limit), settled with the tokens after, released on failure
+  const meter = { shopId, kind: request.kind ?? 'edit', day: new Date().toISOString().slice(0, 10) } as const
+  await aiMeter.run(conn, { ...meter, phase: 'reserve' })
   const started = Date.now()
   let result: { output: AiOutput<C>; usage?: AiUsage }
   try {
@@ -196,12 +202,14 @@ export async function run<C extends AiCapability>(
     result = parsed.data as typeof result
   } catch (error) {
     const errorMessage = message(error).slice(0, 500)
+    await aiMeter.run(conn, { ...meter, phase: 'release' })
     await conn
       .insert(aiGenerations)
       .values({ ...record, status: 'failed', errorMessage, durationMs: Date.now() - started })
     throw new AiError('PROVIDER_FAILED', `${provider.name} couldn't do this: ${errorMessage}`)
   }
 
+  await aiMeter.run(conn, { ...meter, phase: 'settle', usage: result.usage ?? null })
   const output = clean<C>(runRequest, result.output)
   await conn.insert(aiGenerations).values({
     ...record,

@@ -1,7 +1,7 @@
 // The shop lifecycle (A1), project-number slugs (A2) and the operations behind the provisioning API (A5). Every
 // function takes `conn` (the shared handle or a transaction) so a caller can run several in one transaction.
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gte, isNull, lt } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNull, lt, sql } from 'drizzle-orm'
 import { session } from '@shopnex/auth/schema'
 import { channelService } from '@shopnex/channels'
 import { seedDefaultMenu } from '@shopnex/content'
@@ -360,23 +360,60 @@ export async function purgeTerminated(conn: Conn = db, now = new Date()) {
 
 const today = (now: Date) => now.toISOString().slice(0, 10)
 
-/** Counts one AI build or edit for today; throws LIMIT_REACHED at the plan's daily cap (C5 calls this before each AI action) */
+/**
+ * Counts one AI build or edit for today; throws LIMIT_REACHED at the plan's daily cap. generations.run calls this
+ * (through the ai.meter hook) before every AI run. One conditional statement, so two runs at once can't both take
+ * the last one: the row is inserted at 1, or raised by 1 only while it is below the cap.
+ */
 export async function recordAi(shopId: string, kind: 'build' | 'edit', now = new Date(), conn: Conn = db) {
+  return reserveAi(shopId, kind, today(now), conn)
+}
+
+export async function reserveAi(shopId: string, kind: 'build' | 'edit', day: string, conn: Conn = db) {
   const { sc } = await load(conn, shopId)
   const limits = limitsOf(sc)
   const cap = kind === 'build' ? limits.aiBuildsPerDay : limits.aiEditsPerDay
-  const day = today(now)
-  const [row] = await conn.select().from(softochainUsage).where(and(eq(softochainUsage.shopId, shopId), eq(softochainUsage.day, day)))
-  const used = kind === 'build' ? (row?.aiBuilds ?? 0) : (row?.aiEdits ?? 0)
-  if (cap !== null && used + 1 > cap) {
-    throw new FieldError('LIMIT_REACHED', `The daily limit of ${cap} AI ${kind === 'build' ? 'builds' : 'edits'} is used up. It resets tomorrow, or upgrade the plan.`)
+  const column = kind === 'build' ? softochainUsage.aiBuilds : softochainUsage.aiEdits
+  const refuse = () => {
+    throw new FieldError('LIMIT_REACHED', `The daily limit of ${String(cap)} AI ${kind === 'build' ? 'builds' : 'edits'} is used up. It resets tomorrow, or upgrade the plan.`)
   }
-  await conn
+  if (cap !== null && cap < 1) refuse()
+  const rows = await conn
     .insert(softochainUsage)
     .values({ shopId, day, aiBuilds: kind === 'build' ? 1 : 0, aiEdits: kind === 'edit' ? 1 : 0 })
     .onConflictDoUpdate({
       target: [softochainUsage.shopId, softochainUsage.day],
-      set: kind === 'build' ? { aiBuilds: used + 1 } : { aiEdits: used + 1 },
+      set: kind === 'build' ? { aiBuilds: sql`${column} + 1` } : { aiEdits: sql`${column} + 1` },
+      ...(cap !== null && { setWhere: lt(column, cap) }),
+    })
+    .returning({ used: column })
+  if (!rows.length) refuse()
+  return rows[0]!.used
+}
+
+/** Gives back a reservation whose AI run failed (never below 0) */
+export async function releaseAi(shopId: string, kind: 'build' | 'edit', day: string, conn: Conn = db) {
+  const column = kind === 'build' ? softochainUsage.aiBuilds : softochainUsage.aiEdits
+  await conn
+    .update(softochainUsage)
+    .set(kind === 'build' ? { aiBuilds: sql`greatest(${column} - 1, 0)` } : { aiEdits: sql`greatest(${column} - 1, 0)` })
+    .where(and(eq(softochainUsage.shopId, shopId), eq(softochainUsage.day, day)))
+}
+
+/** Adds the tokens of an AI run to the shop's day */
+export async function recordAiTokens(shopId: string, day: string, tokens: { inputTokens?: number; outputTokens?: number }, conn: Conn = db) {
+  const input = Math.max(0, Math.floor(tokens.inputTokens ?? 0))
+  const output = Math.max(0, Math.floor(tokens.outputTokens ?? 0))
+  if (!input && !output) return
+  await conn
+    .insert(softochainUsage)
+    .values({ shopId, day, aiInputTokens: input, aiOutputTokens: output })
+    .onConflictDoUpdate({
+      target: [softochainUsage.shopId, softochainUsage.day],
+      set: {
+        aiInputTokens: sql`${softochainUsage.aiInputTokens} + ${input}`,
+        aiOutputTokens: sql`${softochainUsage.aiOutputTokens} + ${output}`,
+      },
     })
 }
 
@@ -398,6 +435,14 @@ export async function usage(shopId: string, days: number, now = new Date(), conn
     // Visitor and order counts come from storefront analytics, which this install does not have yet: reported as null, not made up
     visitors_7d: null as number | null,
     orders_7d: null as number | null,
-    history: history.map((h) => ({ day: h.day, ai_builds: h.aiBuilds, ai_edits: h.aiEdits })),
+    ai_input_tokens_today: todayRow?.aiInputTokens ?? 0,
+    ai_output_tokens_today: todayRow?.aiOutputTokens ?? 0,
+    history: history.map((h) => ({
+      day: h.day,
+      ai_builds: h.aiBuilds,
+      ai_edits: h.aiEdits,
+      ai_input_tokens: h.aiInputTokens,
+      ai_output_tokens: h.aiOutputTokens,
+    })),
   }
 }

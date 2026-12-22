@@ -5,7 +5,8 @@ import type { AiBuiltinProvider } from '../ai.schema'
 import type { AiCollection, AiProduct, AiRunRequest } from '@shopnex/marketplace-sdk/ai'
 
 export interface Settings {
-  provider: AiBuiltinProvider
+  /** platform: SoftoSites AI, the platform's own keys (see ./platform) */
+  provider: AiBuiltinProvider | 'platform'
   model: string
   /** How the shop sounds, applied to everything written for it */
   brandVoice: string

@@ -6,6 +6,7 @@ import { db, type Conn } from '@shopnex/db'
 import { products } from '@shopnex/catalog/schema'
 import { shopLimit, storefrontGate, type StorefrontRefusal } from '@shopnex/tenancy'
 import { shopDomains, shopInvitations, shopMembers } from '@shopnex/tenancy/schema'
+import { aiMeter, meterAi } from './ai-meter'
 import { SoftochainError } from './errors'
 import { registerFeatureGate } from './features'
 import { registerStatusGate } from './status-gate'
@@ -70,6 +71,8 @@ export function registerHooks() {
     if (refusal) payload.refusal = refusal
   })
   shopLimit.on('softochain', (conn, payload) => assertWithinLimit(conn, payload))
+  // Every AI run: the plan's daily limit before the call, the tokens after (H5)
+  aiMeter.on('softochain', (conn, payload) => meterAi(conn, payload))
   // Shop routes of a feature that is off answer 403 (admin) or 404 (storefront)
   registerFeatureGate(db)
   // H4: suspended and ended shops are read-only in the admin and the token API, deleted ones are refused (403)
