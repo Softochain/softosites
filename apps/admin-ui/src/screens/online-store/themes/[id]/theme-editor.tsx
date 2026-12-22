@@ -3,7 +3,7 @@
 // preview; Publish makes the draft what buyers see (for an unpublished copy: it becomes the live theme).
 import { useMutation } from '@tanstack/react-query'
 import { ChevronLeftIcon, MonitorIcon, PaletteIcon, SmartphoneIcon, Trash2Icon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   MAX_SECTION_BLOCKS,
@@ -32,6 +32,8 @@ import {
 } from '@/components/ui/dialog'
 import { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
+import type { ThemeAddPosition, ThemePreviewLabel } from '@shopnex/storefront-sdk/theme-preview'
+import { AddSectionDialog, type AddableSection } from './add-section-dialog'
 import { PreviewFrame } from './preview-frame'
 import { ThemeHeader, ThemeSaveStatus, ViewControls, type SaveState } from './theme-header'
 import { ItemList, SectionList } from './section-list'
@@ -88,6 +90,9 @@ export function ThemeEditor({
   const [reloadKey, setReloadKey] = useState(0)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmPublish, setConfirmPublish] = useState(false)
+  // The add-section picker, and where the picked section goes (index in the page's sections)
+  const [adding, setAdding] = useState<{ at: number } | null>(null)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
 
   // ── autosave: one request at a time, always the latest document ──
   const latest = useRef(draft)
@@ -163,6 +168,16 @@ export function ThemeEditor({
     setPageSections(THEME_STATIC_PAGE, [...header, ...footer])
   const pagePath = previewPagePath(page, definition, previewCatalog)
   const sectionNames = Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name]))
+  // What the preview shows when the pointer is over a section: its name, and "+" around the page's own sections
+  const labelSource = JSON.stringify([sections.map((s) => [s.id, s.type]), group.map((s) => [s.id, s.type])])
+  const previewLabels = useMemo<ThemePreviewLabel[]>(
+    () => [
+      ...sections.map((s) => ({ id: s.id, name: sectionNames[s.type] ?? s.type, addable: true })),
+      ...group.map((s) => ({ id: s.id, name: sectionNames[s.type] ?? s.type, addable: false })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when ids or types change
+    [labelSource],
+  )
   // A group of global sections: fixed by the theme (no Add button), the merchant can reorder and hide them
   const groupList = (
     title: string | undefined,
@@ -187,23 +202,47 @@ export function ThemeEditor({
           }}
           onChange={onChange}
           onAdd={() => {}}
+          hoveredId={hoveredId}
         />
       </div>
     )
 
-  function addSection(type: string) {
+  // After the selected section, else at the end
+  const defaultInsertAt = () => {
+    const index = sections.findIndex((s) => s.id === selected)
+    return index === -1 ? sections.length : index + 1
+  }
+
+  function addSection(type: string, at = defaultInsertAt()) {
     const section: ThemeSection = {
       id: newSectionId(),
       type,
       settings: resolveSettings(definition.sections[type]!.settings),
     }
-    // After the selected section, else at the end
-    const index = sections.findIndex((s) => s.id === selected)
-    const at = index === -1 ? sections.length : index + 1
-    setSections([...sections.slice(0, at), section, ...sections.slice(at)])
+    const index = Math.max(0, Math.min(at, sections.length))
+    setSections([...sections.slice(0, index), section, ...sections.slice(index)])
     setSelected(section.id)
+    setSelectedBlockId(null)
+    setAdding(null)
     setPane('settings')
   }
+
+  // "+ Add section" in the preview, above or below a section of the page
+  function addFromPreview(sectionId: string, position: ThemeAddPosition) {
+    const index = sections.findIndex((s) => s.id === sectionId)
+    if (index === -1) return
+    setAdding({ at: position === 'before' ? index : index + 1 })
+  }
+
+  const addableSections: AddableSection[] = Object.entries(definition.sections)
+    // Global sections (header, footer) belong to their group, not to a page
+    .filter(([type, def]) => !def.group && !groupDefinition?.sections.some((s) => s.type === type))
+    .map(([type, def]) => ({
+      type,
+      name: def.name,
+      source: 'theme' as const,
+      full: def.limit != null && sections.filter((s) => s.type === type).length >= def.limit,
+    }))
 
   function removeSection(id: string) {
     setSections(sections.filter((s) => s.id !== id))
@@ -400,6 +439,8 @@ export function ThemeEditor({
               }}
               onChange={setSections}
               onAdd={addSection}
+              onAddClick={() => setAdding({ at: defaultInsertAt() })}
+              hoveredId={hoveredId}
             />
             {groupList('Footer', footerGroup, (next) => setGroup(headerGroup, next), 'mt-4')}
           </div>
@@ -428,6 +469,9 @@ export function ThemeEditor({
             selectedSectionId={selected}
             selectedBlockId={selectedBlockId}
             onPick={pick}
+            labels={previewLabels}
+            onHover={setHoveredId}
+            onAdd={addFromPreview}
             path={pagePath}
             device={device}
           />
@@ -534,6 +578,13 @@ export function ThemeEditor({
           )}
         </aside>
       </WorkspaceBody>
+
+      <AddSectionDialog
+        open={adding !== null}
+        onOpenChange={(open) => !open && setAdding(null)}
+        sections={addableSections}
+        onPick={(type) => addSection(type, adding?.at)}
+      />
 
       <Dialog open={confirmPublish} onOpenChange={setConfirmPublish}>
         <DialogContent>

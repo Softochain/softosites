@@ -7,7 +7,9 @@ import {
   THEME_EDITOR_SOURCE,
   THEME_PREVIEW_PARAM,
   isThemePreviewMessage,
+  type ThemeAddPosition,
   type ThemeEditorMessage,
+  type ThemePreviewLabel,
 } from '@shopnex/storefront-sdk/theme-preview'
 import { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
@@ -35,6 +37,12 @@ type Props = {
   selectedBlockId?: string | null
   /** The merchant clicked a section (or a block of it) in the preview */
   onPick?: (sectionId: string, blockId?: string) => void
+  /** Names of the sections on the page and which take "+ Add section" around them (hover outline in the preview) */
+  labels?: ThemePreviewLabel[]
+  /** The pointer is over a section in the preview (null: over none) */
+  onHover?: (sectionId: string | null) => void
+  /** "+ Add section" was pressed above or below a section in the preview */
+  onAdd?: (sectionId: string, position: ThemeAddPosition) => void
   /** Which page of the storefront to show, e.g. "/collections/all" */
   path?: string
   device: 'desktop' | 'mobile'
@@ -47,6 +55,9 @@ export function PreviewFrame({
   selectedSectionId,
   selectedBlockId = null,
   onPick,
+  labels,
+  onHover,
+  onAdd,
   path = '/',
   device,
 }: Props) {
@@ -62,6 +73,12 @@ export function PreviewFrame({
   selectedBlock.current = selectedBlockId
   const picked = useRef(onPick)
   picked.current = onPick
+  const hovered = useRef(onHover)
+  hovered.current = onHover
+  const added = useRef(onAdd)
+  added.current = onAdd
+  const labelList = useRef(labels)
+  labelList.current = labels
 
   const post = (message: DistributiveOmit<ThemeEditorMessage, 'source'>) =>
     frame.current?.contentWindow?.postMessage({ source: THEME_EDITOR_SOURCE, ...message }, origin)
@@ -81,12 +98,13 @@ export function PreviewFrame({
     function onMessage(event: MessageEvent) {
       if (event.source !== frame.current?.contentWindow || event.origin !== origin) return
       if (!isThemePreviewMessage(event.data)) return
-      if (event.data.type === 'select') {
-        picked.current?.(event.data.sectionId, event.data.blockId)
-        return
-      }
+      const data = event.data
+      if (data.type === 'select') return picked.current?.(data.sectionId, data.blockId)
+      if (data.type === 'hover') return hovered.current?.(data.sectionId)
+      if (data.type === 'add') return added.current?.(data.sectionId, data.position)
       setReady(true)
       setNoBridge(false)
+      if (labelList.current) post({ type: 'labels', sections: labelList.current })
       if (selected.current) post(selectMessage(selected.current, selectedBlock.current))
     }
     window.addEventListener('message', onMessage)
@@ -108,6 +126,13 @@ export function PreviewFrame({
     else setHardReloads((n) => n + 1)
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only on a new save
   }, [reloadKey])
+
+  // Only when names or what can be added changed, not on every render
+  const labelKey = JSON.stringify(labels ?? [])
+  useEffect(() => {
+    if (ready && labels) post({ type: 'labels', sections: labels })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [labelKey, ready])
 
   useEffect(() => {
     if (ready && selectedSectionId) post(selectMessage(selectedSectionId, selectedBlockId))

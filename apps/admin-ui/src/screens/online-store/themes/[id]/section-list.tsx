@@ -50,6 +50,10 @@ type ListProps<T extends Item> = {
   onSelect: (id: string) => void
   onChange: (items: T[]) => void
   onAdd: (type: string) => void
+  /** Opens a picker instead of the "Add" menu */
+  onAddClick?: () => void
+  /** The row whose section the pointer is over in the preview */
+  hoveredId?: string | null
 }
 
 type Props = {
@@ -59,9 +63,20 @@ type Props = {
   onSelect: (id: string) => void
   onChange: (sections: ThemeSection[]) => void
   onAdd: (type: string) => void
+  onAddClick?: () => void
+  hoveredId?: string | null
 }
 
-export function SectionList({ definition, sections, selectedId, onSelect, onChange, onAdd }: Props) {
+export function SectionList({
+  definition,
+  sections,
+  selectedId,
+  onSelect,
+  onChange,
+  onAdd,
+  onAddClick,
+  hoveredId,
+}: Props) {
   return (
     <ItemList
       items={sections}
@@ -76,6 +91,8 @@ export function SectionList({ definition, sections, selectedId, onSelect, onChan
       onSelect={onSelect}
       onChange={onChange}
       onAdd={onAdd}
+      onAddClick={onAddClick}
+      hoveredId={hoveredId}
     />
   )
 }
@@ -92,6 +109,8 @@ export function ItemList<T extends Item>({
   onSelect,
   onChange,
   onAdd,
+  onAddClick,
+  hoveredId,
 }: ListProps<T>) {
   const sensors = useSensors(
     // A small distance, so a click on the row still selects it
@@ -133,6 +152,7 @@ export function ItemList<T extends Item>({
                 name={names[item.type]}
                 noun={noun}
                 selected={item.id === selectedId}
+                hovered={item.id === hoveredId}
                 onSelect={() => onSelect(item.id)}
                 onToggle={() => onChange(items.map((s) => (s.id === item.id ? { ...s, disabled: !s.disabled } : s)))}
                 onRemove={onRemove && (() => onRemove(item.id))}
@@ -149,7 +169,12 @@ export function ItemList<T extends Item>({
           )}
       </DndContext>
       {items.length === 0 && <p className="px-2 py-4 text-center text-sm text-muted-foreground">No {noun}s yet.</p>}
-      {!canAdd ? null : addable.length === 1 ? (
+      {!canAdd ? null : onAddClick ? (
+        <Button variant="outline" size="sm" className="w-full" disabled={disableAdd} onClick={onAddClick}>
+          <PlusIcon />
+          Add {noun}
+        </Button>
+      ) : addable.length === 1 ? (
         // One type to add: no menu to open
         <Button
           variant="outline"
@@ -186,6 +211,7 @@ function ItemRow<T extends Item>({
   name,
   noun,
   selected,
+  hovered,
   onSelect,
   onToggle,
   onRemove,
@@ -195,6 +221,7 @@ function ItemRow<T extends Item>({
   name: string | undefined
   noun: 'section' | 'block'
   selected: boolean
+  hovered?: boolean
   onSelect: () => void
   onToggle: () => void
   onRemove?: () => void
@@ -209,7 +236,11 @@ function ItemRow<T extends Item>({
         name={name}
         noun={noun}
         // The overlay shows the moving copy; this one marks where it will land
-        className={cn(selected && 'border-primary ring-1 ring-primary', isDragging && 'opacity-40')}
+        className={cn(
+          selected && 'border-primary ring-1 ring-primary',
+          hovered && !selected && 'border-primary/50 bg-accent/60',
+          isDragging && 'opacity-40',
+        )}
         handle={{ ref: setActivatorNodeRef, ...attributes, ...listeners }}
         onSelect={onSelect}
         onToggle={onToggle}

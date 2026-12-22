@@ -8,6 +8,8 @@ import {
   connectThemePreview,
   isThemeEditorMessage,
   isThemePreviewMessage,
+  planPreviewUpdate,
+  type PreviewPageShape,
 } from '../src/theme-preview'
 
 describe('editor → storefront', () => {
@@ -48,6 +50,67 @@ describe('storefront → editor', () => {
     )
     assert.equal(isThemePreviewMessage({ source: 'someone-else', type: 'ready' }), false)
     assert.equal(isThemePreviewMessage({ source: THEME_PREVIEW_SOURCE, type: 'other' }), false)
+  })
+})
+
+describe('labels, hover and add between sections', () => {
+  test('labels name sections and say which can have sections added around them', () => {
+    const labels = { source: THEME_EDITOR_SOURCE, type: 'labels', sections: [{ id: 's1', name: 'Hero', addable: true }] }
+    assert.equal(isThemeEditorMessage(labels), true)
+    assert.equal(isThemeEditorMessage({ ...labels, sections: [{ id: 's1', name: 'Hero' }] }), false)
+    assert.equal(isThemeEditorMessage({ ...labels, sections: 'nope' }), false)
+  })
+
+  test('hover names a section, or null when the pointer left them', () => {
+    assert.equal(isThemePreviewMessage({ source: THEME_PREVIEW_SOURCE, type: 'hover', sectionId: 's1' }), true)
+    assert.equal(isThemePreviewMessage({ source: THEME_PREVIEW_SOURCE, type: 'hover', sectionId: null }), true)
+    assert.equal(isThemePreviewMessage({ source: THEME_PREVIEW_SOURCE, type: 'hover' }), false)
+  })
+
+  test('add goes before or after a section, nowhere else', () => {
+    const add = { source: THEME_PREVIEW_SOURCE, type: 'add', sectionId: 's1' }
+    assert.equal(isThemePreviewMessage({ ...add, position: 'before' }), true)
+    assert.equal(isThemePreviewMessage({ ...add, position: 'after' }), true)
+    assert.equal(isThemePreviewMessage({ ...add, position: 'inside' }), false)
+    assert.equal(isThemePreviewMessage({ ...add, sectionId: 3, position: 'after' }), false)
+  })
+})
+
+describe('reloading the preview in place', () => {
+  const page = (sections: [string, string][], head = '<style>:root{--a:red}</style>', frame = '<header></header><!--section--><!--section-->'): PreviewPageShape => ({
+    head,
+    frame,
+    sections,
+  })
+  const before = page([
+    ['s1', '<div data-section-id="s1">Hero</div>'],
+    ['s2', '<div data-section-id="s2">Grid</div>'],
+  ])
+
+  test('swaps only the sections whose HTML changed', () => {
+    const after = page([
+      ['s1', '<div data-section-id="s1">New hero</div>'],
+      ['s2', '<div data-section-id="s2">Grid</div>'],
+    ])
+    assert.deepEqual(planPreviewUpdate(before, after), { kind: 'swap', sectionIds: ['s1'] })
+  })
+
+  test('nothing changed: nothing to swap', () => {
+    assert.deepEqual(planPreviewUpdate(before, before), { kind: 'swap', sectionIds: [] })
+  })
+
+  test('reloads when sections were added, removed or reordered', () => {
+    assert.deepEqual(planPreviewUpdate(before, page([before.sections[0]!])), { kind: 'reload' })
+    assert.deepEqual(planPreviewUpdate(before, page([before.sections[1]!, before.sections[0]!])), { kind: 'reload' })
+  })
+
+  test('reloads when theme styles or the layout around the sections changed', () => {
+    assert.deepEqual(planPreviewUpdate(before, page(before.sections, '<style>:root{--a:blue}</style>')), {
+      kind: 'reload',
+    })
+    assert.deepEqual(planPreviewUpdate(before, page(before.sections, before.head, '<!--section--><!--section-->')), {
+      kind: 'reload',
+    })
   })
 })
 
