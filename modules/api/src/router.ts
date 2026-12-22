@@ -18,6 +18,7 @@ import { pricingModule } from '@shopnex/pricing/module'
 import { filesModule } from '@shopnex/files/module'
 import { channelsModule } from '@shopnex/channels/module'
 import { contentModule } from '@shopnex/content/module'
+import { landingModule } from '@shopnex/landing/module'
 import { emailModule } from '@shopnex/email/module'
 import { tenancyModule } from '@shopnex/tenancy/module'
 import { softochainModule } from '@shopnex/softochain/module'
@@ -57,6 +58,7 @@ export const router = {
     themes: tagged('Admin · Themes').router(themeModule.router),
     menus: tagged('Admin · Navigation').router(contentModule.router.menus),
     pages: tagged('Admin · Pages').router(contentModule.router.pages),
+    landingPages: tagged('Admin · Landing pages').router(landingModule.router.landingPages),
     files: tagged('Admin · Files').router(filesModule.router.files),
     channels: tagged('Admin · Channels').router(channelsModule.router.channels),
     domains: tagged('Admin · Domains').router(tenancyModule.router.domains),
