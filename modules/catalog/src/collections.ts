@@ -203,3 +203,15 @@ export async function removeProduct(shopId: string, collectionId: string, produc
     .delete(productCollections)
     .where(and(eq(productCollections.collectionId, collectionId), eq(productCollections.productId, productId)))
 }
+
+// productId → ids of the collections it is in (for discounts scoped to collections); products in none are absent
+export async function idsByProducts(productIds: string[], conn: Conn) {
+  const map = new Map<string, string[]>()
+  if (!productIds.length) return map
+  const rows = await conn
+    .select({ productId: productCollections.productId, collectionId: productCollections.collectionId })
+    .from(productCollections)
+    .where(inArray(productCollections.productId, productIds))
+  for (const r of rows) map.set(r.productId, [...(map.get(r.productId) ?? []), r.collectionId])
+  return map
+}

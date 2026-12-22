@@ -287,6 +287,57 @@ describe('discounts', () => {
     await fx.place({ customerId: bob.id, discountCode: d.code })
   })
 
+  test('an automatic discount applies with no code, is scoped to its products and is counted as used', async () => {
+    const shirt = await fx.product({ priceCents: 1000 })
+    const mug = await fx.product({ priceCents: 1000 })
+    await fx.discount({
+      method: 'automatic',
+      code: null,
+      title: 'Shirt sale',
+      type: 'percentage',
+      value: 20,
+      appliesTo: 'products',
+      productIds: [shirt.id],
+    } as never)
+    const o = await orderService.create(
+      SHOP,
+      {
+        email: 'a@example.test',
+        items: [
+          { variantId: variantOf(shirt), quantity: 1 },
+          { variantId: variantOf(mug), quantity: 1 },
+        ],
+      },
+      db,
+    )
+    assert.deepEqual([o.discountCents, o.totalCents, o.discountCodes], [200, 1800, ['Shirt sale']])
+    const redemptions = await db.execute(
+      `select count(*)::int as n from discount_redemptions where order_id = '${o.id}'`,
+    )
+    assert.equal(redemptions.rows[0]?.n, 1)
+  })
+
+  test('a per-customer limit of 2 lets a customer use the code twice, not three times', async () => {
+    const d = await fx.discount({ usageLimitPerCustomer: 2 } as never)
+    const [ada, bob] = [await fx.customer(), await fx.customer()]
+    await fx.place({ customerId: ada.id, discountCode: d.code })
+    await fx.place({ customerId: ada.id, discountCode: d.code })
+    await assert.rejects(fx.place({ customerId: ada.id, discountCode: d.code }), refused('DISCOUNT_NOT_APPLICABLE'))
+    await fx.place({ customerId: bob.id, discountCode: d.code })
+  })
+
+  test('a code outside its free-shipping zone fails the order', async () => {
+    const d = await fx.discount({ type: 'free_shipping', value: 0, countryCodes: ['BD'] } as never)
+    await assert.rejects(
+      fx.place({
+        discountCode: d.code,
+        shipping: { title: 'Standard', code: null, priceCents: 600, freeAboveCents: null },
+        shippingAddress: { name: 'A', line1: '1 Rue', city: 'Paris', countryCode: 'FR' },
+      } as never),
+      refused('DISCOUNT_NOT_APPLICABLE'),
+    )
+  })
+
   test('a failed order leaves the code unused', async () => {
     const d = await fx.discount({ usageLimit: 1 })
     const p = await fx.product({ variants: [{ priceCents: 100, inventoryQuantity: 0 }] })

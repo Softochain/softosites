@@ -78,7 +78,8 @@ export async function discount(patch: Partial<Parameters<typeof discountService.
     db,
   )
   made.discounts.push(row.id)
-  return row
+  // Code discounts always have a code; the typed result is nullable only because automatic discounts have none
+  return { ...row, code: row.code as string }
 }
 
 export const taxRate = (patch: Partial<Parameters<typeof taxService.create>[1]> = {}) =>
