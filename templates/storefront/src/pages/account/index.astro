@@ -11,10 +11,20 @@ const { client, customer: current } = await session(cookies)
 if (!current) return Astro.redirect('/account/login?next=/account')
 let customer = current
 
-let notice: 'customer.account.saved' | null = null
+let notice: 'customer.account.saved' | 'customer.account.passwordSaved' | null = null
 let error: AccountErrorKey | null = null
-if (Astro.request.method === 'POST') {
-  const form = await Astro.request.formData()
+const form = Astro.request.method === 'POST' ? await Astro.request.formData() : null
+if (form?.get('action') === 'password') {
+  const current = String(form.get('current') ?? '')
+  const [failed, updated] = await safe(
+    client.customer.changePassword({ ...(current && { current }), password: String(form.get('password') ?? '') }),
+  )
+  if (failed) error = messageFor(failed, 'customer.errors.weakPassword')
+  else {
+    customer = updated
+    notice = 'customer.account.passwordSaved'
+  }
+} else if (form) {
   const name = String(form.get('name') ?? '').trim()
   const phone = String(form.get('phone') ?? '').trim()
   const [failed, updated] = await safe(client.customer.update({ ...(name && { name }), phone: phone || null }))

@@ -4,7 +4,14 @@
       "title": "Se connecter",
       "intro": "Saisissez votre e-mail et nous vous enverrons un code pour vous connecter. Pas de mot de passe, et votre compte est créé lors de votre première connexion.",
       "email": "E-mail",
-      "sendCode": "Recevoir un code par e-mail"
+      "sendCode": "Recevoir un code par e-mail",
+      "withPassword": "Se connecter avec votre mot de passe",
+      "password": "Mot de passe",
+      "signIn": "Se connecter",
+      "forgot": "Mot de passe oublié ?",
+      "withCode": "Ou connectez-vous avec un code",
+      "noAccount": "Nouveau client ?",
+      "create": "Créer un compte"
     },
     "code": {
       "title": "Consultez vos e-mails",
@@ -27,7 +34,13 @@
       "name": "Nom",
       "phone": "Téléphone",
       "save": "Enregistrer",
-      "saved": "Vos informations ont été enregistrées."
+      "saved": "Vos informations ont été enregistrées.",
+      "addresses": "Adresses",
+      "manageAddresses": "Gérer vos adresses",
+      "passwordTitle": "Mot de passe",
+      "noPassword": "Vous vous connectez avec des codes reçus par e-mail. Choisissez un mot de passe pour pouvoir aussi l’utiliser.",
+      "currentPassword": "Mot de passe actuel",
+      "passwordSaved": "Votre mot de passe a été enregistré."
     },
     "orders": {
       "order": "Commande",
@@ -61,14 +74,64 @@
       "unfulfilled": "Pas encore expédiée",
       "partially_fulfilled": "Partiellement expédiée",
       "fulfilled": "Expédiée",
-      "cancelled": "Annulée"
+      "cancelled": "Annulée",
+      "delivered": "Livrée"
     },
     "errors": {
       "invalidCode": "Ce code est incorrect ou a expiré. Vérifiez-le ou demandez-en un nouveau.",
       "tooMany": "Trop de tentatives. Patientez quelques minutes et réessayez.",
       "unavailable": "La connexion n'est pas disponible pour le moment. Réessayez plus tard.",
       "invalidEmail": "Saisissez une adresse e-mail valide.",
-      "generic": "Une erreur s'est produite. Veuillez réessayer."
+      "generic": "Une erreur s'est produite. Veuillez réessayer.",
+      "invalidCredentials": "E-mail ou mot de passe incorrect.",
+      "invalidToken": "Ce lien a expiré ou a déjà été utilisé. Demandez-en un nouveau.",
+      "weakPassword": "Utilisez au moins 8 caractères pour le mot de passe.",
+      "invalidAddress": "Saisissez une rue, une ville et un code pays à 2 lettres."
+    },
+    "register": {
+      "title": "Créer un compte",
+      "name": "Nom",
+      "passwordHint": "Au moins 8 caractères.",
+      "submit": "Créer le compte",
+      "haveAccount": "Vous avez déjà un compte ?",
+      "sent": "Nous avons envoyé un e-mail à {{ email }}. Ouvrez le lien qu’il contient pour terminer. Rien reçu ? Vérifiez vos spams ou réessayez dans quelques minutes."
+    },
+    "verify": {
+      "title": "Confirmez votre e-mail",
+      "body": "Confirmez votre adresse e-mail pour finir de créer votre compte.",
+      "submit": "Confirmer mon e-mail"
+    },
+    "forgot": {
+      "title": "Réinitialiser le mot de passe",
+      "intro": "Saisissez votre e-mail et nous vous enverrons un lien pour choisir un nouveau mot de passe.",
+      "submit": "Recevoir un lien par e-mail",
+      "sent": "Si {{ email }} a un compte ici, nous lui avons envoyé un lien pour réinitialiser le mot de passe. Le lien est valable 60 minutes."
+    },
+    "reset": {
+      "title": "Choisir un nouveau mot de passe",
+      "password": "Nouveau mot de passe",
+      "submit": "Enregistrer le mot de passe"
+    },
+    "addresses": {
+      "title": "Vos adresses",
+      "none": "Vous n’avez encore aucune adresse enregistrée.",
+      "default": "Par défaut",
+      "makeDefault": "Définir par défaut",
+      "delete": "Supprimer",
+      "add": "Ajouter une adresse",
+      "firstName": "Prénom",
+      "lastName": "Nom",
+      "company": "Entreprise",
+      "address1": "Adresse",
+      "address2": "Appartement, étage, etc.",
+      "city": "Ville",
+      "province": "Région",
+      "zip": "Code postal",
+      "country": "Code pays (ex. FR)",
+      "phone": "Téléphone",
+      "setDefault": "Utiliser comme adresse par défaut",
+      "save": "Enregistrer l’adresse",
+      "saved": "Vos adresses ont été mises à jour."
     }
   }
 }

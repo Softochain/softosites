@@ -1,0 +1,29 @@
+---
+import { safe } from '@shopnex/storefront-sdk'
+import { accountsEnabled, messageFor, startSession } from '../../core/account'
+import { resetForm } from '../../core/account-pages'
+import { loadTheme, render } from '../../core/theme'
+import { shopnex } from '../../core/shopnex'
+
+const { cookies, url } = Astro
+if (!(await accountsEnabled())) return render(await loadTheme(url), url, { template: '404' })
+// The reset link carries a secret: keep it out of other sites' Referer headers
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+const page = async (token: string, error: Parameters<typeof resetForm>[0]['error'] = null, status = 200) =>
+  render(await loadTheme(url), url, {
+    template: 'account',
+    build: (say) => ({ title: say('customer.reset.title'), html: resetForm({ token, error }, say) }),
+    status,
+  })
+
+if (Astro.request.method !== 'POST') return page(url.searchParams.get('token') ?? '')
+
+const form = await Astro.request.formData()
+const token = String(form.get('token') ?? '')
+const [error, signedIn] = await safe(
+  shopnex.customer.resetPassword({ token, password: String(form.get('password') ?? '') }),
+)
+if (error) return page(token, messageFor(error, 'customer.errors.weakPassword'), 400)
+startSession(cookies, Astro.request, url, signedIn.token)
+return Astro.redirect('/account')
+---

@@ -11,6 +11,7 @@ import {
   ListedPickupPoint,
   Collection,
   Customer,
+  CustomerAddress,
   CustomerOrder,
   MailingAddressInput,
   Money,
@@ -39,6 +40,10 @@ export const storefrontErrorMap = {
   TOO_MANY_REQUESTS: { status: 429 },
   /** The shop doesn't send email (or turned the sign-in code off), so customers can't sign in */
   CUSTOMER_LOGIN_UNAVAILABLE: { status: 503 },
+  /** Wrong email or password (the same error for both, and for an account without a password) */
+  INVALID_CREDENTIALS: { status: 401 },
+  /** A verification or password reset link that expired or was already used */
+  INVALID_TOKEN: { status: 400 },
 }
 
 // Narrow a product listing. Values within one filter match any; different filters all apply.
@@ -76,10 +81,27 @@ const {
   INVALID_CODE,
   TOO_MANY_REQUESTS,
   CUSTOMER_LOGIN_UNAVAILABLE,
+  INVALID_CREDENTIALS,
+  INVALID_TOKEN,
   EMPTY_CART,
   ...cartOnlyErrors
 } = storefrontErrorMap
 const notFound = { NOT_FOUND }
+
+/** A saved address; `isDefault` moves it to the front */
+const CustomerAddressInput = z.object({
+  firstName: z.string().trim().max(100).nullish(),
+  lastName: z.string().trim().max(100).nullish(),
+  company: z.string().trim().max(100).nullish(),
+  address1: z.string().trim().min(1).max(200),
+  address2: z.string().trim().max(200).nullish(),
+  city: z.string().trim().min(1).max(100),
+  province: z.string().trim().max(100).nullish(),
+  zip: z.string().trim().max(20).nullish(),
+  countryCode: z.string().regex(/^[A-Z]{2}$/, 'Use a 2-letter country code'),
+  phone: z.string().trim().max(30).nullish(),
+  isDefault: z.boolean().optional(),
+})
 const cartErrors = { NOT_FOUND, ...cartOnlyErrors }
 
 export const storefrontContract = {
@@ -282,6 +304,66 @@ export const storefrontContract = {
       .input(z.object({ email: z.email().max(254), code: z.string().trim().min(4).max(12) }))
       .errors({ INVALID_CODE, TOO_MANY_REQUESTS })
       .output(z.object({ token: z.string(), customer: Customer })),
+    /**
+     * Registers with a password. The answer is the same whether or not the address has an account: a new address gets
+     * a confirmation link (the password applies once it is opened), an existing account gets a password reset link.
+     */
+    register: oc
+      .route({ method: 'POST', path: '/storefront/customer/register' })
+      .input(
+        z.object({
+          email: z.email().max(254),
+          password: z.string().min(8).max(200),
+          name: z.string().trim().max(120).optional(),
+        }),
+      )
+      .errors({ TOO_MANY_REQUESTS })
+      .output(z.object({ success: z.literal(true) })),
+    /** Opens the confirmation link from the registration email and signs in */
+    verifyEmail: oc
+      .route({ method: 'POST', path: '/storefront/customer/verify' })
+      .input(z.object({ token: z.string().min(20).max(100) }))
+      .errors({ INVALID_TOKEN })
+      .output(z.object({ token: z.string(), customer: Customer })),
+    /** Signs in with email and password */
+    signInWithPassword: oc
+      .route({ method: 'POST', path: '/storefront/customer/login' })
+      .input(z.object({ email: z.email().max(254), password: z.string().min(1).max(200) }))
+      .errors({ INVALID_CREDENTIALS, TOO_MANY_REQUESTS })
+      .output(z.object({ token: z.string(), customer: Customer })),
+    /** "Forgot password": emails a reset link. The answer is the same whether or not the address has an account. */
+    recover: oc
+      .route({ method: 'POST', path: '/storefront/customer/recover' })
+      .input(z.object({ email: z.email().max(254) }))
+      .errors({ TOO_MANY_REQUESTS })
+      .output(z.object({ success: z.literal(true) })),
+    /** Sets a new password from the reset link: every other session ends, this one signs in */
+    resetPassword: oc
+      .route({ method: 'POST', path: '/storefront/customer/reset' })
+      .input(z.object({ token: z.string().min(20).max(100), password: z.string().min(8).max(200) }))
+      .errors({ INVALID_TOKEN })
+      .output(z.object({ token: z.string(), customer: Customer })),
+    /** Sets or changes the password of the signed-in customer (`current` is required once there is one) */
+    changePassword: oc
+      .route({ method: 'POST', path: '/storefront/customer/password' })
+      .input(z.object({ current: z.string().max(200).optional(), password: z.string().min(8).max(200) }))
+      .errors({ UNAUTHORIZED, INVALID_CREDENTIALS })
+      .output(Customer),
+    addressCreate: oc
+      .route({ method: 'POST', path: '/storefront/customer/addresses' })
+      .input(CustomerAddressInput)
+      .errors({ UNAUTHORIZED })
+      .output(z.array(CustomerAddress)),
+    addressUpdate: oc
+      .route({ method: 'PUT', path: '/storefront/customer/addresses/{id}' })
+      .input(CustomerAddressInput.extend({ id: z.string().max(64) }))
+      .errors({ UNAUTHORIZED, NOT_FOUND })
+      .output(z.array(CustomerAddress)),
+    addressDelete: oc
+      .route({ method: 'DELETE', path: '/storefront/customer/addresses/{id}' })
+      .input(z.object({ id: z.string().max(64) }))
+      .errors({ UNAUTHORIZED, NOT_FOUND })
+      .output(z.array(CustomerAddress)),
     signOut: oc
       .route({ method: 'POST', path: '/storefront/customer/sign-out' })
       .output(z.object({ success: z.literal(true) })),

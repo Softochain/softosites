@@ -1,5 +1,5 @@
 // The words of the customer account pages in the visitor's language. Core ships them (account-locales/en.json is the source,
-// fr/de/es translate it); a theme can word them itself with the same `customer.*` keys in its own locale files, which win.
+// fr/de/es/bn translate it); a theme can word them itself with the same `customer.*` keys in its own locale files, which win.
 // A key neither has a text for reads in English.
 import {
   flattenMessages,
@@ -8,6 +8,7 @@ import {
   type MessageKeys,
   type Messages,
 } from '@shopnex/storefront-sdk/i18n'
+import bn from './account-locales/bn.json'
 import de from './account-locales/de.json'
 import en from './account-locales/en.json'
 import es from './account-locales/es.json'
@@ -18,6 +19,7 @@ const CORE: Record<string, Messages> = {
   fr: flattenMessages(fr),
   de: flattenMessages(de),
   es: flattenMessages(es),
+  bn: flattenMessages(bn),
 }
 
 /** A key of account-locales/en.json */

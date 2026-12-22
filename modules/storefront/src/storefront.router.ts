@@ -8,7 +8,7 @@ import { menuService, pageService } from '@shopnex/content'
 import { accountService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
 import { languageService } from '@shopnex/languages'
-import { sendLoginCode } from '@shopnex/email'
+import { accountMailer, sendLoginCode } from '@shopnex/email'
 import { orderService } from '@shopnex/orders'
 import { CUSTOMER_TOKEN_HEADER } from '@shopnex/storefront-sdk/constants'
 import { themeService, verifyPreviewToken } from '@shopnex/theme'
@@ -295,11 +295,69 @@ export const storefrontRouter = storefront.router({
       return { success: true as const }
     }),
     signIn: storefront.customer.signIn.handler(async ({ input, context }) => {
-      const { token, customer } = await accountService.verifyLoginCode(context.shop.id, input.email, input.code, db, {
+      const { token, customer, created } = await accountService.verifyLoginCode(
+        context.shop.id,
+        input.email,
+        input.code,
+        db,
+        { ip: clientIp(context.headers) },
+      )
+      // A first sign-in opened the account
+      if (created) await accountMailer(context.shop.id, db, languageOf(context)).welcome(customer)
+      return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
+    }),
+    register: storefront.customer.register.handler(async ({ input, context }) => {
+      const shopId = context.shop.id
+      await accountService.register(shopId, input, accountMailer(shopId, db, languageOf(context)), db, {
+        ip: clientIp(context.headers),
+      })
+      return { success: true as const }
+    }),
+    verifyEmail: storefront.customer.verifyEmail.handler(async ({ input, context }) => {
+      const shopId = context.shop.id
+      const { token, customer } = await accountService.verifyEmail(
+        shopId,
+        input.token,
+        accountMailer(shopId, db, languageOf(context)),
+        db,
+      )
+      return { token, customer: toCustomer(customer, await fieldsView(shopId, 'customer')) }
+    }),
+    signInWithPassword: storefront.customer.signInWithPassword.handler(async ({ input, context }) => {
+      const { token, customer } = await accountService.login(context.shop.id, input.email, input.password, db, {
         ip: clientIp(context.headers),
       })
       return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
     }),
+    recover: storefront.customer.recover.handler(async ({ input, context }) => {
+      const shopId = context.shop.id
+      await accountService.requestPasswordReset(
+        shopId,
+        input.email,
+        accountMailer(shopId, db, languageOf(context)),
+        db,
+        { ip: clientIp(context.headers) },
+      )
+      return { success: true as const }
+    }),
+    resetPassword: storefront.customer.resetPassword.handler(async ({ input, context }) => {
+      const { token, customer } = await accountService.resetPassword(context.shop.id, input.token, input.password, db)
+      return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
+    }),
+    changePassword: storefront.customer.changePassword.handler(async ({ input, context }) => {
+      const customer = await signedIn(context)
+      const updated = await accountService.changePassword(context.shop.id, customer, input, db)
+      return toCustomer(updated, await fieldsView(context.shop.id, 'customer'))
+    }),
+    addressCreate: storefront.customer.addressCreate.handler(async ({ input, context }) =>
+      accountService.addAddress(context.shop.id, await signedIn(context), addressOf(input), db),
+    ),
+    addressUpdate: storefront.customer.addressUpdate.handler(async ({ input: { id, ...input }, context }) =>
+      accountService.updateAddress(context.shop.id, await signedIn(context), id, addressOf(input), db),
+    ),
+    addressDelete: storefront.customer.addressDelete.handler(async ({ input, context }) =>
+      accountService.removeAddress(context.shop.id, await signedIn(context), input.id, db),
+    ),
     signOut: storefront.customer.signOut.handler(async ({ context }) => {
       const token = context.headers.get(CUSTOMER_TOKEN_HEADER)
       if (token) await accountService.signOut(token, db)
@@ -404,3 +462,32 @@ export const storefrontRouter = storefront.router({
     ),
   },
 })
+
+/** Fills the optional parts of a saved address from the API input */
+function addressOf(input: {
+  firstName?: string | null
+  lastName?: string | null
+  company?: string | null
+  address1: string
+  address2?: string | null
+  city: string
+  province?: string | null
+  zip?: string | null
+  countryCode: string
+  phone?: string | null
+  isDefault?: boolean
+}) {
+  return {
+    firstName: input.firstName ?? null,
+    lastName: input.lastName ?? null,
+    company: input.company ?? null,
+    address1: input.address1,
+    address2: input.address2 ?? null,
+    city: input.city,
+    province: input.province ?? null,
+    zip: input.zip ?? null,
+    countryCode: input.countryCode,
+    phone: input.phone ?? null,
+    isDefault: input.isDefault,
+  }
+}
