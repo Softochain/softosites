@@ -57,6 +57,13 @@ class Service implements InjectionAwareInterface
     public const int GUEST_PREVIEWS_PER_IP_PER_DAY = 3;
     /** M2: previews a logged-in client may create per UTC day, deleted ones included (stops create/delete churn) */
     public const int CLIENT_PREVIEWS_PER_DAY = 10;
+    /** M7: an expired preview is hidden as deleted after this many days (ShopNex purges the shop after the same time) */
+    public const int EXPIRED_PREVIEW_KEEP_DAYS = 14;
+    /** M7: finished jobs (done, superseded) are kept this long; failed ones, which an admin may retry, 90 days */
+    public const int JOB_KEEP_DAYS = 30;
+    public const int FAILED_JOB_KEEP_DAYS = 90;
+    /** M7: daily usage kept for the usage charts */
+    public const int USAGE_KEEP_DAYS = 400;
     public const int DEFAULT_PREVIEW_HOURS = 24;
     public const int MAX_JOB_ATTEMPTS = 8;
     public const int JOB_BATCH = 20;
@@ -1342,7 +1349,36 @@ class Service implements InjectionAwareInterface
     // Cron: retry queue and preview expiry
     // ---------------------------------------------------------------------
 
-    /** @return array{expired: int, jobs_done: int, jobs_retry: int, jobs_failed: int} */
+    /**
+     * M7: keeps the tables from growing forever. Expired previews past EXPIRED_PREVIEW_KEEP_DAYS become `deleted` (ShopNex
+     * purges those shops after the same time), and old jobs, usage days and rate counters are removed. Returns the rows
+     * changed.
+     */
+    public function pruneOldRows(): int
+    {
+        $db = $this->db();
+        $now = $this->now();
+        $day = 86400;
+        $n = $db->execute(
+            "UPDATE sites_project SET status = 'deleted', updated_at = :now
+             WHERE status = 'expired' AND preview_expires_at IS NOT NULL AND preview_expires_at < :cutoff",
+            ['now' => $this->utc($now), 'cutoff' => $this->utc($now - self::EXPIRED_PREVIEW_KEEP_DAYS * $day)]
+        );
+        $n += $db->execute(
+            "DELETE FROM sites_job WHERE status IN ('done', 'superseded') AND updated_at < :cutoff",
+            ['cutoff' => $this->utc($now - self::JOB_KEEP_DAYS * $day)]
+        );
+        $n += $db->execute(
+            "DELETE FROM sites_job WHERE status = 'failed' AND updated_at < :cutoff",
+            ['cutoff' => $this->utc($now - self::FAILED_JOB_KEEP_DAYS * $day)]
+        );
+        $n += $db->execute('DELETE FROM sites_usage WHERE day < :cutoff', ['cutoff' => gmdate('Y-m-d', $now - self::USAGE_KEEP_DAYS * $day)]);
+        $n += $db->execute('DELETE FROM sites_rate WHERE period < :cutoff', ['cutoff' => gmdate('Y-m-d', $now - 2 * $day)]);
+
+        return $n;
+    }
+
+    /** @return array{expired: int, jobs_done: int, jobs_retry: int, jobs_failed: int, pruned: int} */
     public function runCron(): array
     {
         if (!$this->schemaChecked) {
@@ -1359,7 +1395,12 @@ class Service implements InjectionAwareInterface
             ['now' => $this->utc()]
         );
 
-        $stats = ['expired' => $expired, 'jobs_done' => 0, 'jobs_retry' => 0, 'jobs_failed' => 0];
+        $stats = ['expired' => $expired, 'jobs_done' => 0, 'jobs_retry' => 0, 'jobs_failed' => 0, 'pruned' => 0];
+        try {
+            $stats['pruned'] = $this->pruneOldRows();
+        } catch (\Throwable $e) {
+            self::log($this->di, 'Sites cleanup failed: ' . $e->getMessage());
+        }
         if (!$this->isConfigured()) {
             return $stats;
         }

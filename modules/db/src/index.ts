@@ -157,3 +157,35 @@ export async function withAdvisoryLock<T>(key: number, fn: () => Promise<T>): Pr
     client.release()
   }
 }
+
+/**
+ * Like withAdvisoryLock, but never waits: when another caller (in this or another server process) holds the lock, `fn`
+ * does not run and the result is `{ ran: false }`. For periodic jobs that every process starts but only one should run.
+ */
+export async function tryWithAdvisoryLock<T>(key: number, fn: () => Promise<T>): Promise<{ ran: true; value: T } | { ran: false }> {
+  if (!created.pool) {
+    if (embeddedLocks.has(key)) return { ran: false }
+    const run = fn()
+    embeddedLocks.set(
+      key,
+      run.catch(() => {}),
+    )
+    try {
+      return { ran: true, value: await run }
+    } finally {
+      embeddedLocks.delete(key)
+    }
+  }
+  const client = await created.pool.connect()
+  try {
+    const res = await client.query<{ locked: boolean }>('select pg_try_advisory_lock($1) as locked', [key])
+    if (!res.rows[0]?.locked) return { ran: false }
+    try {
+      return { ran: true, value: await fn() }
+    } finally {
+      await client.query('select pg_advisory_unlock($1)', [key]).catch(() => {})
+    }
+  } finally {
+    client.release()
+  }
+}

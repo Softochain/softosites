@@ -1,12 +1,17 @@
 // The shop's file library (uploaded images). Business logic only; every query is scoped by shopId.
 import { randomUUID } from 'node:crypto'
+import { rm } from 'node:fs/promises'
+import path from 'node:path'
 import { and, count as countFn, desc, eq } from 'drizzle-orm'
 import type { Conn } from '@shopnex/db'
 import { FilesError } from './files.errors'
 import { IMAGE_TYPES, sniffImage } from './sniff'
 import { activeStorage, providersFor } from './backends'
 import { files, type StoredFile } from './files.schema'
-import type { StorageProvider } from './storage'
+import { localRoot, type StorageProvider } from './storage'
+
+// The first segment of a file key (KEY_PATTERN); anything else never becomes a path to remove
+const SHOP_DIR = /^[A-Za-z0-9_-]+$/
 
 export const MAX_FILE_SIZE = 20 * 1024 * 1024
 
@@ -75,6 +80,48 @@ export async function upload(shopId: string, file: File, opts: { alt?: string | 
     await storage.delete(key).catch(() => undefined)
     throw error
   }
+}
+
+export type StoredObject = { key: string; provider: StorageProvider }
+
+/**
+ * Every stored object of a shop with the backend that holds it (M7). Read before the shop row is deleted: the delete
+ * cascades to the file rows and to the bucket settings, after which the objects could not be found any more.
+ */
+export async function storedObjects(shopId: string, conn: Conn): Promise<StoredObject[]> {
+  const rows = await conn.select().from(files).where(eq(files.shopId, shopId))
+  if (!rows.length) return []
+  const providers = await providersFor(
+    shopId,
+    rows.map((r) => r.storage),
+    conn,
+  )
+  return rows.flatMap((row) => {
+    const provider = providers.get(row.storage)
+    return provider ? [{ key: row.key, provider }] : []
+  })
+}
+
+/**
+ * Deletes the bytes of a purged shop: each object from its backend, then what is left of the shop's folder and resized
+ * copies on the server's disk. Best effort: a failure is counted and the rest goes on (the rows are already gone).
+ */
+export async function deleteStoredObjects(shopId: string, objects: StoredObject[]) {
+  let deleted = 0
+  let failed = 0
+  for (const { key, provider } of objects) {
+    try {
+      await provider.delete(key)
+      deleted++
+    } catch {
+      failed++
+    }
+  }
+  if (SHOP_DIR.test(shopId)) {
+    await rm(path.join(localRoot(), shopId), { recursive: true, force: true }).catch(() => failed++)
+    await rm(path.join(localRoot(), '.resized', shopId), { recursive: true, force: true }).catch(() => failed++)
+  }
+  return { deleted, failed }
 }
 
 // Removes the bytes too. Products still pointing at the URL show a broken image.
