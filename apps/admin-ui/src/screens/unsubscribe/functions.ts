@@ -1,5 +1,4 @@
 import { db } from '@shopnex/db'
-import type { Conn } from '@shopnex/db'
 import { publicFn } from '@/lib/server-fn'
 import { abandonedCartService } from '@shopnex/email'
 import { getShopById } from '@shopnex/tenancy'
@@ -18,9 +17,3 @@ export const getUnsubscribe = publicFn({ method: 'GET' })
 export const confirmUnsubscribe = publicFn({ method: 'POST' })
   .validator((token: string) => token)
   .handler(async ({ data: token }) => ({ ok: await abandonedCartService.unsubscribe(token, db) }))
-
-/** The mail app's one-click unsubscribe (List-Unsubscribe-Post): a POST, never a link a scanner opens */
-export async function oneClickUnsubscribe(token: string) {
-  const ok = await abandonedCartService.unsubscribe(token, db)
-  return new Response(ok ? 'Unsubscribed' : 'Invalid link', { status: ok ? 200 : 400 })
-}
