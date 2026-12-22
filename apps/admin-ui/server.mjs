@@ -11,6 +11,22 @@ app.use('/assets/*', async (c, next) => {
   await next()
   if (c.res.ok) c.res.headers.set('cache-control', 'public, max-age=31536000, immutable')
 })
+// The service worker and the web app manifest (public/) live at the root: always revalidated, so a new deployment's
+// worker is picked up on the next visit instead of an old one being served from the HTTP cache
+app.use('/sw.js', async (c, next) => {
+  await next()
+  if (c.res.ok) {
+    c.res.headers.set('cache-control', 'no-cache')
+    c.res.headers.set('content-type', 'text/javascript; charset=utf-8')
+  }
+})
+app.use('/manifest.webmanifest', async (c, next) => {
+  await next()
+  if (c.res.ok) {
+    c.res.headers.set('cache-control', 'no-cache')
+    c.res.headers.set('content-type', 'application/manifest+json')
+  }
+})
 app.use('*', serveStatic({ root: './dist/client' }))
 app.all('*', (c) => handler.fetch(c.req.raw))
 

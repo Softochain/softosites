@@ -27,7 +27,7 @@
 	# Multi mode: the admin lives on the main host only; a shop's address (<slug>.ROOT_DOMAIN) is its storefront.
 	import {$SHOP_HOSTS_CADDYFILE}
 
-	@admin path /admin /admin/* /_serverFn/* /api/* /checkout/* /assets/* /fonts/* /favicon.svg
+	@admin path /admin /admin/* /_serverFn/* /api/* /checkout/* /assets/* /fonts/* /favicon.svg /sw.js /manifest.webmanifest /offline.html /pwa/*
 	handle @admin {
 		reverse_proxy localhost:{$ADMIN_PORT}
 	}
