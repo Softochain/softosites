@@ -557,6 +557,31 @@ export async function fulfill(shopId: string, id: string, conn: Conn, tracking: 
   })
 }
 
+/**
+ * The parcel reached the customer (staff mark it, or a courier app reports it). Sets the delivery time on the latest
+ * fulfillment and sends the "delivered" email. Marking it again changes nothing.
+ */
+export async function markDelivered(shopId: string, id: string, conn: Conn) {
+  return conn.transaction(async (tx) => {
+    const order = await lockOrder(tx, shopId, id)
+    if (order.cancelledAt) throw new OrderError('ORDER_CANCELLED', 'Order is cancelled')
+    if (order.fulfillmentStatus !== 'fulfilled') {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'Ship the order before marking it delivered')
+    }
+    const [latest] = await tx
+      .select()
+      .from(fulfillmentsTable)
+      .where(eq(fulfillmentsTable.orderId, id))
+      .orderBy(desc(fulfillmentsTable.createdAt))
+      .limit(1)
+    if (!latest || latest.deliveredAt) return order
+    await tx.update(fulfillmentsTable).set({ deliveredAt: new Date() }).where(eq(fulfillmentsTable.id, latest.id))
+    const updated = await touch(tx, id, {})
+    await orderEvent.run(tx, { shopId, event: 'order.delivered', load: () => getById(shopId, id, tx) })
+    return updated
+  })
+}
+
 export type CancelInput = {
   reason: CancelReason
   restock: boolean
@@ -751,8 +776,11 @@ export async function refund(shopId: string, id: string, input: { amountCents: n
       )
     }
     if (!(await recordRefund(tx, shopId, order, input.amountCents))) return order
-    return touch(tx, id, {
+    const updated = await touch(tx, id, {
       financialStatus: money.refunded + input.amountCents >= money.taken ? 'refunded' : 'partially_refunded',
     })
+    // The customer hears about a refund that went through (an app's pending one: when the app confirms it)
+    await orderEvent.run(tx, { shopId, event: 'order.refunded', load: () => getById(shopId, id, tx) })
+    return updated
   })
 }

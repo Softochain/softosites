@@ -19,11 +19,31 @@ export const customers = pgTable(
     phone: text('phone'),
     // Values of the shop's custom fields (custom_field_definitions), by key
     customFields: jsonb('custom_fields').$type<CustomFieldValues>().notNull().default({}),
+    // SoftoChain: optional password sign-in (scrypt, see passwords.ts). Null = code sign-in only.
+    passwordHash: text('password_hash'),
+    // When the customer proved the mailbox (a sign-in code, or the verification link after registering with a password)
+    emailVerifiedAt: timestamp('email_verified_at'),
+    // Saved addresses for checkout and the account page; the first is the default
+    addresses: jsonb('addresses').$type<CustomerAddress[]>().notNull().default([]),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
   (t) => [uniqueIndex('customers_shop_email_idx').on(t.shopId, t.email)],
 )
+
+export type CustomerAddress = {
+  id: string
+  firstName: string | null
+  lastName: string | null
+  company: string | null
+  address1: string
+  address2: string | null
+  city: string
+  province: string | null
+  zip: string | null
+  countryCode: string
+  phone: string | null
+}
 
 export type Customer = typeof customers.$inferSelect
 export type NewCustomer = typeof customers.$inferInsert
@@ -65,5 +85,35 @@ export const customerSessions = pgTable(
   (t) => [
     uniqueIndex('customer_sessions_token_idx').on(t.tokenHash),
     index('customer_sessions_customer_idx').on(t.customerId),
+  ],
+)
+
+// SoftoChain: single-use links emailed to a customer (verify the address after registering, reset a forgotten password).
+// Only a hash is stored; a token is spent by setting used_at in the statement that checks it.
+export const CUSTOMER_TOKEN_PURPOSES = ['verify', 'reset'] as const
+export type CustomerTokenPurpose = (typeof CUSTOMER_TOKEN_PURPOSES)[number]
+
+export const customerTokens = pgTable(
+  'customer_tokens',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    customerId: uuid('customer_id')
+      .notNull()
+      .references(() => customers.id, { onDelete: 'cascade' }),
+    purpose: text('purpose').$type<CustomerTokenPurpose>().notNull(),
+    tokenHash: text('token_hash').notNull(),
+    // Registration: the chosen password (scrypt), only set on the account once the link proves the mailbox, so
+    // registering someone else's address can never put a password on their account
+    passwordHash: text('password_hash'),
+    expiresAt: timestamp('expires_at').notNull(),
+    usedAt: timestamp('used_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('customer_tokens_hash_idx').on(t.tokenHash),
+    index('customer_tokens_customer_idx').on(t.customerId, t.purpose),
   ],
 )

@@ -4,7 +4,14 @@
       "title": "Anmelden",
       "intro": "Geben Sie Ihre E-Mail-Adresse ein und wir senden Ihnen einen Code zur Anmeldung. Kein Passwort nötig, und Ihr Konto wird bei der ersten Anmeldung angelegt.",
       "email": "E-Mail",
-      "sendCode": "Code per E-Mail senden"
+      "sendCode": "Code per E-Mail senden",
+      "withPassword": "Mit Passwort anmelden",
+      "password": "Passwort",
+      "signIn": "Anmelden",
+      "forgot": "Passwort vergessen?",
+      "withCode": "Oder mit einem Code anmelden",
+      "noAccount": "Neu hier?",
+      "create": "Konto erstellen"
     },
     "code": {
       "title": "Prüfen Sie Ihre E-Mails",
@@ -27,7 +34,13 @@
       "name": "Name",
       "phone": "Telefon",
       "save": "Speichern",
-      "saved": "Ihre Angaben wurden gespeichert."
+      "saved": "Ihre Angaben wurden gespeichert.",
+      "addresses": "Adressen",
+      "manageAddresses": "Adressen verwalten",
+      "passwordTitle": "Passwort",
+      "noPassword": "Sie melden sich mit Codes per E-Mail an. Legen Sie ein Passwort fest, um sich auch damit anzumelden.",
+      "currentPassword": "Aktuelles Passwort",
+      "passwordSaved": "Ihr Passwort wurde gespeichert."
     },
     "orders": {
       "order": "Bestellung",
@@ -61,14 +74,64 @@
       "unfulfilled": "Noch nicht versendet",
       "partially_fulfilled": "Teilweise versendet",
       "fulfilled": "Versendet",
-      "cancelled": "Storniert"
+      "cancelled": "Storniert",
+      "delivered": "Zugestellt"
     },
     "errors": {
       "invalidCode": "Dieser Code ist falsch oder abgelaufen. Prüfen Sie ihn oder fordern Sie einen neuen an.",
       "tooMany": "Zu viele Versuche. Warten Sie einige Minuten und versuchen Sie es erneut.",
       "unavailable": "Die Anmeldung ist derzeit nicht verfügbar. Bitte versuchen Sie es später erneut.",
       "invalidEmail": "Geben Sie eine gültige E-Mail-Adresse ein.",
-      "generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut."
+      "generic": "Etwas ist schiefgelaufen. Bitte versuchen Sie es erneut.",
+      "invalidCredentials": "E-Mail oder Passwort ist falsch.",
+      "invalidToken": "Dieser Link ist abgelaufen oder wurde schon benutzt. Fordern Sie einen neuen an.",
+      "weakPassword": "Verwenden Sie mindestens 8 Zeichen für das Passwort.",
+      "invalidAddress": "Geben Sie Straße, Stadt und einen 2-stelligen Ländercode ein."
+    },
+    "register": {
+      "title": "Konto erstellen",
+      "name": "Name",
+      "passwordHint": "Mindestens 8 Zeichen.",
+      "submit": "Konto erstellen",
+      "haveAccount": "Schon ein Konto?",
+      "sent": "Wir haben eine E-Mail an {{ email }} gesendet. Öffnen Sie den Link darin, um abzuschließen. Nichts angekommen? Prüfen Sie den Spam-Ordner oder versuchen Sie es in ein paar Minuten erneut."
+    },
+    "verify": {
+      "title": "E-Mail bestätigen",
+      "body": "Bestätigen Sie Ihre E-Mail-Adresse, um Ihr Konto fertig einzurichten.",
+      "submit": "E-Mail bestätigen"
+    },
+    "forgot": {
+      "title": "Passwort zurücksetzen",
+      "intro": "Geben Sie Ihre E-Mail-Adresse ein, und wir senden Ihnen einen Link für ein neues Passwort.",
+      "submit": "Link per E-Mail senden",
+      "sent": "Falls {{ email }} hier ein Konto hat, haben wir einen Link zum Zurücksetzen des Passworts gesendet. Der Link gilt 60 Minuten."
+    },
+    "reset": {
+      "title": "Neues Passwort festlegen",
+      "password": "Neues Passwort",
+      "submit": "Passwort speichern"
+    },
+    "addresses": {
+      "title": "Ihre Adressen",
+      "none": "Sie haben noch keine Adressen gespeichert.",
+      "default": "Standard",
+      "makeDefault": "Als Standard festlegen",
+      "delete": "Löschen",
+      "add": "Adresse hinzufügen",
+      "firstName": "Vorname",
+      "lastName": "Nachname",
+      "company": "Firma",
+      "address1": "Adresse",
+      "address2": "Wohnung, Etage usw.",
+      "city": "Stadt",
+      "province": "Bundesland / Region",
+      "zip": "Postleitzahl",
+      "country": "Ländercode (z. B. DE)",
+      "phone": "Telefon",
+      "setDefault": "Als Standardadresse verwenden",
+      "save": "Adresse speichern",
+      "saved": "Ihre Adressen wurden aktualisiert."
     }
   }
 }

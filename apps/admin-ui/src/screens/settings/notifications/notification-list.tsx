@@ -16,7 +16,7 @@ type Item = Outputs['admin']['notifications']['list'][number]
 type Delivery = Outputs['admin']['notifications']['deliveries'][number]
 
 const GROUPS: { audience: Item['audience']; title: string; description: string }[] = [
-  { audience: 'customer', title: 'Customer notifications', description: 'Sent to the email on the order.' },
+  { audience: 'customer', title: 'Customer notifications', description: 'Sent to your customers: order updates and their account emails.' },
   { audience: 'staff', title: 'Staff notifications', description: 'Sent to the shop owners.' },
   { audience: 'layout', title: 'Layout', description: 'Shared by every email: your logo, header and footer.' },
 ]
@@ -117,43 +117,67 @@ const DELAYS: [minutes: number, label: string][] = [
   [720, '12 hours'],
   [1440, '1 day'],
   [2880, '2 days'],
+  [4320, '3 days'],
+  [7200, '5 days'],
+  [10080, '7 days'],
 ]
+const OFF = 0
+const optionsWith = (minutes: number) =>
+  DELAYS.some(([m]) => m === minutes)
+    ? DELAYS
+    : [...DELAYS, [minutes, `${minutes} minutes`] as [number, string]].sort((a, b) => a[0] - b[0])
 
-// How long a checkout with an email sits untouched before the reminder. Only shoppers who ticked "email me a
+// The reminder sequence (Shopify-style 1 h, 24 h, 72 h by default): up to three emails, each counted from when the
+// checkout went quiet. It stops as soon as the shopper orders or unsubscribes. Only shoppers who ticked "email me a
 // reminder" at checkout are emailed, and every reminder has an unsubscribe link.
 function ReminderDelay() {
   const queryClient = useQueryClient()
   const { data } = useQuery(orpc.admin.notifications.abandonedCartSettings.queryOptions())
   const save = useMutation(orpc.admin.notifications.updateAbandonedCartSettings.mutationOptions())
   if (!data) return null
-  const options = DELAYS.some(([m]) => m === data.delayMinutes)
-    ? DELAYS
-    : [...DELAYS, [data.delayMinutes, `${data.delayMinutes} minutes`] as [number, string]].sort((a, b) => a[0] - b[0])
+  const steps = data.stepsMinutes
+  const change = async (index: number, minutes: number) => {
+    const next = [...steps]
+    if (minutes === OFF) next.splice(index)
+    else next[index] = minutes
+    if (next.some((m, i) => i > 0 && m <= next[i - 1]!)) {
+      toast.error('Each reminder must come after the one before it')
+      return
+    }
+    try {
+      await save.mutateAsync({ stepsMinutes: next })
+      await queryClient.invalidateQueries({ queryKey: orpc.admin.notifications.abandonedCartSettings.key() })
+      toast.success('Saved')
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not save')
+    }
+  }
+  const rows = Math.min(steps.length + 1, 3)
   return (
-    <label className="mt-2 flex flex-wrap items-center gap-2 text-sm">
-      Send after
-      <select
-        value={data.delayMinutes}
-        disabled={save.isPending}
-        onChange={async (e) => {
-          try {
-            await save.mutateAsync({ delayMinutes: Number(e.target.value) })
-            await queryClient.invalidateQueries({ queryKey: orpc.admin.notifications.abandonedCartSettings.key() })
-            toast.success('Saved')
-          } catch (error) {
-            toast.error(error instanceof Error ? error.message : 'Could not save')
-          }
-        }}
-        className="h-8 rounded-md border bg-background px-2 text-sm"
-      >
-        {options.map(([minutes, label]) => (
-          <option key={minutes} value={minutes}>
-            {label}
-          </option>
-        ))}
-      </select>
-      without a completed order
-    </label>
+    <div className="mt-2 space-y-1.5 text-sm">
+      {Array.from({ length: rows }, (_, i) => (
+        <label key={i} className="flex flex-wrap items-center gap-2">
+          <span className="w-20 text-muted-foreground">Reminder {i + 1}</span>
+          <select
+            value={steps[i] ?? OFF}
+            disabled={save.isPending}
+            onChange={(e) => void change(i, Number(e.target.value))}
+            className="h-8 rounded-md border bg-background px-2 text-sm"
+          >
+            {i > 0 && <option value={OFF}>Don’t send</option>}
+            {optionsWith(steps[i] ?? 60).map(([minutes, label]) => (
+              <option key={minutes} value={minutes}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {steps[i] !== undefined && <span className="text-muted-foreground">without a completed order</span>}
+        </label>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Stops as soon as the shopper orders or unsubscribes. Recommended: 1 hour, 1 day, 3 days.
+      </p>
+    </div>
   )
 }
 
