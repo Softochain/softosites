@@ -178,6 +178,42 @@ export const Page = z.object({
   updatedAt: z.iso.datetime(),
 })
 
+// ── blog ──────────────────────────────────────────────────────────────────────
+
+// Shopify Blog: a category of articles (Online store → Blog → Categories)
+export const BlogCategory = z.object({
+  id: z.uuid(),
+  handle: z.string(),
+  title: z.string(),
+  /** Plain text */
+  description: z.string(),
+  seo: Seo,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
+
+// Shopify Article: a blog post. Only live posts are returned (not drafts, not ones scheduled for later).
+export const Article = z.object({
+  id: z.uuid(),
+  handle: z.string(),
+  title: z.string(),
+  /** HTML (sanitized by ShopNex). Shopify: contentHtml */
+  body: z.string(),
+  /** The merchant's excerpt, else the plain-text start of the body */
+  excerpt: z.string(),
+  image: Image.nullable(),
+  /** Shopify: authorV2.name */
+  authorName: z.string().nullable(),
+  /** Lowercase */
+  tags: z.array(z.string()),
+  /** Shopify: blog */
+  category: z.object({ id: z.uuid(), handle: z.string(), title: z.string() }).nullable(),
+  seo: Seo,
+  publishedAt: z.iso.datetime(),
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
+
 // ── navigation ────────────────────────────────────────────────────────────────
 
 // Shopify MenuItemType, lowercase. Blogs and policies come later (additive).
@@ -503,6 +539,8 @@ export type Product = z.infer<typeof Product>
 export type Collection = z.infer<typeof Collection>
 export type ProductSortKey = z.infer<typeof ProductSortKey>
 export type Page = z.infer<typeof Page>
+export type BlogCategory = z.infer<typeof BlogCategory>
+export type Article = z.infer<typeof Article>
 export type MenuItemType = z.infer<typeof MenuItemType>
 export type MenuItem = z.infer<typeof MenuItem>
 export type Menu = z.infer<typeof Menu>

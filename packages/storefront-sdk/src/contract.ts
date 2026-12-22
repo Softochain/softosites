@@ -4,6 +4,8 @@
 import { oc, type InferContractRouterInputs, type InferContractRouterOutputs } from '@orpc/contract'
 import { z } from 'zod'
 import {
+  Article,
+  BlogCategory,
   Cart,
   CartLineInput,
   CartLineUpdateInput,
@@ -160,6 +162,29 @@ export const storefrontContract = {
       .input(z.object({ handle: z.string() }))
       .errors(notFound)
       .output(Page),
+  }),
+
+  // Blog posts (Shopify: articles), newest first; `category` (a category's handle) and `tag` narrow the list
+  articles: oc.tag('Storefront · Blog').router({
+    list: oc
+      .route({ method: 'GET', path: '/storefront/articles' })
+      .input(ConnectionArgs.extend({ category: z.string().optional(), tag: z.string().optional() }))
+      .output(connection(Article)),
+    getByHandle: oc
+      .route({ method: 'GET', path: '/storefront/articles/{handle}' })
+      .input(z.object({ handle: z.string() }))
+      .errors(notFound)
+      .output(Article),
+  }),
+
+  // Blog categories (Shopify: blogs), by title
+  blogCategories: oc.tag('Storefront · Blog').router({
+    list: oc.route({ method: 'GET', path: '/storefront/blog-categories' }).output(z.array(BlogCategory)),
+    getByHandle: oc
+      .route({ method: 'GET', path: '/storefront/blog-categories/{handle}' })
+      .input(z.object({ handle: z.string() }))
+      .errors(notFound)
+      .output(BlogCategory),
   }),
 
   // Navigation menus the merchant edits in the admin (Online store → Navigation). Shopify: menu(handle)
