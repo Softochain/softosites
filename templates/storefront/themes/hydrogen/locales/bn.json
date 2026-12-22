@@ -1,4 +1,18 @@
 {
+  "blog": {
+    "all_posts": "সব পোস্ট",
+    "back_to_blog": "ব্লগে ফিরে যান",
+    "by_author": "লিখেছেন {{ author }}",
+    "categories": "ক্যাটাগরি",
+    "newest_posts": "নতুন পোস্ট",
+    "no_posts": "এখানে এখনো কোনো পোস্ট নেই।",
+    "older_posts": "পুরোনো পোস্ট",
+    "read_more": "আরও পড়ুন",
+    "rss_feed": "RSS ফিড",
+    "tagged": "“{{ tag }}” ট্যাগ করা",
+    "tags": "ট্যাগ",
+    "title": "ব্লগ"
+  },
   "cart": {
     "checkout": "চেকআউট",
     "discount_code": "ডিসকাউন্ট কোড",
