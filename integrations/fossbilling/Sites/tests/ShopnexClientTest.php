@@ -27,6 +27,25 @@ final class ShopnexClientTest extends TestCase
         );
     }
 
+    /**
+     * L2: the per-purpose keys are HKDF-SHA256(secret, salt "softochain-key-derivation", info "softochain/<purpose>/v1").
+     * The same vector is checked in modules/softochain/tests/keys.test.ts, so both sides derive the same keys.
+     */
+    public function testDerivedKeysMatchTheSharedVectorAndDifferPerPurpose(): void
+    {
+        $secret = 'test-shared-secret-0123456789abcdef';
+        self::assertSame('b883fc0afcb5f2cdfad6583d5ffc49999af16c9c771fa9cb356117f00180e2f8', bin2hex(ShopnexClient::deriveKey($secret, 'api')));
+        self::assertSame('d86b1250c408c8817fb7c5ae3d0c4dc2ddeb03cc8dc3966baeafb2cf4f24c369', bin2hex(ShopnexClient::deriveKey($secret, 'sso')));
+        self::assertNotSame(ShopnexClient::deriveKey($secret, 'api'), ShopnexClient::deriveKey($secret, 'sso'));
+    }
+
+    public function testSecretIsHiddenFromStackTraces(): void
+    {
+        $param = (new \ReflectionMethod(ShopnexClient::class, '__construct'))->getParameters()[2];
+        self::assertSame('secret', $param->getName());
+        self::assertNotEmpty($param->getAttributes(\SensitiveParameter::class));
+    }
+
     public function testEmptyBodyHashIsTheKnownSha256OfEmptyString(): void
     {
         $canonical = ShopnexClient::canonical('1', 'n', 'get', '/api/softochain/health', '');
@@ -51,8 +70,10 @@ final class ShopnexClientTest extends TestCase
         self::assertSame('1760000000', $h['x-sc-timestamp']);
         self::assertSame('00112233445566778899aabbccddeeff', $h['x-sc-nonce']);
         self::assertSame('idem-1', $h['idempotency-key']);
-        $expected = hash_hmac('sha256', ShopnexClient::canonical('1760000000', '00112233445566778899aabbccddeeff', 'POST', '/api/softochain/shops/shp_1/suspend', '{}'), self::SECRET);
+        $expected = hash_hmac('sha256', ShopnexClient::canonical('1760000000', '00112233445566778899aabbccddeeff', 'POST', '/api/softochain/shops/shp_1/suspend', '{}'), ShopnexClient::deriveKey(self::SECRET, 'api'));
         self::assertSame($expected, $h['x-sc-signature']);
+        self::assertSame('2', $h['x-sc-key-version'], 'signed with the derived API key (L2)');
+        self::assertNotSame(hash_hmac('sha256', ShopnexClient::canonical('1760000000', '00112233445566778899aabbccddeeff', 'POST', '/api/softochain/shops/shp_1/suspend', '{}'), self::SECRET), $h['x-sc-signature'], 'never the raw secret');
     }
 
     public function testGetSignsTheQueryStringAndSendsNoBodyOrIdempotencyKey(): void
@@ -69,7 +90,7 @@ final class ShopnexClientTest extends TestCase
         self::assertArrayNotHasKey('idempotency-key', $h);
         self::assertArrayNotHasKey('content-type', $h);
         self::assertSame(
-            hash_hmac('sha256', ShopnexClient::canonical('5', 'ab', 'GET', '/api/softochain/shops/shp_1/usage?days=7', ''), self::SECRET),
+            hash_hmac('sha256', ShopnexClient::canonical('5', 'ab', 'GET', '/api/softochain/shops/shp_1/usage?days=7', ''), ShopnexClient::deriveKey(self::SECRET, 'api')),
             $h['x-sc-signature']
         );
     }
@@ -130,7 +151,7 @@ final class ShopnexClientTest extends TestCase
 
         self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $payloadB64);
         self::assertMatchesRegularExpression('/^[A-Za-z0-9_-]+$/', $sigB64);
-        $expectedSig = rtrim(strtr(base64_encode(hash_hmac('sha256', $payloadB64, self::SECRET, true)), '+/', '-_'), '=');
+        $expectedSig = rtrim(strtr(base64_encode(hash_hmac('sha256', $payloadB64, ShopnexClient::deriveKey(self::SECRET, 'sso'), true)), '+/', '-_'), '=');
         self::assertSame($expectedSig, $sigB64);
 
         $payload = json_decode(base64_decode(strtr($payloadB64, '-_', '+/')), true);

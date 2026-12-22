@@ -19,11 +19,13 @@ class Crypto {
 	/**
 	 * 32-byte key derived from WP salts (changes if salts change; keys then need re-entry).
 	 *
-	 * @return string
+	 * @return string Key, or "" when WordPress salts are not available (then nothing is encrypted or decrypted).
 	 */
 	private static function key() {
-		$material = ( function_exists( 'wp_salt' ) ? wp_salt( 'auth' ) . wp_salt( 'secure_auth' ) : 'softochain-test-key' );
-		return hash( 'sha256', 'softochain-aib|' . $material, true );
+		if ( ! function_exists( 'wp_salt' ) ) {
+			return '';
+		}
+		return hash( 'sha256', 'softochain-aib|' . wp_salt( 'auth' ) . wp_salt( 'secure_auth' ), true );
 	}
 
 	/**
@@ -34,7 +36,7 @@ class Crypto {
 	 */
 	public static function encrypt( $plain ) {
 		$plain = (string) $plain;
-		if ( '' === $plain ) {
+		if ( '' === $plain || '' === self::key() ) {
 			return '';
 		}
 		if ( function_exists( 'sodium_crypto_secretbox' ) ) {
@@ -42,9 +44,15 @@ class Crypto {
 			$box   = sodium_crypto_secretbox( $plain, $nonce, self::key() );
 			return self::PREFIX . 's:' . base64_encode( $nonce . $box ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 		}
+		if ( ! function_exists( 'openssl_encrypt' ) ) {
+			return '';
+		}
 		$iv  = random_bytes( 12 );
 		$tag = '';
 		$ct  = openssl_encrypt( $plain, 'aes-256-gcm', self::key(), OPENSSL_RAW_DATA, $iv, $tag );
+		if ( false === $ct || 16 !== strlen( (string) $tag ) ) {
+			return ''; // Never store a token that cannot be decrypted again.
+		}
 		return self::PREFIX . 'o:' . base64_encode( $iv . $tag . $ct ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
 	}
 
@@ -56,7 +64,7 @@ class Crypto {
 	 */
 	public static function decrypt( $token ) {
 		$token = (string) $token;
-		if ( 0 !== strpos( $token, self::PREFIX ) ) {
+		if ( '' === self::key() || 0 !== strpos( $token, self::PREFIX ) ) {
 			return '';
 		}
 		$mode = substr( $token, strlen( self::PREFIX ), 1 );

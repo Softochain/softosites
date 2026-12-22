@@ -67,6 +67,9 @@ import { Route as AdminSettingsStorageRouteImport } from './routes/admin/setting
 import { Route as AdminSettingsStorefrontKeysRouteImport } from './routes/admin/settings/storefront-keys'
 import { Route as AdminSettingsTaxesRouteImport } from './routes/admin/settings/taxes'
 import { Route as AdminSettingsWebhooksRouteImport } from './routes/admin/settings/webhooks'
+import { Route as AdminVisitorsIndexRouteImport } from './routes/admin/visitors/index'
+import { Route as AdminVisitorsHistoryRouteImport } from './routes/admin/visitors/history'
+import { Route as AdminVisitorsSettingsRouteImport } from './routes/admin/visitors/settings'
 import { Route as AdminOnlineStoreEditorIdRouteImport } from './routes/admin/online-store/editor/$id'
 import { Route as AdminOnlineStoreLandingPagesIdRouteImport } from './routes/admin/online-store/landing-pages/$id'
 import { Route as AdminOnlineStoreLandingPagesNewRouteImport } from './routes/admin/online-store/landing-pages/new'
@@ -374,6 +377,21 @@ const AdminSettingsWebhooksRoute = AdminSettingsWebhooksRouteImport.update({
   path: '/webhooks',
   getParentRoute: () => AdminSettingsRouteRoute,
 } as any)
+const AdminVisitorsIndexRoute = AdminVisitorsIndexRouteImport.update({
+  id: '/visitors/',
+  path: '/visitors/',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminVisitorsHistoryRoute = AdminVisitorsHistoryRouteImport.update({
+  id: '/visitors/history',
+  path: '/visitors/history',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminVisitorsSettingsRoute = AdminVisitorsSettingsRouteImport.update({
+  id: '/visitors/settings',
+  path: '/visitors/settings',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminOnlineStoreEditorIdRoute =
   AdminOnlineStoreEditorIdRouteImport.update({
     id: '/editor/$id',
@@ -484,8 +502,11 @@ export interface FileRoutesByFullPath {
   '/admin/settings/storefront-keys': typeof AdminSettingsStorefrontKeysRoute
   '/admin/settings/taxes': typeof AdminSettingsTaxesRoute
   '/admin/settings/webhooks': typeof AdminSettingsWebhooksRoute
+  '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
+  '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
   '/admin/automations/': typeof AdminAutomationsIndexRoute
   '/admin/online-store/': typeof AdminOnlineStoreIndexRoute
+  '/admin/visitors/': typeof AdminVisitorsIndexRoute
   '/admin/online-store/editor/$id': typeof AdminOnlineStoreEditorIdRoute
   '/admin/online-store/landing-pages/$id': typeof AdminOnlineStoreLandingPagesIdRoute
   '/admin/online-store/landing-pages/new': typeof AdminOnlineStoreLandingPagesNewRoute
@@ -551,8 +572,11 @@ export interface FileRoutesByTo {
   '/admin/settings/storefront-keys': typeof AdminSettingsStorefrontKeysRoute
   '/admin/settings/taxes': typeof AdminSettingsTaxesRoute
   '/admin/settings/webhooks': typeof AdminSettingsWebhooksRoute
+  '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
+  '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
   '/admin/automations': typeof AdminAutomationsIndexRoute
   '/admin/online-store': typeof AdminOnlineStoreIndexRoute
+  '/admin/visitors': typeof AdminVisitorsIndexRoute
   '/admin/online-store/editor/$id': typeof AdminOnlineStoreEditorIdRoute
   '/admin/online-store/landing-pages/$id': typeof AdminOnlineStoreLandingPagesIdRoute
   '/admin/online-store/landing-pages/new': typeof AdminOnlineStoreLandingPagesNewRoute
@@ -621,8 +645,11 @@ export interface FileRoutesById {
   '/admin/settings/storefront-keys': typeof AdminSettingsStorefrontKeysRoute
   '/admin/settings/taxes': typeof AdminSettingsTaxesRoute
   '/admin/settings/webhooks': typeof AdminSettingsWebhooksRoute
+  '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
+  '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
   '/admin/automations/': typeof AdminAutomationsIndexRoute
   '/admin/online-store/': typeof AdminOnlineStoreIndexRoute
+  '/admin/visitors/': typeof AdminVisitorsIndexRoute
   '/admin/online-store/editor/$id': typeof AdminOnlineStoreEditorIdRoute
   '/admin/online-store/landing-pages/$id': typeof AdminOnlineStoreLandingPagesIdRoute
   '/admin/online-store/landing-pages/new': typeof AdminOnlineStoreLandingPagesNewRoute
@@ -692,8 +719,11 @@ export interface FileRouteTypes {
     | '/admin/settings/storefront-keys'
     | '/admin/settings/taxes'
     | '/admin/settings/webhooks'
+    | '/admin/visitors/history'
+    | '/admin/visitors/settings'
     | '/admin/automations/'
     | '/admin/online-store/'
+    | '/admin/visitors/'
     | '/admin/online-store/editor/$id'
     | '/admin/online-store/landing-pages/$id'
     | '/admin/online-store/landing-pages/new'
@@ -759,8 +789,11 @@ export interface FileRouteTypes {
     | '/admin/settings/storefront-keys'
     | '/admin/settings/taxes'
     | '/admin/settings/webhooks'
+    | '/admin/visitors/history'
+    | '/admin/visitors/settings'
     | '/admin/automations'
     | '/admin/online-store'
+    | '/admin/visitors'
     | '/admin/online-store/editor/$id'
     | '/admin/online-store/landing-pages/$id'
     | '/admin/online-store/landing-pages/new'
@@ -828,8 +861,11 @@ export interface FileRouteTypes {
     | '/admin/settings/storefront-keys'
     | '/admin/settings/taxes'
     | '/admin/settings/webhooks'
+    | '/admin/visitors/history'
+    | '/admin/visitors/settings'
     | '/admin/automations/'
     | '/admin/online-store/'
+    | '/admin/visitors/'
     | '/admin/online-store/editor/$id'
     | '/admin/online-store/landing-pages/$id'
     | '/admin/online-store/landing-pages/new'
@@ -1257,6 +1293,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSettingsWebhooksRouteImport
       parentRoute: typeof AdminSettingsRouteRoute
     }
+    '/admin/visitors/': {
+      id: '/admin/visitors/'
+      path: '/visitors'
+      fullPath: '/admin/visitors/'
+      preLoaderRoute: typeof AdminVisitorsIndexRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/visitors/history': {
+      id: '/admin/visitors/history'
+      path: '/visitors/history'
+      fullPath: '/admin/visitors/history'
+      preLoaderRoute: typeof AdminVisitorsHistoryRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/visitors/settings': {
+      id: '/admin/visitors/settings'
+      path: '/visitors/settings'
+      fullPath: '/admin/visitors/settings'
+      preLoaderRoute: typeof AdminVisitorsSettingsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/online-store/editor/$id': {
       id: '/admin/online-store/editor/$id'
       path: '/editor/$id'
@@ -1545,7 +1602,10 @@ interface AdminRouteRouteChildren {
   AdminAutomationsNewRoute: typeof AdminAutomationsNewRoute
   AdminInviteIdRoute: typeof AdminInviteIdRoute
   AdminOauthAuthorizeRoute: typeof AdminOauthAuthorizeRoute
+  AdminVisitorsHistoryRoute: typeof AdminVisitorsHistoryRoute
+  AdminVisitorsSettingsRoute: typeof AdminVisitorsSettingsRoute
   AdminAutomationsIndexRoute: typeof AdminAutomationsIndexRoute
+  AdminVisitorsIndexRoute: typeof AdminVisitorsIndexRoute
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
@@ -1571,7 +1631,10 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminAutomationsNewRoute: AdminAutomationsNewRoute,
   AdminInviteIdRoute: AdminInviteIdRoute,
   AdminOauthAuthorizeRoute: AdminOauthAuthorizeRoute,
+  AdminVisitorsHistoryRoute: AdminVisitorsHistoryRoute,
+  AdminVisitorsSettingsRoute: AdminVisitorsSettingsRoute,
   AdminAutomationsIndexRoute: AdminAutomationsIndexRoute,
+  AdminVisitorsIndexRoute: AdminVisitorsIndexRoute,
 }
 
 const AdminRouteRouteWithChildren = AdminRouteRoute._addFileChildren(

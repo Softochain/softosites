@@ -803,7 +803,7 @@ class History {
 			'input'   => $input,
 		);
 		self::arm_crash_save();
-		$error     = null;
+		$error = null;
 		try {
 			$result = call_user_func( $fn );
 		} catch ( \Throwable $e ) {
@@ -818,6 +818,10 @@ class History {
 			self::save_entry( $id, $ability, $input, $rec['changes'], $failed ? 'partial' : 'done' );
 			if ( is_array( $result ) ) {
 				$result['history_id'] = $id;
+			} elseif ( is_wp_error( $result ) ) {
+				$data               = (array) $result->get_error_data();
+				$data['history_id'] = $id;
+				$result->add_data( $data );
 			}
 		} else {
 			self::save_audit( $id, $ability, $input, $failed ? 'error' : 'ok', $failed ? $result->get_error_message() : '' );

@@ -1,6 +1,6 @@
 // Tables of the SoftoChain platform layer (PLAN items A1-A6). Core's `shops` table is untouched: a shop is "managed by
 // SoftoChain" when it has a row in softochain_shops, and every other shop (single mode, the default shop) is unaffected.
-import { integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex } from 'drizzle-orm/pg-core'
 import { shops, user } from '@shopnex/core/schema'
 
 export const SHOP_STATUSES = ['trial', 'active', 'suspended', 'expired', 'deleted'] as const
@@ -48,7 +48,12 @@ export const softochainShops = pgTable(
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
-  (t) => [uniqueIndex('softochain_shops_project_no_idx').on(t.projectNo)],
+  (t) => [
+    uniqueIndex('softochain_shops_project_no_idx').on(t.projectNo),
+    // L5: the sweeper's scans (ended trials, unpaid previews past their grace period, terminated shops due for purge)
+    index('softochain_shops_status_trial_ends_idx').on(t.status, t.trialEndsAt),
+    index('softochain_shops_status_purge_after_idx').on(t.status, t.purgeAfter),
+  ],
 )
 export type SoftochainShop = typeof softochainShops.$inferSelect
 
@@ -79,7 +84,11 @@ export const softochainUsage = pgTable(
     aiInputTokens: integer('ai_input_tokens').notNull().default(0),
     aiOutputTokens: integer('ai_output_tokens').notNull().default(0),
   },
-  (t) => [primaryKey({ columns: [t.shopId, t.day] })],
+  (t) => [
+    primaryKey({ columns: [t.shopId, t.day] }),
+    // L5: pruning old days without a full scan
+    index('softochain_usage_day_idx').on(t.day),
+  ],
 )
 
 // Replay protection for signed provisioning calls: a nonce is refused for 10 minutes after first use

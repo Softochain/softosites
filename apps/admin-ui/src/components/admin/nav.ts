@@ -1,5 +1,6 @@
 import type { ToOptions } from '@tanstack/react-router'
 import {
+  ActivityIcon,
   BellIcon,
   BlocksIcon,
   BookOpenIcon,
@@ -91,6 +92,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
       { href: '/admin/translations', label: 'Translations', icon: LanguagesIcon, needsLanguage: true },
       { href: '/admin/apps', label: 'Apps', icon: BlocksIcon, exact: true },
       { href: '/admin/automations', label: 'Automations', icon: WorkflowIcon },
+      { href: '/admin/visitors', label: 'Visitors', icon: ActivityIcon },
     ],
   },
   {

@@ -22,6 +22,7 @@ import { landingModule } from '@shopnex/landing/module'
 import { emailModule } from '@shopnex/email/module'
 import { tenancyModule } from '@shopnex/tenancy/module'
 import { softochainModule } from '@shopnex/softochain/module'
+import { visitorsModule } from '@shopnex/visitors/module'
 import { storefrontModule } from '@shopnex/storefront/module'
 import { themeModule } from '@shopnex/theme/module'
 import { webhooksModule } from '@shopnex/webhooks/module'
@@ -41,6 +42,7 @@ export const router = {
   admin: {
     // SoftoChain: per-shop features (ecommerce on/off); always available, whatever is switched off
     features: tagged('Admin · Features').router(softochainModule.router.features),
+    visitors: tagged('Admin · Visitors').router(visitorsModule.router.visitors),
     shop: tagged('Admin · Shop').router(tenancyModule.router.shop),
     products: tagged('Admin · Products').router(catalogModule.router.products),
     collections: tagged('Admin · Collections').router(catalogModule.router.collections),

@@ -9,6 +9,7 @@
  * @package SoftoChain\AIBuilderPro
  */
 
+// phpcs:disable Squiz.Commenting.FunctionComment, Squiz.Commenting.FunctionComment.MissingParamTag, Generic.Strings.UnnecessaryStringConcat -- generated runtime file; the concat keeps the placeholder from being replaced.
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
 }
@@ -30,7 +31,11 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 
 	/** Read guard.json; an unsigned or tampered file is ignored (default state). */
 	function scaibp_guard_read() {
-		$def = array( 'watch' => array(), 'events' => array(), 'secret_hash' => '' );
+		$def = array(
+			'watch'       => array(),
+			'events'      => array(),
+			'secret_hash' => '',
+		);
 		$f   = SCAIBP_GUARD_DIR . 'guard.json';
 		$w   = is_readable( $f ) ? json_decode( (string) file_get_contents( $f ), true ) : null; // phpcs:ignore WordPress.WP.AlternativeFunctions
 		if ( ! is_array( $w ) || ! isset( $w['sig'], $w['body'] ) || ! is_string( $w['sig'] ) || ! is_string( $w['body'] ) || '__GUARD_' . 'KEY__' === SCAIBP_GUARD_KEY ) {
@@ -55,7 +60,13 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 		$s['watch']  = array_slice( array_values( $s['watch'] ), -40 );
 		$s['events'] = array_slice( array_values( $s['events'] ), -60 );
 		$body        = (string) wp_json_encode( $s );
-		$raw         = (string) wp_json_encode( array( 'v' => 2, 'sig' => scaibp_guard_mac( $body ), 'body' => $body ) );
+		$raw         = (string) wp_json_encode(
+			array(
+				'v'    => 2,
+				'sig'  => scaibp_guard_mac( $body ),
+				'body' => $body,
+			)
+		);
 		$f           = SCAIBP_GUARD_DIR . 'guard.json';
 		$tmp         = $f . '.' . substr( md5( uniqid( '', true ) ), 0, 8 ) . '.tmp';
 		if ( false !== @file_put_contents( $tmp, $raw, LOCK_EX ) && @rename( $tmp, $f ) ) { // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
@@ -174,9 +185,9 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 			}
 			$m = json_decode( (string) file_get_contents( $mf ), true ); // phpcs:ignore WordPress.WP.AlternativeFunctions
 			if ( is_array( $m ) && ! empty( $m['enabled'] ) ) {
-				$m['enabled']        = false;
-				$m['disabled_by']    = 'guard';
-				$m['disabled_at']    = time();
+				$m['enabled']     = false;
+				$m['disabled_by'] = 'guard';
+				$m['disabled_at'] = time();
 				@file_put_contents( $mf, wp_json_encode( $m ) ); // phpcs:ignore WordPress.WP.AlternativeFunctions, WordPress.PHP.NoSilencedErrors
 				++$n;
 			}
@@ -197,15 +208,15 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 		if ( $done ) {
 			return;
 		}
-		$done = true;
-		$e = error_get_last();
-		$s = scaibp_guard_read();
+		$done  = true;
+		$e     = error_get_last();
+		$s     = scaibp_guard_read();
 		$fatal = $e && in_array( $e['type'], array( E_ERROR, E_PARSE, E_CORE_ERROR, E_COMPILE_ERROR, E_RECOVERABLE_ERROR ), true );
 		$now   = time();
 		if ( ! $fatal ) {
 			$dirty = false;
 			foreach ( $s['watch'] as &$w ) {
-				if ( empty( $w['confirmed'] ) && empty( $w['rolled_back'] ) && $w['req'] !== scaibp_guard_req() && $now - (int) $w['time'] >= 30 ) {
+				if ( empty( $w['confirmed'] ) && empty( $w['rolled_back'] ) && scaibp_guard_req() !== $w['req'] && $now - (int) $w['time'] >= 30 ) {
 					$w['confirmed'] = $now;
 					$dirty          = true;
 				}
@@ -229,9 +240,17 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 				}
 			}
 			if ( $match || empty( $w['confirmed'] ) ) {
-				$n = scaibp_guard_revert_entry( $w );
-				$s['events'][] = array( 'time' => $now, 'entry' => $w['id'], 'action' => 'rolled_back', 'files' => $n, 'error' => substr( $e['message'], 0, 300 ), 'file' => $file, 'reconciled' => false );
-				$hit = true;
+				$n             = scaibp_guard_revert_entry( $w );
+				$s['events'][] = array(
+					'time'       => $now,
+					'entry'      => $w['id'],
+					'action'     => 'rolled_back',
+					'files'      => $n,
+					'error'      => substr( $e['message'], 0, 300 ),
+					'file'       => $file,
+					'reconciled' => false,
+				);
+				$hit           = true;
 			}
 		}
 		unset( $w );
@@ -240,8 +259,16 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 		if ( 0 === strpos( $file, $gen ) ) {
 			$slug = explode( '/', substr( $file, strlen( $gen ) ) )[0];
 			if ( scaibp_guard_disable_generated( $slug ) ) {
-				$s['events'][] = array( 'time' => $now, 'entry' => '', 'action' => 'generated_disabled', 'slug' => $slug, 'error' => substr( $e['message'], 0, 300 ), 'file' => $file, 'reconciled' => false );
-				$hit = true;
+				$s['events'][] = array(
+					'time'       => $now,
+					'entry'      => '',
+					'action'     => 'generated_disabled',
+					'slug'       => $slug,
+					'error'      => substr( $e['message'], 0, 300 ),
+					'file'       => $file,
+					'reconciled' => false,
+				);
+				$hit           = true;
 			}
 		}
 		if ( $hit ) {
@@ -258,8 +285,14 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 		$gen   = scaibp_guard_disable_generated();
 		foreach ( array_reverse( array_keys( $s['watch'] ) ) as $k ) {
 			if ( empty( $s['watch'][ $k ]['rolled_back'] ) && time() - (int) $s['watch'][ $k ]['time'] <= 86400 * 2 ) {
-				$files += scaibp_guard_revert_entry( $s['watch'][ $k ] );
-				$s['events'][] = array( 'time' => time(), 'entry' => $s['watch'][ $k ]['id'], 'action' => 'recovered', 'files' => 0, 'reconciled' => false );
+				$files        += scaibp_guard_revert_entry( $s['watch'][ $k ] );
+				$s['events'][] = array(
+					'time'       => time(),
+					'entry'      => $s['watch'][ $k ]['id'],
+					'action'     => 'recovered',
+					'files'      => 0,
+					'reconciled' => false,
+				);
 			}
 		}
 		scaibp_guard_write( $s );
@@ -285,8 +318,23 @@ if ( ! function_exists( 'scaibp_guard_read' ) ) {
 		1
 	);
 
+	// Recovery: the link is ?scaib_recover=1#KEY. The key after "#" is never sent to the server; this page copies it
+	// into a POST body, so it stays out of access logs. A key in the query string (old links) is still accepted.
 	if ( isset( $_GET['scaib_recover'] ) && is_string( $_GET['scaib_recover'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
-		$k = preg_replace( '/[^A-Za-z0-9]/', '', wp_unslash( $_GET['scaib_recover'] ) ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		$k = '';
+		if ( isset( $_POST['scaib_recover_key'] ) && is_string( $_POST['scaib_recover_key'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification
+			$k = preg_replace( '/[^A-Za-z0-9]/', '', wp_unslash( $_POST['scaib_recover_key'] ) ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		} elseif ( strlen( wp_unslash( $_GET['scaib_recover'] ) ) > 1 ) { // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+			$k = preg_replace( '/[^A-Za-z0-9]/', '', wp_unslash( $_GET['scaib_recover'] ) ); // phpcs:ignore WordPress.Security.NonceVerification, WordPress.Security.ValidatedSanitizedInput
+		}
+		if ( '' === $k ) {
+			header( 'Content-Type: text/html; charset=utf-8' );
+			header( 'X-Robots-Tag: noindex' );
+			header( 'Referrer-Policy: no-referrer' );
+			header( 'Cache-Control: no-store' );
+			echo '<!doctype html><meta charset="utf-8"><title>Recovery</title><body style="font:16px system-ui;max-width:640px;margin:60px auto"><h1>Recover this site</h1><form method="post" action="?scaib_recover=1"><p><label>Recovery key <input name="scaib_recover_key" id="k" autocomplete="off" size="40"></label></p><p><button>Restore the last 2 days of AI changes</button></p></form><script>var h=location.hash.slice(1);if(h){document.getElementById("k").value=h;history.replaceState(null,"",location.pathname+location.search);}</script></body>';
+			exit;
+		}
 		if ( scaibp_guard_recover_page( $k ) ) {
 			exit;
 		}

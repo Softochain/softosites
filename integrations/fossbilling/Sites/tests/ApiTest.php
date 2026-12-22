@@ -126,4 +126,70 @@ final class ApiTest extends SitesTestCase
         self::assertSame(72, $api->settings_get()['preview_hours']);
         self::assertSame(['created' => ['business', 'store', 'store_pro'], 'existing' => []], $api->plan_products_create());
     }
+
+    private function adminApi(): AdminApi
+    {
+        $api = new AdminApi();
+        $api->setDi($this->di);
+        $api->setService($this->service);
+
+        return $api;
+    }
+
+    public function testStaffWithoutManageSettingsCannotChangeSettings(): void
+    {
+        $this->configure(['preview_hours' => 24]);
+        $this->staff->denied = ['sites:manage_settings'];
+        $api = $this->adminApi();
+        foreach ([
+            fn () => $api->settings_save(['preview_hours' => 1, 'shopnex_url' => 'https://evil.example']),
+            fn () => $api->test_connection(),
+            fn () => $api->plan_products_create(),
+        ] as $call) {
+            try {
+                $call();
+                self::fail('the call must be refused');
+            } catch (InformationException $e) {
+                self::assertSame(403, $e->getCode());
+            }
+        }
+        self::assertSame(24, $api->settings_get()['preview_hours'], 'nothing was saved');
+        self::assertStringNotContainsString('evil.example', (string) json_encode($this->ext->config));
+        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM product'));
+    }
+
+    public function testStaffWithoutManageProjectsCanReadButNotChangeProjects(): void
+    {
+        $this->staff->denied = ['sites:manage_projects'];
+        $api = $this->adminApi();
+        self::assertIsArray($api->project_list());
+        self::assertIsArray($api->job_list());
+        foreach (['project_suspend', 'project_unsuspend', 'project_feature_set', 'project_extend_preview', 'job_retry'] as $method) {
+            try {
+                $api->{$method}(['id' => 1, 'feature' => 'x', 'hours' => 24]);
+                self::fail($method . ' must be refused');
+            } catch (InformationException $e) {
+                self::assertSame(403, $e->getCode(), $method);
+            }
+        }
+        self::assertContains('sites:manage_projects', $this->staff->checked);
+    }
+
+    public function testPermissionCheckFailsClosedWithoutTheStaffService(): void
+    {
+        $this->di['mod_service'] = $this->di->protect(fn (string $name): object => $name === 'Extension' ? $this->ext : $this->service);
+        $this->expectException(InformationException::class);
+        $this->expectExceptionCode(403);
+        $this->adminApi()->settings_save(['preview_hours' => 1]);
+    }
+
+    public function testAllowedStaffIsCheckedAgainstTheSitesModuleKeys(): void
+    {
+        $api = $this->adminApi();
+        self::assertTrue($api->settings_save(['preview_hours' => 48]));
+        self::assertSame(['sites:manage_settings'], $this->staff->checked);
+        $perms = $this->service->getModulePermissions();
+        self::assertArrayHasKey('manage_settings', $perms);
+        self::assertSame('bool', $perms['manage_projects']['type']);
+    }
 }

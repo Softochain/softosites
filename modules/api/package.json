@@ -52,6 +52,7 @@
     "@shopnex/storefront": "workspace:*",
     "@shopnex/storefront-sdk": "workspace:*",
     "@shopnex/tenancy": "workspace:*",
+    "@shopnex/visitors": "workspace:*",
     "@shopnex/theme": "workspace:*",
     "@shopnex/webhooks": "workspace:*",
     "drizzle-orm": "catalog:",

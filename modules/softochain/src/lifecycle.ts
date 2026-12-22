@@ -7,9 +7,10 @@ import { channelService } from '@shopnex/channels'
 import { seedDefaultMenu } from '@shopnex/content'
 import { apiTokens, shops, type Shop } from '@shopnex/core/schema'
 import { db, type Conn } from '@shopnex/db'
+import { fileService, type StoredObject } from '@shopnex/files'
 import { isSubdomainSlug, subdomainUrl, ROOT_DOMAIN, withStorefrontUrl } from '@shopnex/tenancy'
 import { shopDomains } from '@shopnex/tenancy/schema'
-import { PURGE_AFTER_DAYS } from './config'
+import { PURGE_AFTER_DAYS, previewPurgeDays, USAGE_KEEP_DAYS } from './config'
 import { attachDomain } from './domains'
 import { FieldError } from './errors'
 import { featureView, validateCategory, type FeatureView } from './features'
@@ -126,6 +127,19 @@ export async function toView(conn: Conn, shop: Shop, sc: SoftochainShop, now = n
 export async function getView(conn: Conn, shopId: string, now = new Date()) {
   const { shop, sc } = await load(conn, shopId)
   return toView(conn, shop, sc, now)
+}
+
+/**
+ * The shop made for a FOSSBilling project number (M3). FOSSBilling uses it to reconcile a create whose answer it never
+ * got (a timeout): the shop either exists under this number or it does not. NOT_FOUND when there is none.
+ */
+export async function getViewByProjectNo(conn: Conn, projectNo: number, now = new Date()) {
+  if (!Number.isInteger(projectNo) || projectNo < 1 || projectNo > 2_000_000_000) {
+    throw new FieldError('VALIDATION_FAILED', 'project_no is invalid', { project_no: 'invalid' })
+  }
+  const [row] = await conn.select({ shopId: softochainShops.shopId }).from(softochainShops).where(eq(softochainShops.projectNo, projectNo))
+  if (!row) throw new FieldError('NOT_FOUND', 'Shop not found')
+  return getView(conn, row.shopId, now)
 }
 
 function validateCreate(input: CreatePreviewInput) {
@@ -292,6 +306,21 @@ export async function terminate(shopId: string, now = new Date()): Promise<ShopV
   })
 }
 
+/**
+ * Undoes a termination while the data is still there (M4: FOSSBilling uncancelled the order). The shop goes back to
+ * active when it had been paid for, else to its trial (or expired when the trial has run out). Tokens and sessions
+ * revoked at termination stay revoked. Restoring a shop that is not deleted changes nothing; a purged shop is NOT_FOUND.
+ */
+export async function restore(shopId: string, now = new Date()): Promise<ShopView> {
+  return db.transaction(async (tx) => {
+    const { shop, sc } = await load(tx, shopId)
+    if (sc.status !== 'deleted') return toView(tx, shop, sc, now)
+    const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
+    const next = await touch(tx, shopId, { status, terminatedAt: null, purgeAfter: null, suspendedAt: null })
+    return toView(tx, shop, next, now)
+  })
+}
+
 /** Revokes every live API token of the shop and ends the staff sessions whose active shop it is */
 export async function revokeAccess(conn: Conn, shopId: string, now = new Date()) {
   const tokens = await conn
@@ -333,9 +362,29 @@ export async function deletePreview(shopId: string, now = new Date()) {
     if (effectiveStatus(sc, now) !== 'trial' && effectiveStatus(sc, now) !== 'expired') {
       throw new FieldError('CONFLICT', 'Only a preview can be deleted; terminate a live shop instead')
     }
-    await tx.delete(shops).where(eq(shops.id, shopId))
+    return purgeShop(tx, shopId)
+  }).then(async (purged) => {
+    await deleteStorage(purged)
     return { ok: true as const }
   })
+}
+
+type Purged = { shopId: string; objects: StoredObject[] }
+
+/** Deletes a shop with everything that cascades from it, and returns its stored files for deleteStorage (M7) */
+async function purgeShop(conn: Conn, shopId: string): Promise<Purged> {
+  const objects = await fileService.storedObjects(shopId, conn)
+  await conn.delete(shops).where(eq(shops.id, shopId))
+  return { shopId, objects }
+}
+
+/** After the database delete is committed: the uploaded files of purged shops (M7; they used to stay on disk forever) */
+export async function deleteStorage(purged: Purged | Purged[]) {
+  let failed = 0
+  for (const p of Array.isArray(purged) ? purged : [purged]) {
+    failed += (await fileService.deleteStoredObjects(p.shopId, p.objects)).failed
+  }
+  return failed
 }
 
 /** Writes `expired` on trials that ran out. Returns how many. Active shops and live trials are untouched. */
@@ -354,8 +403,33 @@ export async function purgeTerminated(conn: Conn = db, now = new Date()) {
     .select({ shopId: softochainShops.shopId })
     .from(softochainShops)
     .where(and(eq(softochainShops.status, 'deleted'), lt(softochainShops.purgeAfter, now)))
-  for (const { shopId } of due) await conn.delete(shops).where(eq(shops.id, shopId))
-  return due.length
+  const purged: Purged[] = []
+  for (const { shopId } of due) purged.push(await purgeShop(conn, shopId))
+  return purged
+}
+
+/**
+ * M7: removes unpaid previews whose trial ended more than previewPurgeDays() ago (they used to stay forever). Only
+ * `expired` shops: a paid, suspended or deleted shop never matches. Returns the purged shops for deleteStorage.
+ */
+export async function purgeExpiredPreviews(conn: Conn = db, now = new Date()) {
+  const cutoff = new Date(now.getTime() - previewPurgeDays() * DAY)
+  const due = await conn
+    .select({ shopId: softochainShops.shopId })
+    .from(softochainShops)
+    .where(and(eq(softochainShops.status, 'expired'), lt(softochainShops.trialEndsAt, cutoff)))
+  const purged: Purged[] = []
+  for (const { shopId } of due) purged.push(await purgeShop(conn, shopId))
+  return purged
+}
+
+/** M7: drops per-shop AI usage days older than USAGE_KEEP_DAYS. Returns how many rows. */
+export async function pruneUsage(conn: Conn = db, now = new Date()) {
+  const rows = await conn
+    .delete(softochainUsage)
+    .where(lt(softochainUsage.day, today(new Date(now.getTime() - USAGE_KEEP_DAYS * DAY))))
+    .returning({ day: softochainUsage.day })
+  return rows.length
 }
 
 const today = (now: Date) => now.toISOString().slice(0, 10)

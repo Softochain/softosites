@@ -1,5 +1,6 @@
 // Single sign-on from FOSSBilling (A4). Contract: docs/softochain/contracts/provisioning-api.md §5.
-//   token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(secret, base64url(payload_json)))
+//   token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(key, base64url(payload_json)))
+//   key     = the SSO key derived from the shared secret (keys.ts, L2); the raw secret only from older modules
 //   payload = { shop_id, ref, email, name, role, iat, exp, jti }      exp - iat = 60
 // The person signed in is always the shop's bound owner (C1): the user bound to the shop's owner_ref. A token whose ref
 // differs from the shop's owner is refused, and a user is never picked by email alone.
@@ -9,19 +10,24 @@ import { auth } from '@shopnex/auth'
 import { db, type Conn } from '@shopnex/db'
 import { shops } from '@shopnex/core/schema'
 import { shopMembers } from '@shopnex/tenancy/schema'
+import { createLogger } from '@shopnex/log'
 import { SSO_LIFETIME_SECONDS } from './config'
+import { deriveKey, verificationKeys, type VerificationKey } from './keys'
 import { IdentityConflict, makeOwner, resolveOwner, userForRef } from './owner'
 import { base64url, fromBase64url, safeEqualHex } from './signing'
 import { softochainShops, softochainSsoTokens } from './softochain.schema'
 
 export type SsoPayload = { shop_id: string; ref?: string | null; email: string; name?: string; role?: string; iat: number; exp: number; jti: string }
 
-/** Makes a token (FOSSBilling does this in PHP; here for tests and local tools) */
-export function makeSsoToken(secret: string, payload: SsoPayload) {
+/** Makes a token (FOSSBilling does this in PHP; here for tests and local tools). `legacy` signs with the raw secret. */
+export function makeSsoToken(secret: string, payload: SsoPayload, options: { legacy?: boolean } = {}) {
   const body = base64url(JSON.stringify(payload))
-  const mac = createHmac('sha256', secret).update(body).digest('base64url')
+  const mac = createHmac('sha256', options.legacy ? secret : deriveKey(secret, 'sso')).update(body).digest('base64url')
   return `${body}.${mac}`
 }
+
+const log = createLogger('softochain')
+const keysFor = (secret: string | readonly VerificationKey[]) => (typeof secret === 'string' ? verificationKeys('sso', { secrets: [secret] }) : secret)
 
 export class SsoError extends Error {
   constructor(readonly reason: string) {
@@ -29,12 +35,20 @@ export class SsoError extends Error {
   }
 }
 
-/** Checks signature, shape, lifetime and expiry. Throws SsoError (a reason for the log, never shown to the visitor). */
-export function verifySsoToken(secret: string, token: string, now = new Date()): SsoPayload {
+/**
+ * Checks signature, shape, lifetime and expiry. Throws SsoError (a reason for the log, never shown to the visitor).
+ * `secret` is one shared secret (its derived key, and the raw secret while legacy signatures are on) or the exact keys.
+ */
+export function verifySsoToken(secret: string | readonly VerificationKey[], token: string, now = new Date()): SsoPayload {
   const parts = token.split('.')
   if (parts.length !== 2 || !parts[0] || !parts[1]) throw new SsoError('malformed')
-  const expected = createHmac('sha256', secret).update(parts[0]).digest('base64url')
-  if (!safeEqualHex(expected, parts[1])) throw new SsoError('bad_signature')
+  let match: VerificationKey | undefined
+  for (const candidate of keysFor(secret)) {
+    const expected = createHmac('sha256', candidate.key).update(parts[0]).digest('base64url')
+    if (safeEqualHex(expected, parts[1]) && !match) match = candidate
+  }
+  if (!match) throw new SsoError('bad_signature')
+  if (match.legacy) log.warn('softochain sso: token signed with the raw shared secret (update the FOSSBilling module, then set SOFTOCHAIN_LEGACY_SIGNATURES=off)')
   let payload: SsoPayload
   try {
     payload = JSON.parse(fromBase64url(parts[0]).toString('utf8')) as SsoPayload
@@ -95,7 +109,7 @@ export async function spendJti(conn: Conn, jti: string, exp: number, now = new D
 }
 
 /** Verifies the token and signs the person in. Returns where to send them and the cookie. */
-export async function ssoLogin(secret: string, token: string, next: string | null, now = new Date()) {
+export async function ssoLogin(secret: string | readonly VerificationKey[], token: string, next: string | null, now = new Date()) {
   const payload = verifySsoToken(secret, token, now)
   const [row] = await db
     .select({ slug: shops.slug, status: softochainShops.status, ownerRef: softochainShops.ownerRef, ownerUserId: softochainShops.ownerUserId })
