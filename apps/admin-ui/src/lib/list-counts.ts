@@ -1,5 +1,5 @@
 import { collectionService, productService } from '@shopnex/catalog'
-import { menuService, pageService } from '@shopnex/content'
+import { blogService, menuService, pageService } from '@shopnex/content'
 import { customerService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
 import { orderService } from '@shopnex/orders'
@@ -10,7 +10,17 @@ import { useEffect } from 'react'
 import { adminFn } from '@/lib/server-fn'
 
 /** The lists that know how many rows they have before they load (the `countKey` of a DataTable) */
-export const LIST_KEYS = ['products', 'collections', 'customers', 'discounts', 'orders', 'pages', 'menus'] as const
+export const LIST_KEYS = [
+  'products',
+  'collections',
+  'customers',
+  'discounts',
+  'orders',
+  'pages',
+  'menus',
+  'blogPosts',
+  'blogCategories',
+] as const
 export type ListKey = (typeof LIST_KEYS)[number]
 export type ListCounts = Partial<Record<ListKey, number>>
 
@@ -27,6 +37,8 @@ export const listKeyForPath = (pathname: string): ListKey | undefined =>
     '/admin/orders': 'orders',
     '/admin/online-store/pages': 'pages',
     '/admin/online-store/navigation': 'menus',
+    '/admin/online-store/blog': 'blogPosts',
+    '/admin/online-store/blog/categories': 'blogCategories',
   })[pathname.replace(/\/$/, '')] as ListKey | undefined
 
 // Counts of the lists asked for, up to PAGE_SIZE each. The page that is loading asks for its own list only; the
@@ -42,6 +54,8 @@ export const getListCounts = adminFn
       discounts: async () => (await discountService.list(shopId, db)).length,
       pages: async () => (await pageService.list(shopId, db)).length,
       menus: async () => (await menuService.list(shopId, db)).length,
+      blogPosts: async () => (await blogService.list(shopId, db)).length,
+      blogCategories: async () => (await blogService.listCategories(shopId, db)).length,
     }
     const entries = await Promise.all(keys.map(async (key) => [key, await count[key]()] as const))
     return Object.fromEntries(entries)

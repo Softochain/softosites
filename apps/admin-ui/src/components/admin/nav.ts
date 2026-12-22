@@ -17,6 +17,7 @@ import {
   MailIcon,
   MegaphoneIcon,
   MenuIcon,
+  NewspaperIcon,
   NotebookTextIcon,
   PackageIcon,
   PercentIcon,
@@ -86,6 +87,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
         // The item itself is the theme page (with the picker and editor); these are its other pages
         children: [
           { href: '/admin/online-store/pages', label: 'Pages', icon: NotebookTextIcon },
+          { href: '/admin/online-store/blog', label: 'Blog', icon: NewspaperIcon },
           { href: '/admin/online-store/navigation', label: 'Navigation', icon: MenuIcon },
           { href: '/admin/online-store/landing-pages', label: 'Landing pages', icon: MegaphoneIcon },
         ],
