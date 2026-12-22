@@ -137,6 +137,10 @@ ecommerce routes answer `404`.
 repeat with the same key returns the first response).
 
 ### GET `/shops/{shop_id}` → shop object
+### GET `/shops/by-project/{project_no}` → shop object, or `404 not_found` when no shop has this project number
+Added 2026-12-22 (M3). FOSSBilling uses it to reconcile a create whose answer it never got (timeout, lost response): ten
+minutes later it looks the number up and deletes the shop when it is still a preview (`DELETE /shops/{shop_id}`); a shop in
+any other status is left alone and reported to staff. It also links a paid project that has no shop id to its shop.
 ### POST `/shops/{shop_id}/claim` — attach a guest shop to an owner
 Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 
@@ -149,6 +153,7 @@ Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 ### POST `/shops/{shop_id}/suspend` → shop object (status `suspended`; storefront shows the friendly "renew" page, data kept)
 ### POST `/shops/{shop_id}/unsuspend` → shop object (status `active`)
 ### POST `/shops/{shop_id}/terminate` → shop object (status `deleted`; data purged after 30 days by ShopNex)
+### POST `/shops/{shop_id}/restore` → shop object — undo a termination (FOSSBilling order uncancelled). Status becomes `active` if the shop was ever activated, else `trial` (or `expired` once the trial is over); the purge is cancelled. A shop that is not `deleted` is returned unchanged; a purged shop is `404 not_found`. Tokens revoked at termination stay revoked.
 ### POST `/shops/{shop_id}/plan` — change plan
 `{ "plan": "store_pro" }` → shop object.
 ### POST `/shops/{shop_id}/extend-preview`
@@ -227,6 +232,8 @@ session client id and uses its own stored `shopnex_shop_id`.
 - `GET /api/tls/domains?token=<TLS_ASK_TOKEN>` (or header `x-sync-token`) -> `{"domains":[{"domain":"rongbazar.com","shop_id":"shp_…","status":"live|suspended"}]}`,
   sorted, `Cache-Control: no-store`. `503` when `TLS_ASK_TOKEN` is not set (no token, no list), `401` on a wrong token. It is meant
   for loopback (`127.0.0.1:3001`); nginx answers `404` for `/api/tls/` and `/api/softochain/` on shop and customer hosts.
+  On the platform host, `/api/softochain/` is open only to `PROVISION_ALLOW_IPS` (loopback and the server's own IP; `403`
+  otherwise), a second layer behind the HMAC signature.
 - `GET /api/tls/allowed?domain=` (Caddy on-demand TLS) still exists for the optional Caddy setup.
 - The A record to show customers is the server's public IP (`SOFTOCHAIN_SERVER_IP`, 156.67.26.202 for the existing server); the
   TXT record is unchanged (section 4, domains).

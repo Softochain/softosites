@@ -44,6 +44,25 @@ final class FakeExtension
     }
 }
 
+/** Stands in for the FOSSBilling Staff service: allows everything unless a module/key pair is denied. */
+final class FakeStaff
+{
+    /** @var list<string> "module:key" pairs that are refused */
+    public array $denied = [];
+    /** @var list<string> */
+    public array $checked = [];
+
+    public function checkPermissionsAndThrowException(string $module, ?string $key = null, mixed $constraint = null, mixed $member = null): bool
+    {
+        $this->checked[] = $module . ':' . (string) $key;
+        if (in_array($module . ':' . (string) $key, $this->denied, true)) {
+            throw new \FOSSBilling\InformationException('You do not have permission to perform this action', [], 403);
+        }
+
+        return true;
+    }
+}
+
 /** Mimics the product calls of the FOSSBilling admin API against the test database. */
 final class FakeAdminApi
 {
@@ -88,6 +107,7 @@ abstract class SitesTestCase extends TestCase
     protected Container $di;
     protected FakeLogger $logger;
     protected FakeExtension $ext;
+    protected FakeStaff $staff;
     protected ShopnexSim $shopnex;
     protected FakeTransport $transport;
     protected int $now = 1760000000;
@@ -126,7 +146,12 @@ abstract class SitesTestCase extends TestCase
         $this->ext = new FakeExtension();
         $this->logger = new FakeLogger();
         $this->di = new Container();
-        $this->di['mod_service'] = $this->di->protect(fn (string $name): object => $name === 'Extension' ? $this->ext : $this->service);
+        $this->staff = new FakeStaff();
+        $this->di['mod_service'] = $this->di->protect(fn (string $name): object => match ($name) {
+            'Extension' => $this->ext,
+            'Staff' => $this->staff,
+            default => $this->service,
+        });
         $this->di['logger'] = fn (): FakeLogger => $this->logger;
         $this->di['api_admin'] = fn (): FakeAdminApi => new FakeAdminApi($this->db);
 

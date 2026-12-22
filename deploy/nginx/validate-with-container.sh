@@ -16,7 +16,7 @@ for d in apps.example.test shop.example.com late.example.com; do
 done
 export CONF_DIR="$root/conf.d" CERT_ROOT="$root/certs" PROXY_SNIPPET="$root/proxy.inc" ACME_WEBROOT="$root/web" \
        NGINX_TEST_CMD=true RELOAD_CMD=true LOCK_FILE="$root/lock" ROOT_HOST=apps.example.test
-APP_HOST=apps.example.test "$here/softosites-install-base.sh"
+APP_HOST=apps.example.test PROVISION_ALLOW_IPS="127.0.0.1 ::1 192.0.2.10" "$here/softosites-install-base.sh"
 "$here/softosites-domain-add.sh" shop.example.com
 "$here/softosites-domain-add.sh" --suspended late.example.com
 # Paths in the files are host paths; the container sees the folder as /t

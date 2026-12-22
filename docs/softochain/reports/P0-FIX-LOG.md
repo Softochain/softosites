@@ -19,6 +19,10 @@ How the suites were run (2026-12-22, Windows dev box):
 | M2 preview limits per client and per IPv6 /64 | done (fix/p1-shopnex) | f299d97c | PHPUnit 134 OK, 428 assertions (6 new). |
 | M7 purge expired previews, single sweeper, pruning, file cleanup | done (fix/p1-shopnex) | 35541b4f | sweeper.test.ts (6 new) + lifecycle.test.ts 34/34; PHPUnit 135 OK, 440 assertions; tsc clean for softochain, files, db. |
 | L5 uniqueness constraints, versioned module schema, indexes | done (fix/p1-shopnex) | 4924e441 | Migration 0066 (after H5's 0065). PHPUnit 140 OK, 459 assertions (5 new in ServiceSchemaTest). Full branch run from Git Bash, `--test-concurrency=1`: softochain 150/150, db 47/47, files 48/49 (the failure is the upstream Windows-only `files manifest > tables` test, ERR_UNSUPPORTED_ESM_URL_SCHEME, same as ai). tsc clean for softochain, db, files. |
+| M6 nginx allow-list on `/api/softochain/` (platform host) | done (fix/p1-billing) | 08b17b3f | nginx-scripts.test.ts 15/15 (2 new: exact allow/deny block before the `/api/` regex, shop subdomains still 404; empty, `0.0.0.0/0`, `::/0`, `all`, malformed and injected values refused with nothing written or reloaded). Fake nginx only; not run against a real nginx. |
+| M1 Sites staff permissions | done (fix/p1-billing) | f9f00d3c | PHPUnit 130 OK (417 assertions); the 4 new tests fail without the fix. |
+| M3 reconcile lost creates by project_no | done (fix/p1-billing) | add454b0 | PHPUnit 137 OK (463 assertions); new ServiceReconcileTest 7 tests (5 errors + 1 failure without the fix). Node lookup test in lifecycle/routes. |
+| M4 rest: order delete, uncancel, renew | done (fix/p1-billing) | 5254fc5a | PHPUnit 147 OK (508 assertions); new ServiceOrderLifecycleTest 10/10 fail without the fix. softochain full suite 137/137 (tsx, default concurrency, 539 s), tsc clean. |
 
 ## Notes per finding
 
@@ -92,12 +96,29 @@ How the suites were run (2026-12-22, Windows dev box):
   of the advisory lock (tests use embedded PGlite). `@shopnex/files` was added to softochain's package.json;
   pnpm-lock.yaml was not regenerated (installs were busy), so run `pnpm install` before a frozen-lockfile build.
 
+### M6, M1, M3, M4 (fix/p1-billing, 2026-12-22)
+- M6: `softosites-install-base.sh` renders `allow` lines from `PROVISION_ALLOW_IPS` (required; IPv4/IPv6, optional CIDR,
+  `/0` refused) then `deny all` in an exact `location /api/softochain/` on the platform host only. Other locations are
+  unchanged. On deploy, set `PROVISION_ALLOW_IPS` in nginx.env (example: `127.0.0.1 ::1 <server IP>`).
+- M1: `settings_save`, `test_connection` and `plan_products_create` need `manage_settings`; suspend/unsuspend,
+  feature override, preview extension and job retry need the new `manage_projects` ("Manage sites"). Fails closed if the
+  Staff service is missing. Super admins and cron are not affected (FOSSBilling bypass).
+- M3: a create with an unknown outcome (timeout, 5xx, lost answer, empty id) or a 409 keeps a hidden `deleted` marker
+  row and queues `reconcile_create` after 10 minutes: ShopNex is asked by project number
+  (new signed `GET /shops/by-project/{no}`) and the shop is deleted only while it is still a preview; anything else is
+  flagged to staff, never deleted. A 409 gives the customer a fresh number at once. Cron also links a paid project with
+  no shop id to the shop under its number, or flags it.
+- M4: new hooks `onAfterAdminOrderDelete` (= cancel), `onAfterAdminOrderUncancel` (new ShopNex
+  `POST /shops/{id}/restore`; `activating` until confirmed, a never-activated shop is activated after the restore, a
+  purged one is flagged), `onAfterAdminOrderRenew` (suspended -> live, failed activation retried, terminated flagged).
+  On deploy, re-activate the Sites module (or rescan hooks) so FOSSBilling registers them.
+- The user-level git `commit-msg` hook on this box strips `Co-Authored-By` trailers, so these commits do not carry it.
+
 ### Still open from the review
-- P0 #5: M6 (nginx: allow only 127.0.0.1 and the server IP on `/api/softochain/`) and M1 (enforce FOSSBilling staff
-  permissions on `settings_save`). Not started.
 - C1 follow-up: turn on email verification in FOSSBilling (server setting, owner's call; not changed).
-- P1: M3 (reconcile orphan creates by project_no), M4 rest (order delete, uncancel, renew; the
-  unsuspend-only-from-suspended part is done in H1-H3). M2, M7 and L2 are done on fix/p1-shopnex.
-- P2: M8-M10 done on fix/wp-p2.
-- P3: L1, L3, L4, L6-L8, L10 (L5 is done on fix/p1-shopnex, L9 on fix/wp-p2).
+- P0 #5: done (M6, M1 merged from fix/p1-billing). On deploy, set `PROVISION_ALLOW_IPS` in nginx.env and
+  re-activate the Sites module so the new hooks register.
+- P1: none left (M2, M7, L2 merged from fix/p1-shopnex; M3, M4 rest from fix/p1-billing).
+- P2: none left (M8-M10 merged from fix/wp-p2).
+- P3: L1, L3, L4, L6-L8, L10 (L5 done on fix/p1-shopnex, L9 on fix/wp-p2).
 - Ops: the H9 scripts and image pin are in the repo only; nothing was installed on the server.

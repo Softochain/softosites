@@ -70,6 +70,22 @@ describe('A5 signing', () => {
 })
 
 describe('A5 shop lifecycle over HTTP', () => {
+  test('M3/M4: lookup by project number, restore after terminate', async () => {
+    const c = await create()
+    assert.equal(c.status, 201)
+    const no = project
+    const found = await call('GET', `/shops/by-project/${no}`)
+    assert.equal(found.status, 200)
+    assert.equal(found.json.shop_id, c.json.shop_id)
+    assert.equal((await call('GET', `/shops/by-project/${no + 500}`)).status, 404)
+    assert.equal((await call('GET', '/shops/by-project/abc')).status, 400)
+    assert.equal((await call('POST', `/shops/${c.json.shop_id}/terminate`, { body: {} })).json.status, 'deleted')
+    const r = await call('POST', `/shops/${c.json.shop_id}/restore`, { body: {} })
+    assert.equal(r.status, 200)
+    assert.equal(r.json.status, 'trial')
+    assert.equal((await call('POST', '/shops/nope/restore', { body: {} })).status, 404)
+    assert.equal((await call('POST', `/shops/${c.json.shop_id}/restore`, { body: {}, key: null })).status, 400, 'a write needs an Idempotency-Key')
+  })
   test('create → status → suspend → unsuspend-needs-active → activate → suspend → unsuspend → terminate', async () => {
     const c = await create()
     assert.equal(c.status, 201)

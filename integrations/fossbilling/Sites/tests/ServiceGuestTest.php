@@ -57,6 +57,7 @@ final class ServiceGuestTest extends SitesTestCase
         $this->expectCode(7107, fn () => $this->service->createGuestPreview('203.0.113.9', $this->data('')));
         self::assertSame([], $this->shopnex->calls);
         self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_job'));
     }
 
     public function testTurnstileOutageFailsClosed(): void
@@ -104,7 +105,9 @@ final class ServiceGuestTest extends SitesTestCase
     {
         $this->shopnex->mode = 'down';
         $this->expectCode(7103, fn () => $this->service->createGuestPreview('203.0.113.9', $this->data()));
-        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+        // Nothing the customer can see; the row stays as a deleted marker for the reconcile job (M3)
+        self::assertSame(0, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_project WHERE status <> 'deleted'"));
+        self::assertSame(1, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_job WHERE action = 'reconcile_create' AND status = 'pending'"));
     }
 
     public function testM2FailedAttemptsCountTowardTheGuestLimit(): void

@@ -52,7 +52,9 @@ final class ServiceClientTest extends SitesTestCase
 
         $this->expectCode(7103, fn () => $this->create());
 
-        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+        // Nothing the customer can see; the row stays as a deleted marker for the reconcile job (M3)
+        self::assertSame(0, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_project WHERE status <> 'deleted'"));
+        self::assertSame(1, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_job WHERE action = 'reconcile_create' AND status = 'pending'"));
     }
 
     public function testShopNex503IsAlsoFriendlyAndLeavesNothing(): void
@@ -67,7 +69,9 @@ final class ServiceClientTest extends SitesTestCase
             self::assertStringNotContainsString('maintenance', $e->getMessage());
             self::assertStringNotContainsString('shopnex', strtolower($e->getMessage()));
         }
-        self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
+        // Nothing the customer can see; the row stays as a deleted marker for the reconcile job (M3)
+        self::assertSame(0, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_project WHERE status <> 'deleted'"));
+        self::assertSame(1, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_job WHERE action = 'reconcile_create' AND status = 'pending'"));
     }
 
     public function testShopNexLimitMapsToCode7104(): void

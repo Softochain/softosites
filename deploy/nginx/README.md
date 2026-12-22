@@ -15,6 +15,10 @@ https://customer.com                          ──►  same split; /site-admin
 - `aisitebuilder.softochain.com` is both `APP_URL` and `ROOT_DOMAIN`; its wildcard certificate comes from DNS-01.
 - A customer domain is served only after ShopNex lists it as **verified** (DNS TXT proof) and its shop is not deleted.
 - Host header is passed unchanged and `X-Forwarded-Host` is overwritten with it, so the shop is resolved from the host.
+- `/api/softochain/*` (the FOSSBilling provisioning API) on the platform host answers only the addresses in
+  `PROVISION_ALLOW_IPS` (loopback and the server's own public IP; 403 for anyone else). It is a second layer behind the HMAC
+  signature (review M6). If the platform host is ever put behind a CDN or proxy, FOSSBilling's requests would arrive from the
+  CDN's addresses: point FOSSBilling's ShopNex URL at a name that resolves to this server directly instead of widening the list.
 - `/api/softochain/*` and `/api/tls/*` answer 404 on shop and customer hosts. A customer host's `/site-admin` is an alias of `/admin`
   on the same host; the admin session is that host's own cookie (SSO links must be opened on the customer's host).
 - A suspended or expired shop stays served (it shows the closed page) with `X-Robots-Tag: noindex`.
@@ -43,7 +47,8 @@ template) and cannot issue wildcards. Plain certbot webroot with our own server 
    `SOFTOCHAIN_SHARED_SECRET`, `SOFTOCHAIN_SERVER_IP=156.67.26.202`, `TLS_ASK_TOKEN=<random>`, `DATABASE_URL`, no `DOMAIN`.
 2. `cp deploy/nginx/nginx.env.example /etc/softosites/nginx.env`, fill it (`chmod 600`), put the repo at `/opt/softosites`.
 3. Wildcard cert: `set -a; . /etc/softosites/nginx.env; set +a; ACME_DNS=dns_cf CF_Token=... ./issue-wildcard-cert.sh` (plugin depends on who hosts softochain.com's DNS).
-4. `./softosites-install-base.sh`, then check `https://aisitebuilder.softochain.com/admin`.
+4. `./softosites-install-base.sh` (needs `PROVISION_ALLOW_IPS` from nginx.env), then check `https://aisitebuilder.softochain.com/admin`
+   and FOSSBilling's "Test connection" button (a 403 there means the server's IP is missing from `PROVISION_ALLOW_IPS`).
 5. `cp systemd/* /etc/systemd/system/ && systemctl enable --now softosites-nginx-sync.timer`; `apt install certbot` for custom domains.
 6. Check where Hestia's nginx reads extra files: the scripts write `/etc/nginx/conf.d/softosites-*.conf` (override with `CONF_DIR`). Run `nginx -T | grep conf.d` to confirm that directory is included.
 7. Hestia's nginx already listens on 80/443 for its own domains: our blocks use exact `server_name`s, so they only take their own hosts.
