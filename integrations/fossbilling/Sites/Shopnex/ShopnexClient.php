@@ -166,6 +166,16 @@ final class ShopnexClient
         return $this->call('POST', '/shops/' . rawurlencode($shopId) . '/terminate', [], $idempotencyKey);
     }
 
+    /**
+     * The shop made for a project number, to reconcile a create whose answer was lost (M3). 404 (not_found) when none.
+     *
+     * @return array<string, mixed>
+     */
+    public function findByProjectNo(int $projectNo): array
+    {
+        return $this->call('GET', '/shops/by-project/' . $projectNo);
+    }
+
     /** @return array<string, mixed> */
     public function changePlan(string $shopId, string $plan, string $idempotencyKey): array
     {

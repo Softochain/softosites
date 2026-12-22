@@ -151,6 +151,13 @@ api.get('/softochain/health', (c) => c.json({ ok: true, version: API_VERSION }))
 
 api.post('/softochain/shops', (c) => respond(c, 201, () => lifecycle.createPreview(bodyOf(c) as unknown as lifecycle.CreatePreviewInput)))
 api.get('/softochain/shops/:id', (c) => respond(c, 200, () => lifecycle.getView(db, c.req.param('id'))))
+// Reconcile a create whose answer was lost (M3): the shop made for this FOSSBilling project number, or 404
+api.get('/softochain/shops/by-project/:no', (c) =>
+  respond(c, 200, () => {
+    const raw = c.req.param('no')
+    return lifecycle.getViewByProjectNo(db, /^\d{1,10}$/.test(raw) ? Number(raw) : -1)
+  }),
+)
 api.post('/softochain/shops/:id/claim', (c) => respond(c, 200, () => lifecycle.claim(c.req.param('id'), bodyOf(c).owner as never)))
 api.post('/softochain/shops/:id/activate', (c) => respond(c, 200, () => lifecycle.activate(c.req.param('id'), bodyOf(c) as unknown as lifecycle.ActivateInput)))
 api.post('/softochain/shops/:id/suspend', (c) => respond(c, 200, () => lifecycle.suspend(c.req.param('id'))))

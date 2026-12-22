@@ -118,6 +118,10 @@ ecommerce routes answer `404`.
 repeat with the same key returns the first response).
 
 ### GET `/shops/{shop_id}` → shop object
+### GET `/shops/by-project/{project_no}` → shop object, or `404 not_found` when no shop has this project number
+Added 2026-12-22 (M3). FOSSBilling uses it to reconcile a create whose answer it never got (timeout, lost response): ten
+minutes later it looks the number up and deletes the shop when it is still a preview (`DELETE /shops/{shop_id}`); a shop in
+any other status is left alone and reported to staff. It also links a paid project that has no shop id to its shop.
 ### POST `/shops/{shop_id}/claim` — attach a guest shop to an owner
 Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 

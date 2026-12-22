@@ -68,6 +68,16 @@ describe('A5 signing', () => {
 })
 
 describe('A5 shop lifecycle over HTTP', () => {
+  test('M3: lookup by project number', async () => {
+    const c = await create()
+    assert.equal(c.status, 201)
+    const no = project
+    const found = await call('GET', `/shops/by-project/${no}`)
+    assert.equal(found.status, 200)
+    assert.equal(found.json.shop_id, c.json.shop_id)
+    assert.equal((await call('GET', `/shops/by-project/${no + 500}`)).status, 404)
+    assert.equal((await call('GET', '/shops/by-project/abc')).status, 400)
+  })
   test('create → status → suspend → unsuspend-needs-active → activate → suspend → unsuspend → terminate', async () => {
     const c = await create()
     assert.equal(c.status, 201)

@@ -172,6 +172,16 @@ describe('A1 lifecycle', () => {
     await rejects(life.deletePreview(live.shop_id, NOW), 'CONFLICT')
   })
 
+  test('M3: a shop is found by its project number; an unknown or invalid number is refused', async () => {
+    const v = await preview({ project_no: 90641 })
+    const found = await life.getViewByProjectNo(db, 90641, NOW)
+    assert.equal(found.shop_id, v.shop_id)
+    assert.equal(found.status, 'trial')
+    await rejects(life.getViewByProjectNo(db, 90642, NOW), 'NOT_FOUND')
+    await rejects(life.getViewByProjectNo(db, 0, NOW), 'VALIDATION_FAILED')
+    await rejects(life.getViewByProjectNo(db, 1.5, NOW), 'VALIDATION_FAILED')
+  })
+
   test('purge removes shops terminated more than 30 days ago and only those', async () => {
     const old = await preview({ project_no: 90631 })
     const recent = await preview({ project_no: 90632 })

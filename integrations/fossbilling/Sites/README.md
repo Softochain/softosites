@@ -16,6 +16,7 @@ Contracts: `docs/softochain/contracts/provisioning-api.md` (module to ShopNex, H
 | Admin API `/api/admin/sites/*` | `project_list/get/suspend/unsuspend/extend_preview`, `settings_get/save`, `test_connection`, `plan_products_create`, `job_list/retry` |
 | Admin pages | Order menu: **Websites (Sites)**; System menu: **Sites Settings** |
 | Events | `onAfterAdminOrderActivate/Suspend/Unsuspend/Cancel`, `onBeforeAdminCronRun`. Each hook is wrapped: any failure is logged and never reaches FOSSBilling. A failed ShopNex call is stored in `sites_job` and retried by cron (1, 5, 15, 60, 360 minutes, 8 attempts) |
+| Reconcile (M3) | A create whose outcome is unknown (timeout, 5xx, lost answer, or a project number ShopNex already has) keeps its row as a hidden `deleted` marker and queues a `reconcile_create` job. 10 minutes later cron looks the number up on ShopNex and deletes the shop if it is still a preview; any other shop is left alone and flagged in `sync_error`. Cron also links a paid project without a shop id to the shop under its project number (and reruns an owed activation), or flags it. A refusal from ShopNex (4xx other than 409) still removes the row |
 | Safety | Off by default. `enabled` + ShopNex URL + secret + client rollout (`allowlist` default, or `everyone`). Every client call re-checks the flag and loads projects by id **and** session client id |
 
 ## Install (staging first, then live; see DETAILED-PLAN section 4)

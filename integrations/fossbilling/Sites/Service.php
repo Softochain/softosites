@@ -63,6 +63,8 @@ class Service implements InjectionAwareInterface
 
     /** Minutes to wait before retry number N (1-based); the last value repeats. */
     private const array JOB_BACKOFF_MINUTES = [1, 5, 15, 60, 360];
+    /** A lost create is reconciled only after this long: any request still in flight is over by then (M3) */
+    public const int ORPHAN_GRACE_SECONDS = 600;
 
     private const string DOMAIN_REGEX = '/^(?=.{4,190}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24}$/';
     private const string SLUG_REGEX = '/^[a-z0-9](?:[a-z0-9-]{1,38})[a-z0-9]$/';
@@ -1330,6 +1332,11 @@ class Service implements InjectionAwareInterface
             $outcome = $this->runJob($job);
             $stats['jobs_' . $outcome]++;
         }
+        try {
+            $this->reconcileUnlinked();
+        } catch (\Throwable $e) {
+            self::log($this->di, 'Sites reconcile failed: ' . $e->getMessage());
+        }
 
         return $stats;
     }
@@ -1346,7 +1353,9 @@ class Service implements InjectionAwareInterface
         $payload = json_decode((string) ($job['payload'] ?? ''), true);
         $payload = is_array($payload) ? $payload : [];
 
-        if ($project === null || (string) ($project['shopnex_shop_id'] ?? '') === '') {
+        $action = (string) $job['action'];
+        $reconcile = $action === 'reconcile_create';
+        if (!$reconcile && ($project === null || (string) ($project['shopnex_shop_id'] ?? '') === '')) {
             $this->finishJob($jobId, 'failed', $attempts, 'Project or ShopNex site not found');
 
             return 'failed';
@@ -1354,8 +1363,7 @@ class Service implements InjectionAwareInterface
 
         // Reconcile to the desired state (H2): a job from an older sync generation, or one that no longer matches the
         // project's current status (a suspend queued before a successful unsuspend), is dropped instead of replayed.
-        $action = (string) $job['action'];
-        if (!$this->jobStillWanted($job, $project)) {
+        if (!$reconcile && !$this->jobStillWanted($job, $project)) {
             $this->finishJob($jobId, 'superseded', (int) $job['attempts'], 'Superseded by a newer change');
 
             return 'done';
@@ -1363,6 +1371,12 @@ class Service implements InjectionAwareInterface
         $key = (string) ($job['idem_key'] ?? '') !== '' ? (string) $job['idem_key'] : 'job-' . $jobId;
 
         try {
+            if ($reconcile) {
+                $this->reconcileCreate((int) $job['project_id'], $payload);
+                $this->finishJob($jobId, 'done', $attempts, null);
+
+                return 'done';
+            }
             $res = $this->performRemoteRecovering($project, $action, $payload, $key);
             $this->applyShopResponse((int) $project['id'], $action, $res);
             $this->finishJob($jobId, 'done', $attempts, null);
@@ -1371,7 +1385,7 @@ class Service implements InjectionAwareInterface
         } catch (ShopnexException $e) {
             $final = !$e->isRetryable() || $attempts >= self::MAX_JOB_ATTEMPTS;
             if ($final) {
-                $this->alertSyncFailure((int) $project['id'], $action, $e->getErrorCode() . ': ' . $e->getMessage(), $jobId);
+                $this->alertSyncFailure((int) $job['project_id'], $action, $e->getErrorCode() . ': ' . $e->getMessage(), $jobId);
                 $this->finishJob($jobId, 'failed', $attempts, $e->getErrorCode() . ': ' . $e->getMessage());
 
                 return 'failed';
@@ -1559,7 +1573,7 @@ class Service implements InjectionAwareInterface
     }
 
     /** @param array<string, mixed> $payload */
-    private function enqueueJob(int $projectId, string $action, array $payload, string $error, int $seq = 0, ?string $key = null): void
+    private function enqueueJob(int $projectId, string $action, array $payload, string $error, int $seq = 0, ?string $key = null, int $delaySeconds = 60): void
     {
         $now = $this->utc();
         $this->db()->execute(
@@ -1572,7 +1586,7 @@ class Service implements InjectionAwareInterface
                 'a' => $action,
                 'pl' => (string) json_encode($payload, JSON_UNESCAPED_SLASHES),
                 'e' => mb_substr($error, 0, 250),
-                'next' => $this->utc($this->now() + 60),
+                'next' => $this->utc($this->now() + $delaySeconds),
                 'now' => $now,
             ]
         );
@@ -1605,8 +1619,10 @@ class Service implements InjectionAwareInterface
     }
 
     /**
-     * Create the local row, then the ShopNex shop. A row whose provisioning failed is removed again, so no half-made
-     * project is left behind.
+     * Create the local row, then the ShopNex shop. When ShopNex refused the create (a definitive answer) the row is removed
+     * again. When the outcome is unknown (timeout, 5xx, a lost answer) or the project number already has a shop, the row
+     * is kept as a deleted marker and a reconcile job removes whatever ShopNex made under that number (M3), so no orphan
+     * shop is left behind and the number is never handed out again.
      *
      * @param array{kind: string, category: string, name: string, prompt: string, language: string} $input
      * @param array{ref: string, email: string, name: string}|null $owner
@@ -1616,9 +1632,63 @@ class Service implements InjectionAwareInterface
     {
         $hours = $this->getSettings()['preview_hours'];
         $now = $this->now();
-        $id = 0;
-        $projectNo = 0;
-        for ($attempt = 0; $attempt < 6; $attempt++) {
+        for ($try = 0; ; $try++) {
+            [$id, $projectNo] = $this->insertPreviewRow($input, $clientId, $claimHash, $ipHash, $now, $hours);
+            try {
+                $shop = $this->shopnex()->createShop([
+                    'project_no' => $projectNo,
+                    'kind' => $input['kind'],
+                    'category' => $input['category'],
+                    'name' => $input['name'],
+                    'prompt' => $input['prompt'],
+                    'language' => $input['language'],
+                    'currency' => 'BDT',
+                    'trial_hours' => $hours,
+                    'owner' => $owner,
+                ], 'create-' . $projectNo);
+            } catch (ShopnexException $e) {
+                self::log($this->di, 'Sites create_preview failed for project_no ' . $projectNo . ': ' . $e->getErrorCode());
+                if ($e->isRetryable() || $e->getErrorCode() === 'conflict') {
+                    $this->markCreateOrphan($id, $projectNo, $e->getErrorCode());
+                    // The number is taken by a shop this side lost track of: reconcile it and take a fresh number once
+                    if (!$e->isRetryable() && $try === 0) {
+                        continue;
+                    }
+                } else {
+                    $this->db()->execute('DELETE FROM sites_project WHERE id = :id', ['id' => $id]);
+                }
+                throw $this->customerError($e);
+            }
+            break;
+        }
+
+        if ((string) ($shop['shop_id'] ?? '') === '') {
+            $this->markCreateOrphan($id, $projectNo, 'no_shop_id');
+            throw new InformationException('The site could not be created. Please try again in a minute.', null, self::ERR_UNAVAILABLE);
+        }
+
+        $expires = $this->parseIso((string) ($shop['trial_ends_at'] ?? ''));
+        $this->db()->execute(
+            'UPDATE sites_project SET shopnex_shop_id = :sid, slug = :slug, preview_url = :url, preview_expires_at = :exp, updated_at = :now WHERE id = :id',
+            [
+                'sid' => mb_substr((string) ($shop['shop_id'] ?? ''), 0, 64),
+                'slug' => isset($shop['slug']) ? mb_substr((string) $shop['slug'], 0, 64) : null,
+                'url' => isset($shop['preview_url']) ? mb_substr((string) $shop['preview_url'], 0, 255) : null,
+                'exp' => $this->utc($expires ?? ($now + $hours * 3600)),
+                'now' => $this->utc(),
+                'id' => $id,
+            ]
+        );
+        return $this->requireRow($id);
+    }
+
+    /**
+     * @param array{kind: string, category: string, name: string, prompt: string, language: string} $input
+     * @return array{0: int, 1: int} row id and project number
+     */
+    private function insertPreviewRow(array $input, ?int $clientId, ?string $claimHash, ?string $ipHash, int $now, int $hours): array
+    {
+        for ($attempt = 0; ; $attempt++) {
             $projectNo = $this->nextProjectNo();
             try {
                 $this->db()->execute(
@@ -1637,51 +1707,119 @@ class Service implements InjectionAwareInterface
                         'now' => $this->utc($now),
                     ]
                 );
-                $id = $this->db()->lastInsertId();
-                break;
+
+                return [$this->db()->lastInsertId(), $projectNo];
             } catch (\Throwable $e) {
                 if (!self::isDuplicateKey($e) || $attempt === 5) {
                     throw $e;
                 }
             }
         }
+    }
 
-        try {
-            $shop = $this->shopnex()->createShop([
-                'project_no' => $projectNo,
-                'kind' => $input['kind'],
-                'category' => $input['category'],
-                'name' => $input['name'],
-                'prompt' => $input['prompt'],
-                'language' => $input['language'],
-                'currency' => 'BDT',
-                'trial_hours' => $hours,
-                'owner' => $owner,
-            ], 'create-' . $projectNo);
-        } catch (ShopnexException $e) {
-            $this->db()->execute('DELETE FROM sites_project WHERE id = :id', ['id' => $id]);
-            self::log($this->di, 'Sites create_preview failed for project_no ' . $projectNo . ': ' . $e->getErrorCode());
-            throw $this->customerError($e);
-        }
-
-        if ((string) ($shop['shop_id'] ?? '') === '') {
-            $this->db()->execute('DELETE FROM sites_project WHERE id = :id', ['id' => $id]);
-            throw new InformationException('The site could not be created. Please try again in a minute.', null, self::ERR_UNAVAILABLE);
-        }
-
-        $expires = $this->parseIso((string) ($shop['trial_ends_at'] ?? ''));
+    /**
+     * A create whose result is unknown (M3): the row stays as a hidden deleted marker (its project number is never reused)
+     * and a reconcile job looks the number up on ShopNex once any request still in flight is surely over.
+     */
+    private function markCreateOrphan(int $id, int $projectNo, string $reason): void
+    {
         $this->db()->execute(
-            'UPDATE sites_project SET shopnex_shop_id = :sid, slug = :slug, preview_url = :url, preview_expires_at = :exp, updated_at = :now WHERE id = :id',
-            [
-                'sid' => mb_substr((string) ($shop['shop_id'] ?? ''), 0, 64),
-                'slug' => isset($shop['slug']) ? mb_substr((string) $shop['slug'], 0, 64) : null,
-                'url' => isset($shop['preview_url']) ? mb_substr((string) $shop['preview_url'], 0, 255) : null,
-                'exp' => $this->utc($expires ?? ($now + $hours * 3600)),
-                'now' => $this->utc(),
-                'id' => $id,
-            ]
+            "UPDATE sites_project SET status = 'deleted', shopnex_shop_id = NULL, claim_token_hash = NULL,
+                sync_error = :e, updated_at = :now WHERE id = :id",
+            ['e' => mb_substr('create: outcome unknown (' . $reason . '), reconciling', 0, 250), 'now' => $this->utc(), 'id' => $id]
         );
-        return $this->requireRow($id);
+        $this->enqueueJob($id, 'reconcile_create', ['project_no' => $projectNo], 'create ' . $reason, 0, 'reconcile-create-' . $projectNo, self::ORPHAN_GRACE_SECONDS);
+    }
+
+    /**
+     * Reconciles one create whose answer was lost (M3), idempotently: whatever ShopNex holds under the project number is
+     * removed when it is still a preview; a shop that is anything else is never touched and goes to staff instead.
+     * Throws ShopnexException to be retried (or, when final, reported) by the job runner.
+     *
+     * @param array<string, mixed> $payload
+     */
+    private function reconcileCreate(int $projectId, array $payload): void
+    {
+        $projectNo = (int) ($payload['project_no'] ?? 0);
+        if ($projectNo <= 0) {
+            throw new ShopnexException('Reconcile job without a project number', 'validation_failed', 400, false);
+        }
+        $client = $this->shopnex();
+        try {
+            $shop = $client->findByProjectNo($projectNo);
+        } catch (ShopnexException $e) {
+            if ($e->getErrorCode() !== 'not_found') {
+                throw $e;
+            }
+            $shop = null;
+        }
+        if ($shop !== null) {
+            $shopId = (string) ($shop['shop_id'] ?? '');
+            $status = (string) ($shop['status'] ?? '');
+            if ($shopId === '' || !in_array($status, ['trial', 'expired'], true)) {
+                throw new ShopnexException('ShopNex shop ' . $shopId . ' for project_no ' . $projectNo . ' is ' . $status . '; left for staff', 'conflict', 409, false);
+            }
+            try {
+                $client->deleteShop($shopId, 'reconcile-delete-' . $projectNo);
+            } catch (ShopnexException $e) {
+                if ($e->getErrorCode() !== 'not_found') {
+                    throw $e;
+                }
+            }
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET sync_error = NULL, updated_at = :now WHERE id = :id AND status = 'deleted' AND (shopnex_shop_id IS NULL OR shopnex_shop_id = '')",
+            ['now' => $this->utc(), 'id' => $projectId]
+        );
+    }
+
+    /**
+     * The other direction (M3): a paid project with no ShopNex shop linked. The shop is looked up by project number; when
+     * it exists it is linked (and an activation still owed is run again), otherwise staff are told. A bounded batch per
+     * run, and a project already flagged is not looked up again until staff clear it.
+     *
+     * @return array{linked: int, flagged: int}
+     */
+    public function reconcileUnlinked(int $limit = 10): array
+    {
+        $out = ['linked' => 0, 'flagged' => 0];
+        if (!$this->isConfigured()) {
+            return $out;
+        }
+        $rows = $this->db()->fetchAll(
+            "SELECT * FROM sites_project WHERE status IN ('activating', 'live', 'suspended')
+               AND (shopnex_shop_id IS NULL OR shopnex_shop_id = '') AND sync_error IS NULL ORDER BY id ASC LIMIT " . max(1, min(50, $limit))
+        );
+        foreach ($rows as $row) {
+            $id = (int) $row['id'];
+            try {
+                $shop = $this->shopnex()->findByProjectNo((int) $row['project_no']);
+            } catch (ShopnexException $e) {
+                if ($e->isRetryable()) {
+                    break;
+                }
+                $this->alertSyncFailure($id, 'reconcile', 'No ShopNex shop for project_no ' . (int) $row['project_no'] . ' (' . $e->getErrorCode() . ')', null);
+                $out['flagged']++;
+
+                continue;
+            }
+            $shopId = mb_substr((string) ($shop['shop_id'] ?? ''), 0, 64);
+            if ($shopId === '') {
+                continue;
+            }
+            $this->db()->execute(
+                "UPDATE sites_project SET shopnex_shop_id = :sid, updated_at = :now WHERE id = :id AND (shopnex_shop_id IS NULL OR shopnex_shop_id = '')",
+                ['sid' => $shopId, 'now' => $this->utc(), 'id' => $id]
+            );
+            $out['linked']++;
+            if ((string) $row['status'] === 'activating' && (int) ($row['order_id'] ?? 0) > 0) {
+                $this->onOrderActivated((int) $row['order_id']);
+            } elseif ((string) $row['status'] === 'suspended') {
+                $this->syncOrQueue($this->requireRow($id), 'suspend', []);
+            }
+        }
+
+        return $out;
     }
 
     private function nextProjectNo(): int
