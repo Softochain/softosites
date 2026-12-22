@@ -12,6 +12,9 @@ How the suites were run (2026-12-22, Windows dev box):
 | C1 identity binding | done | a5564214 | softochain: 110/110 pass after fix (7 new in identity.test.ts; full suite run showed 109/110 before updating the old super-admin test to send a ref, then that file 2/2); tsc clean. PHPUnit 119 OK (369 assertions). |
 | H1-H3 sync (activating state, stale jobs, stable keys, stale claims) | done | 08fb16c9 | PHPUnit 126 OK, 397 assertions (7 new, 3 updated; same 4 old deprecations). softochain: new sync-fixes.test.ts 5/5; full suite with `--test-concurrency=1`: 87/88, the one failure was lifecycle.test.ts dying with no test output while other worktrees were running suites in parallel; that file alone: 28/28. So all 115 tests pass. tsc clean. |
 | H9 image pin, backup/restore, healthz + alerting | done (built on fix/h9-deploy-backup by a parallel thread, merged here) | 3f5782c6, 3056ada6 (merge: see below) | After merge into softochain: tsc clean; healthz + routes + sync-fixes 23/23 pass (`--test-concurrency=1`); `bash deploy/ops/tests/ops-selftest.sh` 41 passed, 0 failed. Merged cleanly (routes.ts auto-merged with the H3 change). |
+| H4 status gate (admin, token API, AI; revoke on terminate) | done (fix/h4-status-gate, parallel thread) | a27f18ca, merge 5607791a | After merge: tsc clean for rpc, softochain, ai, api, admin-ui. softochain 125/125, rpc 20/20, api 117/117 (all `--test-concurrency=1`). ai 40/41: the failing test is upstream `ai manifest > tables lists every table` (ERR_UNSUPPORTED_ESM_URL_SCHEME: it imports a raw `K:\` path, a Windows-only failure in a file none of our commits touch). Clean merge. |
+| H5 AI gateway, per-plan metering, Gemini/Groq key pool | done (fix/h5-ai-pool, parallel thread) | 4628cc10, merge 78fa4fee | Conflict in `modules/softochain/src/lifecycle.ts` imports only (H4 added `isNull` + `session`, H5 added `sql`): kept both. Migration 0065 is unique (softochain ended at 0064). After merge: tsc clean for all 5 packages; softochain 132/132 incl. H9 healthz.test.ts 2/2 (first real run of it); rpc 20/20; api 117/117; ai 69/70 (same upstream Windows-only manifest test); FOSSBilling PHPUnit 126 OK (397 assertions, 4 old deprecations). |
+| H6-H8 + WP.org blockers (free plugin) | done (fix/wp-hardening, parallel thread) | 5b7c2007, 8ad522f4, 8342aed4, 7b71e877, merge c273980a | Clean merge (only plugin files and docs/softochain/reports/wp-plugin). Plugin PHPUnit against the disposable site K:/wp-test (its plugin copy matches the merged code; checked with diff): 70 tests, 324 assertions, 3 skipped, 0 failures, run with `php -d memory_limit=1G vendor/bin/phpunit`. With the default 128M the full run dies in WooTest::test_ecommerce_plan_creates_store_and_undo (memory exhausted in core class-wp-theme-json.php); that test alone passes. The pro plugin has no tests. |
 
 ## Notes per finding
 
@@ -42,6 +45,18 @@ How the suites were run (2026-12-22, Windows dev box):
   any push.
 
 ### Integration (softochain)
-- Parallel branches merged with `--no-ff`, re-tested after each merge: fix/h9-deploy-backup (clean merge).
-- Still open on their own threads when this was written (no commits yet beyond a5564214): fix/h4-status-gate,
-  fix/h5-ai-pool, fix/wp-hardening.
+- Parallel branches merged with `--no-ff`, re-tested after each merge, in order: fix/h9-deploy-backup (9299f357, clean),
+  fix/h4-status-gate (5607791a, clean), fix/h5-ai-pool (78fa4fee, one import conflict), fix/wp-hardening (c273980a, clean).
+  LF line endings checked on every merged file. Worktrees K:/SoftoSites-wt-* removed after the merges.
+
+### Still open from the review
+- P0 #5: M6 (nginx: allow only 127.0.0.1 and the server IP on `/api/softochain/`) and M1 (enforce FOSSBilling staff
+  permissions on `settings_save`). Not started.
+- C1 follow-up: turn on email verification in FOSSBilling (server setting, owner's call; not changed).
+- P1: M2 (preview limits per client and per IPv6 /64), M3 (reconcile orphan creates by project_no), M4 rest (order
+  delete, uncancel, renew; the unsuspend-only-from-suspended part is done in H1-H3), M7 (purge expired previews, sweeper
+  advisory lock, prune job/usage tables, storage cleanup), L2 (per-purpose derived keys, secret rotation).
+- P2: M8-M10 (manifest HMAC, no maybe_unserialize, re-resolved restore paths, set_time_limit and background builds,
+  per-user atomic usage limiter).
+- P3: L1, L3-L10, L5 schema uniqueness constraints and indexes.
+- Ops: the H9 scripts and image pin are in the repo only; nothing was installed on the server.
