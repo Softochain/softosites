@@ -7,6 +7,8 @@ import {
   ThemeDocument,
   ThemeFilePath,
   ThemeSource,
+  THEME_TEMPLATE_BASES,
+  parseTemplatePageId,
   parseThemeManifest,
   themeSourcePath,
   withoutCodeSettings,
@@ -33,6 +35,8 @@ import {
   themeStoreOutput,
   themeSummaryOutput,
   themeVersionsOutput,
+  templateAssignOutput,
+  templateAssignmentsOutput,
   updatedAtOutput,
 } from './theme.contract'
 
@@ -45,6 +49,7 @@ const { admin } = createProcedures()
 const id = z.object({ id: z.uuid() })
 const themeId = z.string().regex(/^[a-z][a-z0-9_-]{0,63}$/)
 const name = z.string().trim().min(1).max(100)
+const templateBase = z.enum(THEME_TEMPLATE_BASES)
 // A homepage with dozens of sections is a few KB; this only stops abuse
 const MAX_DOCUMENT_BYTES = 256 * 1024
 
@@ -298,6 +303,34 @@ export const themes = {
       const row = await themeService.discardDraft(context.shop.id, input.id)
       if (!row) throw new ORPCError('NOT_FOUND', { message: 'This theme was never published' })
       return { draft: row.draft, updatedAt: row.updatedAt }
+    }),
+  // Alternate templates (`product-offer`): which items use which, shop-wide (the theme editor's "Assigned to")
+  templateAssignments: admin
+    .route({ method: 'GET', path: '/admin/theme-templates/{resourceType}' })
+    .output(templateAssignmentsOutput)
+    .input(z.object({ resourceType: templateBase }))
+    .handler(({ input, context }) => themeService.templateAssignmentsOf(context.shop.id, input.resourceType)),
+  assignTemplate: admin
+    .route({ method: 'POST', path: '/admin/theme-templates/{resourceType}/assign' })
+    .output(templateAssignOutput)
+    .input(
+      z
+        .object({
+          resourceType: templateBase,
+          resourceIds: z.array(z.string().min(1).max(100)).min(1).max(250),
+          /** A template page id for this kind of item (`product-offer`); null or the base puts them back on the default */
+          template: z.string().max(64).nullable(),
+        })
+        .refine((v) => v.template === null || parseTemplatePageId(v.template)?.base === v.resourceType, {
+          message: 'That template is not for this kind of item',
+          path: ['template'],
+        }),
+    )
+    .handler(async ({ input, context }) => {
+      const template = input.template === input.resourceType ? null : input.template
+      return {
+        changed: await themeService.assignTemplate(context.shop.id, input.resourceType, input.resourceIds, template),
+      }
     }),
   // What went live at each publish (newest first), to bring one back
   versions: admin

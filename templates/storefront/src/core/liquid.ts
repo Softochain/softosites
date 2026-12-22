@@ -28,6 +28,7 @@ import {
 } from 'liquidjs'
 import { formatMoney, moneyAmount } from '@shopnex/storefront-sdk/money'
 import { THEME_SECTION_ATTRIBUTE } from '@shopnex/storefront-sdk/theme-preview'
+import { THEME_MAIN_SECTION } from '@shopnex/storefront-sdk/theme'
 import { ImageDrop, MoneyDrop, SafeHtml } from './drops'
 import { translateKey } from './locales'
 
@@ -50,6 +51,11 @@ export interface RenderData {
   sections(page: string): SectionObject[]
   /** One global section by name; `{% section 'announcement-bar' %}` renders it. Null: the theme has no such section. */
   section(name: string): SectionObject | null
+  /**
+   * On a template page the merchant arranged (`product-offer`): the template's own output, written where its `main`
+   * section (THEME_MAIN_SECTION) is. Absent elsewhere, where a `main` section writes nothing.
+   */
+  main?: string
 }
 
 const dev = import.meta.env?.DEV ?? false
@@ -324,6 +330,11 @@ function* writeSection(
   emitter: Emitter,
   section: SectionObject,
 ): Generator<unknown, void, unknown> {
+  if (section.type === THEME_MAIN_SECTION) {
+    const main = renderData(ctx).main
+    if (main !== undefined) emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">${main}</div>`)
+    return
+  }
   const templates = (yield liquid.parseFile(`sections/${section.type}`)) as Template[]
   emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">`)
   yield liquid.renderer.renderTemplates(templates, ctx.spawn({ section }), emitter)

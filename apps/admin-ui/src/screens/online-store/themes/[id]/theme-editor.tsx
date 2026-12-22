@@ -16,8 +16,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   MAX_SECTION_BLOCKS,
+  THEME_MAIN_SECTION,
   THEME_STATIC_PAGE,
   applyPreset,
+  defaultTemplateSections,
+  parseTemplatePageId,
+  type ThemeTemplateBase,
   resolveDocument,
   resolveGlobalSections,
   resolveSettings,
@@ -56,7 +60,8 @@ import {
 } from '../editor-history'
 import { PreviewFrame } from './preview-frame'
 import { ThemeHeader, ThemeSaveStatus, ViewControls, type SaveState } from './theme-header'
-import { ItemList, SectionList } from './section-list'
+import { ItemList, SectionList, TEMPLATE_CONTENT_NAME } from './section-list'
+import { TemplatePanel } from './template-panel'
 import { SettingFields } from './setting-fields'
 import { StylePicker } from './style-picker'
 import { PreviewPageSelect } from '../preview-page-select'
@@ -207,7 +212,13 @@ export function ThemeEditor({
 
   // ── document edits ──
   // A page the merchant hasn't edited yet shows the theme's default sections (as the storefront does)
-  const pageSections = (id: string) => draft.pages[id]?.sections ?? definition.pages[id]?.sections ?? []
+  // A product, collection or page template the theme doesn't lay out starts as just its content (the `main` section)
+  const pageSections = (id: string): ThemeSection[] => {
+    const own = draft.pages[id]?.sections ?? definition.pages[id]?.sections
+    if (own) return own
+    const template = parseTemplatePageId(id)
+    return template ? defaultTemplateSections(definition, template.base) : []
+  }
   const setPageSections = (id: string, next: ThemeSection[], key?: string) =>
     update({ ...draft, pages: { ...draft.pages, [id]: { ...draft.pages[id], sections: next } } }, key)
   const sections = pageSections(page)
@@ -224,7 +235,36 @@ export function ThemeEditor({
   const setGroup = (header: ThemeSection[], footer: ThemeSection[]) =>
     setPageSections(THEME_STATIC_PAGE, [...header, ...footer])
   const pagePath = previewPagePath(page, definition, previewCatalog)
-  const sectionNames = Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name]))
+  const sectionNames: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name])),
+    [THEME_MAIN_SECTION]: TEMPLATE_CONTENT_NAME,
+  }
+  // Alternate templates: a new one copies its base page (with its content section where the theme doesn't lay it out)
+  function createTemplate(base: ThemeTemplateBase, templateId: string) {
+    const from = pageSections(base)
+    const owned = base in definition.pages
+    const copy =
+      owned || from.some((s) => s.type === THEME_MAIN_SECTION)
+        ? from
+        : [...defaultTemplateSections(definition, base), ...from]
+    update({ ...draft, pages: { ...draft.pages, [templateId]: { sections: structuredClone(copy) } } })
+    setPage(templateId)
+    setSelected(null)
+    setSelectedBlockId(null)
+  }
+  // Undoing a template's creation (or restoring a version without it) leaves its base open
+  const openTemplate = parseTemplatePageId(page)
+  const templateGone = !!openTemplate?.suffix && !(page in draft.pages)
+  useEffect(() => {
+    if (templateGone && openTemplate) setPage(openTemplate.base)
+  }, [templateGone, openTemplate])
+  function deleteTemplate(templateId: string) {
+    const { [templateId]: _removed, ...pages } = draft.pages
+    update({ ...draft, pages })
+    setPage(parseTemplatePageId(templateId)?.base ?? HOME)
+    setSelected(null)
+    setSelectedBlockId(null)
+  }
   // What the preview shows when the pointer is over a section: its name, and "+" around the page's own sections
   const labelSource = JSON.stringify([sections.map((s) => [s.id, s.type]), group.map((s) => [s.id, s.type])])
   const previewLabels = useMemo<ThemePreviewLabel[]>(
@@ -516,6 +556,7 @@ export function ThemeEditor({
               <PreviewPageSelect
                 definition={definition}
                 catalog={previewCatalog}
+                document={draft}
                 value={page}
                 onChange={(value) => {
                   setPage(value)
@@ -525,6 +566,12 @@ export function ThemeEditor({
                 className="mb-3 w-full"
               />
             )}
+            <TemplatePanel
+              page={page}
+              existing={Object.keys(draft.pages)}
+              onCreate={createTemplate}
+              onDelete={deleteTemplate}
+            />
             {groupList(groupDefinition?.name, headerGroup, (next) => setGroup(next, footerGroup), 'mb-4')}
             <h2 className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Sections</h2>
             <SectionList
@@ -613,9 +660,9 @@ export function ThemeEditor({
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold">
-                  {selectedDefinition?.name ?? `Unknown section (${selectedSection.type})`}
+                  {selectedDefinition?.name ?? sectionNames[selectedSection.type] ?? `Unknown section (${selectedSection.type})`}
                 </h2>
-                {!isGlobal && (
+                {!isGlobal && selectedSection.type !== THEME_MAIN_SECTION && (
                   <Button
                     variant="ghost"
                     size="icon-sm"
@@ -658,6 +705,11 @@ export function ThemeEditor({
                     </div>
                   )}
                 </>
+              ) : selectedSection.type === THEME_MAIN_SECTION ? (
+                <p className="text-sm text-muted-foreground">
+                  What this page shows for the item (the product, the collection&apos;s products, the page&apos;s text).
+                  Drag it to put sections above or below it.
+                </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   The theme no longer has this section, so the storefront skips it. You can remove it.

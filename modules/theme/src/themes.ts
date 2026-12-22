@@ -4,13 +4,15 @@
 // and makes that copy the shop's live theme (at most one). Code edits (Edit code) have their own draft and
 // publish, apart from the document's (see "Code" below). Storefronts render the live copy: one with
 // several themes renders its theme (`getLive`), a single-theme storefront only when it's a copy of its own.
-import { and, desc, eq, ne, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm'
 import type { Conn } from '@shopnex/db'
 import { applyChanges, draftJoin, draftService, entityDrafts, hasDraft } from '@shopnex/drafts'
 import {
   marketplaceThemes,
+  shopTemplateAssignments,
   shopThemeVersions,
   shopThemes,
+  type TemplateResource,
   type NewMarketplaceTheme,
   type ShopTheme,
   type StoredThemeDocument,
@@ -312,4 +314,65 @@ export async function listStore(conn: Conn) {
 export async function getStoreTheme(id: string, conn: Conn) {
   const [row] = await conn.select().from(store).where(eq(store.id, id))
   return row ?? null
+}
+
+// ── Template assignments ──────────────────────────────────────────────────────
+// Which alternate template (a page id of the theme document, e.g. `product-offer`) renders a product, collection or
+// page. Shop-wide, like Shopify's template suffix: every theme that has a template page with that id uses it, the others
+// fall back to the base (`activeTemplate` in @shopnex/storefront-sdk/theme).
+
+const ta = shopTemplateAssignments
+
+/** The template assigned to one item, null for the default */
+export async function templateFor(shopId: string, resourceType: TemplateResource, resourceId: string, conn: Conn) {
+  const [row] = await conn
+    .select({ template: ta.template })
+    .from(ta)
+    .where(and(eq(ta.shopId, shopId), eq(ta.resourceType, resourceType), eq(ta.resourceId, resourceId)))
+  return row?.template ?? null
+}
+
+/** The items a template is assigned to, most recently assigned first */
+export async function templateAssignments(shopId: string, template: string, conn: Conn) {
+  return conn
+    .select({ resourceType: ta.resourceType, resourceId: ta.resourceId, updatedAt: ta.updatedAt })
+    .from(ta)
+    .where(and(eq(ta.shopId, shopId), eq(ta.template, template)))
+    .orderBy(desc(ta.updatedAt), ta.resourceId)
+}
+
+/** Every assignment of the shop for one kind of item (the editor shows which template each uses) */
+export async function templateAssignmentsOf(shopId: string, resourceType: TemplateResource, conn: Conn) {
+  return conn
+    .select({ resourceId: ta.resourceId, template: ta.template })
+    .from(ta)
+    .where(and(eq(ta.shopId, shopId), eq(ta.resourceType, resourceType)))
+}
+
+/** Assigns a template to items, or with null puts them back on the default. Returns how many changed. */
+export async function assignTemplate(
+  shopId: string,
+  resourceType: TemplateResource,
+  resourceIds: readonly string[],
+  template: string | null,
+  conn: Conn,
+) {
+  if (!resourceIds.length) return 0
+  const ids = [...new Set(resourceIds)]
+  if (template === null) {
+    const removed = await conn
+      .delete(ta)
+      .where(and(eq(ta.shopId, shopId), eq(ta.resourceType, resourceType), inArray(ta.resourceId, ids)))
+      .returning({ id: ta.resourceId })
+    return removed.length
+  }
+  const rows = await conn
+    .insert(ta)
+    .values(ids.map((resourceId) => ({ shopId, resourceType, resourceId, template })))
+    .onConflictDoUpdate({
+      target: [ta.shopId, ta.resourceType, ta.resourceId],
+      set: { template, updatedAt: sql`now()` },
+    })
+    .returning({ id: ta.resourceId })
+  return rows.length
 }

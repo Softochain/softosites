@@ -456,3 +456,65 @@ export function withoutCodeSettings(definition: ThemeDefinition, document: Theme
     ),
   }
 }
+
+// ── templates (alternate layouts per item, Shopify's `product.offer`) ─────────
+
+/** The page types that can have alternate templates, assigned per product, collection or page */
+export const THEME_TEMPLATE_BASES = ['product', 'collection', 'page'] as const
+export type ThemeTemplateBase = (typeof THEME_TEMPLATE_BASES)[number]
+
+/**
+ * The reserved section type that stands for a template's own content (the product form, the collection grid, the page
+ * body) on a template page the merchant arranges: sections go above and below it. Never removable, at most one.
+ */
+export const THEME_MAIN_SECTION = 'main'
+
+/** In the editor's preview only: show this template page (e.g. `product-offer`) instead of the item's assigned one */
+export const THEME_TEMPLATE_PARAM = 'shopnex_template'
+
+/** The part after `product-` in an alternate template's page id: lowercase letters, digits, `_` and `-` */
+export const ThemeTemplateSuffix = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/)
+
+/** A template page id: the base (`product`) or an alternate (`product-offer`) */
+export function templatePageId(base: ThemeTemplateBase, suffix?: string | null): string {
+  return suffix ? `${base}-${suffix}` : base
+}
+
+/** `product-offer` → { base: 'product', suffix: 'offer' }; `product` → suffix null; anything else → null */
+export function parseTemplatePageId(id: string): { base: ThemeTemplateBase; suffix: string | null } | null {
+  for (const base of THEME_TEMPLATE_BASES) {
+    if (id === base) return { base, suffix: null }
+    if (id.startsWith(`${base}-`)) {
+      const suffix = id.slice(base.length + 1)
+      if (ThemeTemplateSuffix.safeParse(suffix).success) return { base, suffix }
+    }
+  }
+  return null
+}
+
+/** The alternate template page ids a document has for a base, sorted (not the base itself) */
+export function alternateTemplates(document: Pick<ThemeDocument, 'pages'>, base: ThemeTemplateBase): string[] {
+  return Object.keys(document.pages)
+    .filter((id) => parseTemplatePageId(id)?.base === base && id !== base)
+    .sort()
+}
+
+/**
+ * Which template page renders an item: its assigned one when the document still has it (a deleted template falls back),
+ * else the base. `assigned` is the page id stored for the item, or null.
+ */
+export function activeTemplate(
+  document: Pick<ThemeDocument, 'pages'>,
+  base: ThemeTemplateBase,
+  assigned: string | null | undefined,
+): string {
+  if (assigned && assigned !== base && parseTemplatePageId(assigned)?.base === base && assigned in document.pages) {
+    return assigned
+  }
+  return base
+}
+
+/** A template page's starting sections: the theme's own for the base when it declares them, else just its content */
+export function defaultTemplateSections(definition: ThemeDefinition, base: ThemeTemplateBase): ThemeSection[] {
+  return definition.pages[base]?.sections ?? [{ id: THEME_MAIN_SECTION, type: THEME_MAIN_SECTION, settings: {} }]
+}

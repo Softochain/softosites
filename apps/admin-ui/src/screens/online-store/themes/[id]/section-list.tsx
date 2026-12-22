@@ -21,7 +21,12 @@ import { CSS } from '@dnd-kit/utilities'
 import { EyeIcon, EyeOffIcon, GripVerticalIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ThemeDefinition, ThemeSection, ThemeSettings } from '@shopnex/storefront-sdk/theme'
+import {
+  THEME_MAIN_SECTION,
+  type ThemeDefinition,
+  type ThemeSection,
+  type ThemeSettings,
+} from '@shopnex/storefront-sdk/theme'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -30,6 +35,9 @@ import { cn } from '@/lib/utils'
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 })
 
 /** What both lists hold: a section or a block */
+/** What the editor calls a template page's own content (the `main` section) */
+export const TEMPLATE_CONTENT_NAME = 'Template content'
+
 type Item = { id: string; type: string; disabled?: boolean; settings: ThemeSettings }
 
 type ListProps<T extends Item> = {
@@ -80,7 +88,10 @@ export function SectionList({
   return (
     <ItemList
       items={sections}
-      names={Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name]))}
+      names={{
+        ...Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name])),
+        [THEME_MAIN_SECTION]: TEMPLATE_CONTENT_NAME,
+      }}
       noun="section"
       addable={Object.entries(definition.sections).map(([type, def]) => ({
         type,
@@ -154,8 +165,12 @@ export function ItemList<T extends Item>({
                 selected={item.id === selectedId}
                 hovered={item.id === hoveredId}
                 onSelect={() => onSelect(item.id)}
-                onToggle={() => onChange(items.map((s) => (s.id === item.id ? { ...s, disabled: !s.disabled } : s)))}
-                onRemove={onRemove && (() => onRemove(item.id))}
+                onToggle={
+                  item.type === THEME_MAIN_SECTION
+                    ? undefined
+                    : () => onChange(items.map((s) => (s.id === item.id ? { ...s, disabled: !s.disabled } : s)))
+                }
+                onRemove={onRemove && item.type !== THEME_MAIN_SECTION ? () => onRemove(item.id) : undefined}
               />
             ))}
           </ul>
@@ -223,7 +238,8 @@ function ItemRow<T extends Item>({
   selected: boolean
   hovered?: boolean
   onSelect: () => void
-  onToggle: () => void
+  /** Absent: the row can't be hidden (a template's own content) */
+  onToggle?: () => void
   onRemove?: () => void
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
@@ -301,15 +317,17 @@ function RowContent({
         </span>
         {heading && <span className="block truncate text-xs text-muted-foreground">{heading}</span>}
       </button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={onToggle}
-        aria-label={item.disabled ? `Show ${noun}` : `Hide ${noun}`}
-        title={item.disabled ? 'Hidden: click to show' : 'Hide'}
-      >
-        {item.disabled ? <EyeOffIcon /> : <EyeIcon />}
-      </Button>
+      {onToggle && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onToggle}
+          aria-label={item.disabled ? `Show ${noun}` : `Hide ${noun}`}
+          title={item.disabled ? 'Hidden: click to show' : 'Hide'}
+        >
+          {item.disabled ? <EyeOffIcon /> : <EyeIcon />}
+        </Button>
+      )}
       {onRemove && (
         <Button
           variant="ghost"

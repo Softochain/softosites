@@ -139,8 +139,9 @@ export function PreviewFrame({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSectionId, selectedBlockId, ready])
 
+  // The path may carry its own query (an alternate template's ?shopnex_template=)
   const src = token
-    ? `${storefrontUrl.replace(/\/$/, '')}${path}?${THEME_PREVIEW_PARAM}=${encodeURIComponent(token)}`
+    ? `${storefrontUrl.replace(/\/$/, '')}${path}${path.includes('?') ? '&' : '?'}${THEME_PREVIEW_PARAM}=${encodeURIComponent(token)}`
     : null
 
   return (

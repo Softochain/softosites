@@ -42,3 +42,6 @@ export const publishedAtOutput = z.object({ publishedAt: z.date() })
 export const themeDraftOutput = z.object({ draft: themeDocument, updatedAt: z.date() })
 export const previewTokenOutput = z.object({ token: z.string(), expiresAt: z.date() })
 export const themeVersionsOutput = z.array(z.object({ id: z.string(), publishedAt: z.date() }))
+
+export const templateAssignmentsOutput = z.array(z.object({ resourceId: z.string(), template: z.string() }))
+export const templateAssignOutput = z.object({ changed: z.number().int() })
