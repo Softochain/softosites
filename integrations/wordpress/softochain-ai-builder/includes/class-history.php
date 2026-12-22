@@ -803,7 +803,7 @@ class History {
 			'input'   => $input,
 		);
 		self::arm_crash_save();
-		$error     = null;
+		$error = null;
 		try {
 			$result = call_user_func( $fn );
 		} catch ( \Throwable $e ) {

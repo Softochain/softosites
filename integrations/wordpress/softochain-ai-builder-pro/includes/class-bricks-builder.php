@@ -38,9 +38,14 @@ class Bricks_Builder extends Builder_Model implements \SoftoChain\AIBuilder\Buil
 				'container',
 				$sid,
 				array(
-					'_direction' => 'column',
+					'_direction'  => 'column',
 					'_alignItems' => 'center',
-					'_padding'   => array( 'top' => '64', 'bottom' => '64', 'left' => '24', 'right' => '24' ),
+					'_padding'    => array(
+						'top'    => '64',
+						'bottom' => '64',
+						'left'   => '24',
+						'right'  => '24',
+					),
 				)
 			);
 			$bgc = $this->bg_color( $sec['bg'] );
@@ -51,22 +56,83 @@ class Bricks_Builder extends Builder_Model implements \SoftoChain\AIBuilder\Buil
 			foreach ( $sec['kids'] as $k ) {
 				switch ( $k['k'] ) {
 					case 'heading':
-						$this->add( 'heading', $cid, array( 'text' => $k['text'], 'tag' => 'h' . (int) $k['level'], '_typography' => array( 'color' => array( 'hex' => $fg ) ) ) );
+						$this->add(
+							'heading',
+							$cid,
+							array(
+								'text'        => $k['text'],
+								'tag'         => 'h' . (int) $k['level'],
+								'_typography' => array( 'color' => array( 'hex' => $fg ) ),
+							)
+						);
 						break;
 					case 'text':
-						$this->add( 'text-basic', $cid, array( 'text' => $k['html'], '_typography' => array( 'color' => array( 'hex' => $fg ) ) ) );
+						$this->add(
+							'text-basic',
+							$cid,
+							array(
+								'text'        => $k['html'],
+								'_typography' => array( 'color' => array( 'hex' => $fg ) ),
+							)
+						);
 						break;
 					case 'button':
-						$this->add( 'button', $cid, array( 'text' => $k['label'], 'link' => array( 'type' => 'external', 'url' => $k['url'] ) ) );
+						$this->add(
+							'button',
+							$cid,
+							array(
+								'text' => $k['label'],
+								'link' => array(
+									'type' => 'external',
+									'url'  => $k['url'],
+								),
+							)
+						);
 						break;
 					case 'image':
-						$this->add( 'image', $cid, array( 'image' => array( 'url' => $k['url'], 'external' => true ) ) );
+						$this->add(
+							'image',
+							$cid,
+							array(
+								'image' => array(
+									'url'      => $k['url'],
+									'external' => true,
+								),
+							)
+						);
 						break;
 					case 'cards':
-						$row = $this->add( 'block', $cid, array( '_direction' => 'row', '_flexWrap' => 'wrap', '_columnGap' => '24' ) );
+						$row = $this->add(
+							'block',
+							$cid,
+							array(
+								'_direction' => 'row',
+								'_flexWrap'  => 'wrap',
+								'_columnGap' => '24',
+							)
+						);
 						foreach ( $k['items'] as $c ) {
-							$card = $this->add( 'block', $row, array( '_background' => array( 'color' => array( 'hex' => '#ffffff' ) ), '_padding' => array( 'top' => '24', 'bottom' => '24', 'left' => '24', 'right' => '24' ) ) );
-							$this->add( 'heading', $card, array( 'text' => $c['title'], 'tag' => 'h3' ) );
+							$card = $this->add(
+								'block',
+								$row,
+								array(
+									'_background' => array( 'color' => array( 'hex' => '#ffffff' ) ),
+									'_padding'    => array(
+										'top'    => '24',
+										'bottom' => '24',
+										'left'   => '24',
+										'right'  => '24',
+									),
+								)
+							);
+							$this->add(
+								'heading',
+								$card,
+								array(
+									'text' => $c['title'],
+									'tag'  => 'h3',
+								)
+							);
 							$this->add( 'text-basic', $card, array( 'text' => '<p>' . esc_html( $c['text'] ) . '</p>' ) );
 						}
 						break;

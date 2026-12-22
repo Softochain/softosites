@@ -251,9 +251,9 @@ class Tools {
 		if ( ! current_user_can( $tools[ $name ]['cap'] ) ) {
 			return new \WP_Error( 'softochain_aib_forbidden', __( 'You are not allowed to do that.', 'softochain-ai-builder' ), array( 'status' => rest_authorization_required_code() ) );
 		}
-		$input = is_array( $input ) ? $input : array();
-		$tool  = $tools[ $name ];
-		$mode  = ( ! empty( $tool['readonly'] ) || ! empty( $tool['audit_only'] ) ) ? 'read' : 'write';
+		$input  = is_array( $input ) ? $input : array();
+		$tool   = $tools[ $name ];
+		$mode   = ( ! empty( $tool['readonly'] ) || ! empty( $tool['audit_only'] ) ) ? 'read' : 'write';
 		$result = History::run(
 			$name,
 			$input,

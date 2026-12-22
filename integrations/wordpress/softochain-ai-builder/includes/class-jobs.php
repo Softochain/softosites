@@ -75,7 +75,7 @@ class Jobs {
 	 */
 	public static function get( $id ) {
 		$job = self::load( $id );
-		if ( ! $job || (int) $job['user'] !== get_current_user_id() ) {
+		if ( ! $job || get_current_user_id() !== (int) $job['user'] ) {
 			return new \WP_Error( 'softochain_aib_no_job', __( 'That job does not exist or has expired.', 'softochain-ai-builder' ), array( 'status' => 404 ) );
 		}
 		$out = array(

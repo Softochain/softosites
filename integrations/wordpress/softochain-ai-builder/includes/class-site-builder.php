@@ -125,7 +125,13 @@ class Site_Builder {
 		if ( 'gutenberg' !== $opts['builder'] && ! empty( $reg[ $opts['builder'] ]['adapter'] ) && class_exists( $reg[ $opts['builder'] ]['adapter'] ) ) {
 			$alt = new $reg[ $opts['builder'] ]['adapter']();
 			if ( method_exists( $alt, 'with_context' ) ) {
-				$alt->with_context( array( 'resolver' => $url_for, 'images' => $images, 'colors' => $plan['theme']['colors'] ) );
+				$alt->with_context(
+					array(
+						'resolver' => $url_for,
+						'images'   => $images,
+						'colors'   => $plan['theme']['colors'],
+					)
+				);
 			}
 		}
 
@@ -187,7 +193,7 @@ class Site_Builder {
 			foreach ( ( $meta_of[ $page['slug'] ] ?? array() ) as $mk => $mv ) {
 				update_post_meta( $id, wp_slash( $mk ), wp_slash( $mv ) );
 			}
-			$summary_pages[]      = array(
+			$summary_pages[] = array(
 				'id'       => $id,
 				'slug'     => $page['slug'],
 				'title'    => $page['title'],

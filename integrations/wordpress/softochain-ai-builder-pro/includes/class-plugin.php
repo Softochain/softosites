@@ -58,8 +58,8 @@ class Plugin {
 	 * @return array
 	 */
 	public static function builders( $builders ) {
-		$elementor = defined( 'ELEMENTOR_VERSION' );
-		$bricks    = defined( 'BRICKS_VERSION' ) || 'bricks' === get_template();
+		$elementor             = defined( 'ELEMENTOR_VERSION' );
+		$bricks                = defined( 'BRICKS_VERSION' ) || 'bricks' === get_template();
 		$builders['elementor'] = array(
 			'label'     => 'Elementor',
 			'available' => Entitlement::has( 'elementor' ) && $elementor,
@@ -76,7 +76,11 @@ class Plugin {
 			'note'      => ! $bricks ? 'The Bricks theme is not active.' : ( Entitlement::has( 'bricks' ) ? 'Not tested against a real Bricks install.' : 'Needs a Pro licence or a hosting trial.' ),
 			'tested'    => false,
 		);
-		foreach ( array( 'oxygen' => 'Oxygen', 'breakdance' => 'Breakdance', 'beaver' => 'Beaver Builder' ) as $id => $label ) {
+		foreach ( array(
+			'oxygen'     => 'Oxygen',
+			'breakdance' => 'Breakdance',
+			'beaver'     => 'Beaver Builder',
+		) as $id => $label ) {
 			$builders[ $id ] = array(
 				'label'     => $label,
 				'available' => false,
