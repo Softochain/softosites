@@ -63,10 +63,10 @@ const apiReference = new OpenAPIReferencePlugin({
   schemaConverters: [new ZodToJsonSchemaConverter()],
   specPath: '/openapi.json',
   docsPath: '/docs',
-  docsTitle: 'ShopNex API',
+  docsTitle: `${process.env.PLATFORM_NAME?.trim() || 'SoftoSites'} API`,
   specGenerateOptions: {
     info: {
-      title: 'ShopNex API',
+      title: `${process.env.PLATFORM_NAME?.trim() || 'SoftoSites'} API`,
       version: '1.0.0',
       description: [
         '**Storefront** endpoints are public. Send your publishable key (`pk_…`, created in the admin) in the',

@@ -25,6 +25,7 @@ import { Field, FieldDescription, FieldError, FieldGroup, FieldLabel } from '@/c
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { formatDateTime } from '@/lib/format'
 import { orpc, type Outputs } from '@/lib/orpc'
+import { useBrand } from '@/lib/brand'
 
 type Endpoint = Outputs['admin']['webhooks']['list'][number]
 type Delivery = Outputs['admin']['webhooks']['deliveries']['items'][number]
@@ -70,13 +71,14 @@ const columns = [
 ]
 
 export function WebhooksCard() {
+  const { name: platform } = useBrand()
   const { data, error, isPending } = useQuery(orpc.admin.webhooks.list.queryOptions())
   return (
     <Card>
       <CardHeader>
         <CardTitle>Webhooks</CardTitle>
         <CardDescription>
-          ShopNex POSTs a signed JSON payload to your URL when orders, products or customers change — connect Zapier,
+          {platform} POSTs a signed JSON payload to your URL when orders, products or customers change — connect Zapier,
           n8n, Make or your own app. Failed deliveries are retried for about a day.
         </CardDescription>
         <CardAction>

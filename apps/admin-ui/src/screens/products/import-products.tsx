@@ -4,6 +4,7 @@ import { FormatSelect, ImportDialog, platformOptions, createEach } from '@/compo
 import { parseCsv, type CsvRow } from '@/lib/csv'
 import { minorPerUnit } from '@/lib/money'
 import { client, orpc } from '@/lib/orpc'
+import { useBrand } from '@/lib/brand'
 
 type ImportSource = 'shopify' | 'woocommerce' | 'magento'
 type ImportProduct = {
@@ -393,13 +394,14 @@ const sources = platformOptions<ImportSource>(['shopify', 'woocommerce', 'magent
 const sourceNames = { shopify: 'Shopify', woocommerce: 'WooCommerce', magento: 'Magento / Adobe Commerce' }
 
 export function ImportProductsDialog({ currency }: { currency: string }) {
+  const { name: platform } = useBrand()
   const queryClient = useQueryClient()
   const [source, setSource] = useState<ImportSource>('shopify')
 
   return (
     <ImportDialog<ImportProduct>
       title="Import products"
-      description="Bring products into ShopNex from a platform product export CSV. Existing products are not changed."
+      description={`Bring products into ${platform} from a platform product export CSV. Existing products are not changed.`}
       noun="products"
       resetKey={source}
       hint={`Export products from ${sourceNames[source]} and upload the CSV. Names, variants, prices, stock and image links are imported.`}

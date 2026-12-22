@@ -39,6 +39,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
+import { useBrand } from '@/lib/brand'
 import {
   Sidebar,
   SidebarContent,
@@ -153,6 +154,7 @@ const SEARCH_FROM = 8
 // switch so nothing cached for the previous shop survives.
 function ShopIdentity({ shop }: { shop: SidebarShop }) {
   const { isMobile } = useSidebar()
+  const { name: platform } = useBrand()
   const [search, setSearch] = useState('')
   const [term, setTerm] = useState('')
   const { data: all = [] } = useQuery({
@@ -180,7 +182,7 @@ function ShopIdentity({ shop }: { shop: SidebarShop }) {
       <div className="grid flex-1 text-left leading-tight">
         <span className="truncate font-semibold">{shop.name}</span>
         <span className="truncate text-xs text-muted-foreground">
-          {shop.superAdmin ? 'Super admin' : 'ShopNex Admin'}
+          {shop.superAdmin ? 'Super admin' : `${platform} Admin`}
         </span>
       </div>
     </>

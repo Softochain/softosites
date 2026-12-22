@@ -7,8 +7,10 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Field, FieldGroup } from '@/components/ui/field'
 import { clearAdminContext } from '@/lib/admin-context'
 import { runSetup } from './actions'
+import { useBrand } from '@/lib/brand'
 
 export function SetupForm({ importUrl }: { importUrl?: string }) {
+  const { name: platform } = useBrand()
   const navigate = useNavigate()
   const router = useRouter()
   const form = useZodForm(setupInput, {
@@ -34,7 +36,7 @@ export function SetupForm({ importUrl }: { importUrl?: string }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>Welcome to ShopNex</CardTitle>
+        <CardTitle>Welcome to {platform}</CardTitle>
         <CardDescription>Create the owner account. Next you'll name your shop and pick its currency.</CardDescription>
       </CardHeader>
       <CardContent>
