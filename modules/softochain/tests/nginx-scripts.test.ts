@@ -156,13 +156,48 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     mkdirSync(join(dirs.certs, 'apps.example.test'), { recursive: true })
     writeFileSync(join(dirs.certs, 'apps.example.test', 'fullchain.pem'), 'c')
     writeFileSync(join(dirs.certs, 'apps.example.test', 'privkey.pem'), 'k')
-    const r = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test' })
+    const r = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test', PROVISION_ALLOW_IPS: '127.0.0.1 ::1 192.0.2.10' })
     assert.equal(r.code, 0, r.err)
     const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
     assert.match(text, /server_name apps\.example\.test;/)
     assert.match(text, /server_name \*\.apps\.example\.test;/)
     assert.match(text, /return 308 https:\/\/apps\.example\.test\/admin;/)
     assert.ok(!/@@/.test(text))
+  })
+  test('install-base: the provisioning API on the app host is limited to PROVISION_ALLOW_IPS (M6)', () => {
+    const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
+    const appHost = text.slice(text.indexOf('server_name apps.example.test;'), text.indexOf('server_name *.apps.example.test;', text.indexOf('listen 443')))
+    const block = /location \^~ \/api\/softochain\/ \{([^}]*)\}/.exec(appHost)
+    assert.ok(block, 'the app host has its own /api/softochain/ location')
+    const lines = block[1]!.split('\n').map((l) => l.trim()).filter(Boolean)
+    assert.deepEqual(lines, [
+      'allow 127.0.0.1;',
+      'allow ::1;',
+      'allow 192.0.2.10;',
+      'deny all;',
+      'proxy_pass http://127.0.0.1:3001;',
+      `include ${px(join(dirs.conf, '..', 'proxy.inc'))};`,
+    ])
+    // The prefix location must come before the generic /api regex (nginx prefers ^~ anyway; keep it readable)
+    assert.ok(appHost.indexOf('location ^~ /api/softochain/') < appHost.indexOf('location ~ ^/(admin|_serverFn|api'))
+    // Shop subdomains still answer 404, not the allow-list
+    const shopHost = text.slice(text.indexOf('server_name *.apps.example.test;', text.indexOf('listen 443')))
+    assert.match(shopHost, /location \^~ \/api\/softochain\/ \{ return 404; \}/)
+  })
+  test('install-base refuses a missing or unsafe PROVISION_ALLOW_IPS and changes nothing (M6)', () => {
+    const before = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
+    for (const bad of ['', '0.0.0.0/0', '::/0', 'all', '10.0.0.256', '127.0.0.1;deny', 'example.com', '1.2.3.4/33']) {
+      clearCalls()
+      const r = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test', PROVISION_ALLOW_IPS: bad })
+      assert.notEqual(r.code, 0, `refused: ${JSON.stringify(bad)}`)
+      assert.match(r.err, /PROVISION_ALLOW_IPS/)
+      assert.deepEqual(calls(), [], 'no nginx test or reload')
+    }
+    assert.equal(readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8'), before)
+    const ok = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test', PROVISION_ALLOW_IPS: '127.0.0.1 10.1.0.0/16 2001:db8::1/128' })
+    assert.equal(ok.code, 0, ok.err)
+    const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
+    assert.match(text, /allow 10\.1\.0\.0\/16;\s+allow 2001:db8::1\/128;\s+deny all;/)
   })
   test('sync: installs listed domains, removes the stale one, marks suspended; dry-run changes nothing', () => {
     const list = join(root, 'list.json')

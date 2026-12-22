@@ -63,7 +63,8 @@ conf_path() { printf '%s/softosites-%s.conf' "$CONF_DIR" "$1"; }
 cert_dir() { printf '%s/%s' "$CERT_ROOT" "$1"; }
 cert_exists() { [ -s "$(cert_dir "$1")/fullchain.pem" ] && [ -s "$(cert_dir "$1")/privkey.pem" ]; }
 
-# render <template> KEY=VALUE...   (tokens are @@KEY@@; values were validated, none contains a newline or '|')
+# render <template> KEY=VALUE...   (tokens are @@KEY@@; values were validated before; only install-base passes a
+# multi-line value, the generated /api/softochain/ location)
 render() {
   local tpl="$1"; shift
   local out kv
