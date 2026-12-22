@@ -51,7 +51,7 @@ class History_Tools {
 		);
 		$tools['history-undo']    = array(
 			'label'       => __( 'Undo the last step', 'softochain-ai-builder' ),
-			'description' => 'Undo the most recent change made through this plugin (restores the exact earlier state).',
+			'description' => 'Undo the most recent change made through this plugin (restores the exact earlier state). Every undo saves a backup entry first; pass that backup id to reverse the undo. The result lists warnings, e.g. rows added after the snapshot that the undo removed.',
 			'schema'      => array(
 				'type'       => 'object',
 				'properties' => array( 'id' => $id ),
@@ -60,12 +60,16 @@ class History_Tools {
 			'audit_only'  => true,
 			'destructive' => true,
 			'callback'    => static function ( $in ) {
-				return History::undo( isset( $in['id'] ) ? sanitize_text_field( $in['id'] ) : '' );
+				$id = isset( $in['id'] ) ? sanitize_text_field( (string) $in['id'] ) : '';
+				if ( '' !== $id && ! History::valid_id( $id ) ) {
+					return new \WP_Error( 'softochain_aib_not_latest', __( 'Only the latest step can be undone on its own. Use Restore to go back further.', 'softochain-ai-builder' ), array( 'status' => 409 ) );
+				}
+				return History::undo( $id );
 			},
 		);
 		$tools['history-restore'] = array(
 			'label'       => __( 'Restore an earlier version', 'softochain-ai-builder' ),
-			'description' => 'Rewind the site to the state right after a history entry. Without confirm=true it only returns a preview of what would be undone.',
+			'description' => 'Rewind the site to the state right after a history entry. Without confirm=true it only returns a preview of what would be undone (including warnings about rows added since a database snapshot). Each undone step leaves a backup entry so the restore can be reversed.',
 			'schema'      => array(
 				'type'       => 'object',
 				'properties' => array(
@@ -78,7 +82,10 @@ class History_Tools {
 			'audit_only'  => true,
 			'destructive' => true,
 			'callback'    => static function ( $in ) {
-				$id = sanitize_text_field( $in['id'] );
+				$id = sanitize_text_field( (string) $in['id'] );
+				if ( ! History::valid_id( $id ) ) {
+					return new \WP_Error( 'softochain_aib_unknown_version', __( 'That version is not available (it may have been pruned or already undone).', 'softochain-ai-builder' ), array( 'status' => 404 ) );
+				}
 				return empty( $in['confirm'] ) ? History::preview_restore( $id ) : History::restore( $id );
 			},
 		);

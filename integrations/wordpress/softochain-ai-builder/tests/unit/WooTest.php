@@ -36,6 +36,44 @@ class WooTest extends Base {
 		History::undo();
 		$this->assertEmpty( wc_get_coupon_id_by_code( 'phpunit5' ) );
 	}
+	public function test_coupon_over_100_percent_refused() {
+		$this->assertWPError( Tools::run( 'woo-create-coupon', array( 'code' => 'PHPUNIT150', 'discount_type' => 'percent', 'amount' => '150' ) ) );
+		$this->assertEmpty( wc_get_coupon_id_by_code( 'phpunit150' ) );
+	}
+	public function test_big_coupon_needs_confirmation() {
+		$in = array( 'code' => 'PHPUNIT90', 'discount_type' => 'percent', 'amount' => '90' );
+		$r  = Tools::run( 'woo-create-coupon', $in );
+		$this->assertNotWPError( $r );
+		$this->assertTrue( $r['dry_run'] );
+		$this->assertEmpty( wc_get_coupon_id_by_code( 'phpunit90' ) );
+		$this->assertWPError( Tools::run( 'woo-create-coupon', $in + array( 'confirm' => 'wrong' ) ) );
+		$ok = Tools::run( 'woo-create-coupon', $in + array( 'confirm' => $r['confirm_token'] ) );
+		$this->assertNotWPError( $ok );
+		$this->assertNotEmpty( wc_get_coupon_id_by_code( 'phpunit90' ) );
+		History::undo();
+		$this->assertEmpty( wc_get_coupon_id_by_code( 'phpunit90' ) );
+	}
+	public function test_payment_instructions_need_confirmation() {
+		$before = get_option( 'woocommerce_bacs_settings' );
+		$in     = array( 'mobile_wallets' => array( array( 'name' => 'bKash', 'number' => '01700000000' ) ) );
+		$r      = Tools::run( 'woo-setup-store', $in );
+		$this->assertTrue( $r['dry_run'] );
+		$this->assertSame( $before, get_option( 'woocommerce_bacs_settings' ) );
+	}
+	public function test_update_product_status_allow_list_and_price_removal() {
+		$c = Tools::run( 'woo-create-product', array( 'name' => 'PHPUnit Price', 'type' => 'simple', 'regular_price' => '50' ) );
+		$this->assertNotWPError( $c );
+		$this->assertWPError( Tools::run( 'woo-update-product', array( 'id' => $c['id'], 'status' => 'trash' ) ) );
+		$this->assertWPError( Tools::run( 'woo-update-product', array( 'id' => $c['id'], 'status' => 'future' ) ) );
+		$this->assertNotWPError( Tools::run( 'woo-update-product', array( 'id' => $c['id'], 'status' => 'pending' ) ) );
+		$r = Tools::run( 'woo-update-product', array( 'id' => $c['id'], 'regular_price' => '0' ) );
+		$this->assertTrue( $r['dry_run'] );
+		$this->assertSame( '50', wc_get_product( $c['id'] )->get_regular_price() );
+		$ok = Tools::run( 'woo-update-product', array( 'id' => $c['id'], 'regular_price' => '0', 'confirm' => $r['confirm_token'] ) );
+		$this->assertNotWPError( $ok );
+		$this->assertSame( '0', wc_get_product( $c['id'] )->get_regular_price() );
+		wp_delete_post( $c['id'], true );
+	}
 	public function test_ecommerce_plan_creates_store_and_undo() {
 		$r = SoftoChain\AIBuilder\Plan_Generator::generate( $this->brief( array( 'category' => 'Online clothing store', 'description' => 'We sell shirts' ) ) );
 		$this->assertNotWPError( $r );

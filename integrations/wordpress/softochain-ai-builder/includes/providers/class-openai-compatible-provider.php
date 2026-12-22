@@ -38,7 +38,7 @@ class Openai_Compatible_Provider extends Abstract_Provider {
 	 * @return string
 	 */
 	public function note() {
-		return __( 'Works with any server that implements POST {base URL}/chat/completions (OpenRouter, Groq, Together, Ollama, LM Studio, vLLM, your own gateway).', 'softochain-ai-builder' );
+		return __( 'Works with any server that implements POST {base URL}/chat/completions (OpenRouter, Groq, Together, Ollama, LM Studio, vLLM, your own gateway). A model server on this machine (localhost) is blocked by WordPress unless an administrator opts in with the softochain_aib_allow_local_endpoint filter.', 'softochain-ai-builder' );
 	}
 
 	/**
@@ -69,13 +69,33 @@ class Openai_Compatible_Provider extends Abstract_Provider {
 	}
 
 	/**
-	 * Local servers (Ollama etc.) may run without a key.
+	 * Is the base URL a loopback host (Ollama, LM Studio on the same server)?
+	 *
+	 * @return bool
+	 */
+	protected function is_loopback() {
+		$host = strtolower( trim( (string) wp_parse_url( $this->base_url(), PHP_URL_HOST ), '[]' ) );
+		return in_array( $host, array( 'localhost', '127.0.0.1', '::1' ), true );
+	}
+
+	/**
+	 * Loopback model servers are reachable only after an explicit admin opt-in, because WordPress blocks
+	 * private addresses for outgoing requests (SSRF protection). Opt in with:
+	 * add_filter( 'softochain_aib_allow_local_endpoint', '__return_true' );
+	 *
+	 * @return bool
+	 */
+	protected function allows_local() {
+		return $this->is_loopback() && (bool) apply_filters( 'softochain_aib_allow_local_endpoint', false, $this->id() );
+	}
+
+	/**
+	 * Local servers (Ollama etc.) may run without a key, once allowed.
 	 *
 	 * @return bool
 	 */
 	protected function allows_keyless() {
-		$host = wp_parse_url( $this->base_url(), PHP_URL_HOST );
-		return in_array( $host, array( 'localhost', '127.0.0.1', '::1' ), true );
+		return $this->allows_local();
 	}
 
 	/**

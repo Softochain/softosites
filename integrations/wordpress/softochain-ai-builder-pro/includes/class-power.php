@@ -19,6 +19,19 @@ class Power {
 
 	const OPTION = 'softochain_aibp_power';
 
+	/** Dedicated capability for every Power Mode tool and setting. */
+	const CAP = 'softochain_aibp_power';
+
+	/** Text an admin must type to switch Power Mode on. */
+	const CONFIRM_PHRASE = 'ENABLE POWER MODE';
+
+	/** Audit log option and its size. */
+	const AUDIT_OPTION = 'softochain_aibp_power_audit';
+	const AUDIT_MAX    = 200;
+
+	/** Settings format; older stored "enabled" values without it are ignored (off by default). */
+	const FORMAT = 2;
+
 	/**
 	 * Hooks.
 	 *
@@ -26,6 +39,74 @@ class Power {
 	 */
 	public static function init() {
 		add_filter( 'softochain_aib_tools', array( __CLASS__, 'add_tools' ) );
+		add_filter( 'map_meta_cap', array( __CLASS__, 'map_cap' ), 10, 4 );
+	}
+
+	/**
+	 * Map the dedicated capability.
+	 *
+	 * Multisite: only super admins. Single site: administrators (manage_options) who are on the
+	 * Power Mode allow-list, which holds the admin who switched it on and anyone they add.
+	 * Sites can also grant the capability directly to a role or user with a role manager.
+	 *
+	 * @param string[] $caps    Primitive caps.
+	 * @param string   $cap     Requested cap.
+	 * @param int      $user_id User.
+	 * @param array    $args    Extra args.
+	 * @return string[]
+	 */
+	public static function map_cap( $caps, $cap, $user_id, $args ) {
+		unset( $args );
+		if ( self::CAP !== $cap ) {
+			return $caps;
+		}
+		$user_id = (int) $user_id;
+		if ( ! $user_id ) {
+			return array( 'do_not_allow' );
+		}
+		if ( is_multisite() ) {
+			return is_super_admin( $user_id ) ? array( 'manage_network_options' ) : array( 'do_not_allow' );
+		}
+		$user = get_userdata( $user_id );
+		if ( $user && ! empty( $user->allcaps[ self::CAP ] ) ) {
+			return array( 'manage_options' ); // Granted explicitly with a role manager.
+		}
+		return in_array( $user_id, self::settings()['users'], true ) ? array( 'manage_options' ) : array( 'do_not_allow' );
+	}
+
+	/**
+	 * May this user change Power Mode settings (switch it on, add users)?
+	 *
+	 * @param int $user_id User (default current).
+	 * @return bool
+	 */
+	public static function can_manage( $user_id = 0 ) {
+		$user_id = $user_id ? (int) $user_id : get_current_user_id();
+		if ( ! $user_id ) {
+			return false;
+		}
+		return is_multisite() ? is_super_admin( $user_id ) : user_can( $user_id, 'manage_options' );
+	}
+
+	/**
+	 * Why Power Mode cannot be switched on here, if a site-wide constant blocks it.
+	 *
+	 * @return string Empty when nothing blocks it.
+	 */
+	public static function blocked_reason() {
+		if ( defined( 'SOFTOCHAIN_AIBP_DISABLE_POWER' ) && SOFTOCHAIN_AIBP_DISABLE_POWER ) {
+			return __( 'Power Mode is turned off by SOFTOCHAIN_AIBP_DISABLE_POWER in wp-config.php.', 'softochain-ai-builder-pro' );
+		}
+		if ( defined( 'DISALLOW_FILE_MODS' ) && DISALLOW_FILE_MODS ) {
+			return __( 'Power Mode is unavailable because DISALLOW_FILE_MODS is set in wp-config.php.', 'softochain-ai-builder-pro' );
+		}
+		if ( defined( 'DISALLOW_FILE_EDIT' ) && DISALLOW_FILE_EDIT ) {
+			return __( 'Power Mode is unavailable because DISALLOW_FILE_EDIT is set in wp-config.php.', 'softochain-ai-builder-pro' );
+		}
+		if ( is_multisite() && ! ( defined( 'SOFTOCHAIN_AIBP_ALLOW_POWER_MULTISITE' ) && SOFTOCHAIN_AIBP_ALLOW_POWER_MULTISITE ) ) {
+			return __( 'On a multisite network, Power Mode also needs define( \'SOFTOCHAIN_AIBP_ALLOW_POWER_MULTISITE\', true ); in wp-config.php.', 'softochain-ai-builder-pro' );
+		}
+		return '';
 	}
 
 	/**
@@ -34,38 +115,169 @@ class Power {
 	 * @return array
 	 */
 	public static function settings() {
-		$s = get_option( self::OPTION, array() );
-		$s = wp_parse_args(
-			is_array( $s ) ? $s : array(),
+		$raw = get_option( self::OPTION, array() );
+		$raw = is_array( $raw ) ? $raw : array();
+		$s   = wp_parse_args(
+			$raw,
 			array(
-				'enabled'     => true,
-				'db_cap_mb'   => 100,
-				'wp_cli_path' => 'wp',
-				'timeout'     => 60,
+				'enabled'      => false,
+				'db_cap_mb'    => 100,
+				'wp_cli_path'  => 'wp',
+				'timeout'      => 60,
+				'users'        => array(),
+				'enabled_by'   => 0,
+				'enabled_at'   => 0,
+				'format'       => 0,
 			)
 		);
-		$s['enabled']   = ! empty( $s['enabled'] );
+		// Off by default: a stored "on" from before the typed confirmation existed does not count.
+		$s['enabled']   = ! empty( $s['enabled'] ) && (int) $s['format'] >= self::FORMAT && (int) $s['enabled_by'] > 0;
 		$s['db_cap_mb'] = max( 5, min( 2000, (int) $s['db_cap_mb'] ) );
 		$s['timeout']   = max( 5, min( 300, (int) $s['timeout'] ) );
+		$s['users']     = array_values( array_unique( array_filter( array_map( 'intval', (array) $s['users'] ) ) ) );
 		return $s;
+	}
+
+	/**
+	 * Is Power Mode on right now (setting on and nothing in wp-config blocks it)?
+	 *
+	 * @return bool
+	 */
+	public static function enabled() {
+		return self::settings()['enabled'] && '' === self::blocked_reason();
+	}
+
+	/**
+	 * Save settings from the admin screen. Switching on needs the typed confirmation phrase.
+	 *
+	 * @param array $in Input: enabled, confirm, db_cap_mb, wp_cli_path, timeout, users (logins or ids).
+	 * @return true|\WP_Error
+	 */
+	public static function save_settings( array $in ) {
+		if ( ! self::can_manage() ) {
+			return new \WP_Error( 'softochain_aibp_forbidden', __( 'Only an administrator (a super admin on multisite) can change Power Mode.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
+		}
+		$old  = self::settings();
+		$want = ! empty( $in['enabled'] );
+		$new  = array(
+			'enabled'     => $old['enabled'],
+			'db_cap_mb'   => isset( $in['db_cap_mb'] ) ? absint( $in['db_cap_mb'] ) : $old['db_cap_mb'],
+			'wp_cli_path' => isset( $in['wp_cli_path'] ) ? sanitize_text_field( (string) $in['wp_cli_path'] ) : $old['wp_cli_path'],
+			'timeout'     => isset( $in['timeout'] ) ? absint( $in['timeout'] ) : $old['timeout'],
+			'users'       => $old['users'],
+			'enabled_by'  => $old['enabled_by'],
+			'enabled_at'  => $old['enabled_at'],
+			'format'      => self::FORMAT,
+		);
+		if ( isset( $in['users'] ) ) {
+			$ids = array();
+			foreach ( preg_split( '/[\s,]+/', (string) $in['users'], -1, PREG_SPLIT_NO_EMPTY ) as $who ) {
+				$u = ctype_digit( $who ) ? get_userdata( (int) $who ) : get_user_by( 'login', $who );
+				if ( $u && user_can( $u, is_multisite() ? 'manage_network_options' : 'manage_options' ) ) {
+					$ids[] = (int) $u->ID;
+				}
+			}
+			$new['users'] = $ids;
+		}
+		if ( $want && ! $old['enabled'] ) {
+			$blocked = self::blocked_reason();
+			if ( '' !== $blocked ) {
+				return new \WP_Error( 'softochain_aibp_blocked', $blocked, array( 'status' => 403 ) );
+			}
+			if ( self::CONFIRM_PHRASE !== trim( (string) ( $in['confirm'] ?? '' ) ) ) {
+				/* translators: %s: confirmation phrase */
+				return new \WP_Error( 'softochain_aibp_confirm', sprintf( __( 'To switch Power Mode on, type %s in the confirmation box.', 'softochain-ai-builder-pro' ), self::CONFIRM_PHRASE ), array( 'status' => 400 ) );
+			}
+			$new['enabled']    = true;
+			$new['enabled_by'] = get_current_user_id();
+			$new['enabled_at'] = time();
+			$new['users'][]    = get_current_user_id();
+		} elseif ( ! $want ) {
+			$new['enabled'] = false;
+		}
+		$new['users'] = array_values( array_unique( array_map( 'intval', $new['users'] ) ) );
+		update_option( self::OPTION, $new, false );
+		if ( $want !== $old['enabled'] ) {
+			self::audit( $want ? 'power-on' : 'power-off', array(), true );
+		}
+		return true;
 	}
 
 	/**
 	 * May a Power tool run now?
 	 *
+	 * @param bool $readonly Whether the tool only reads.
 	 * @return true|\WP_Error
 	 */
-	private static function allowed() {
+	public static function check( $readonly = false ) {
+		unset( $readonly ); // Read-only tools can still read secrets from files and the database, so they get the same gate.
 		if ( ! Entitlement::has( 'power' ) ) {
 			return new \WP_Error( 'softochain_aibp_not_licensed', __( 'Power Mode needs SoftoChain AI Builder Pro (a Pro licence).', 'softochain-ai-builder-pro' ), array( 'status' => 402 ) );
+		}
+		$blocked = self::blocked_reason();
+		if ( '' !== $blocked ) {
+			return new \WP_Error( 'softochain_aibp_power_blocked', $blocked, array( 'status' => 403 ) );
 		}
 		if ( ! self::settings()['enabled'] ) {
 			return new \WP_Error( 'softochain_aibp_power_off', __( 'Power Mode is switched off on this site.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 		}
-		if ( ! current_user_can( 'manage_options' ) ) {
-			return new \WP_Error( 'softochain_aibp_forbidden', __( 'You are not allowed to do that.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
+		if ( ! current_user_can( self::CAP ) ) {
+			return new \WP_Error( 'softochain_aibp_forbidden', __( 'Your account is not allowed to use Power Mode. An administrator can add you on the Power Mode screen.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 		}
 		return true;
+	}
+
+	/**
+	 * Record one Power Mode action in the audit log (never the full code or SQL, only a hash and a short preview).
+	 *
+	 * @param string $tool  Tool or event.
+	 * @param array  $in    Input.
+	 * @param bool   $ok    Whether it succeeded.
+	 * @param string $error Error code, if any.
+	 * @return void
+	 */
+	public static function audit( $tool, array $in, $ok, $error = '' ) {
+		$main    = '';
+		foreach ( array( 'code', 'command', 'sql', 'path' ) as $k ) {
+			if ( isset( $in[ $k ] ) && is_scalar( $in[ $k ] ) ) {
+				$main = (string) $in[ $k ];
+				break;
+			}
+		}
+		$preview = preg_replace( '/\s+/', ' ', mb_substr( $main, 0, 120 ) );
+		$preview = preg_replace( '/((?:pass(?:word)?|secret|token|key)\s*[=:]\s*)\S+/i', '$1***', (string) $preview );
+		$row     = array(
+			't'     => time(),
+			'user'  => get_current_user_id(),
+			'tool'  => sanitize_key( $tool ),
+			'ok'    => (bool) $ok,
+			'error' => sanitize_key( $error ),
+			'hash'  => '' === $main ? '' : substr( hash( 'sha256', $main ), 0, 16 ),
+			'what'  => $preview,
+			'ip'    => isset( $_SERVER['REMOTE_ADDR'] ) ? sanitize_text_field( wp_unslash( $_SERVER['REMOTE_ADDR'] ) ) : '',
+			'via'   => ( defined( 'REST_REQUEST' ) && REST_REQUEST ) ? 'rest' : ( wp_doing_ajax() ? 'ajax' : 'php' ),
+		);
+		$log     = get_option( self::AUDIT_OPTION, array() );
+		$log     = is_array( $log ) ? $log : array();
+		array_unshift( $log, $row );
+		update_option( self::AUDIT_OPTION, array_slice( $log, 0, self::AUDIT_MAX ), false );
+		/**
+		 * Fires after every Power Mode action, so a site can forward it to its own log.
+		 *
+		 * @param array $row Audit row.
+		 */
+		do_action( 'softochain_aibp_power_audit', $row );
+	}
+
+	/**
+	 * The audit log, newest first.
+	 *
+	 * @param int $limit Rows.
+	 * @return array
+	 */
+	public static function audit_log( $limit = 50 ) {
+		$log = get_option( self::AUDIT_OPTION, array() );
+		return array_slice( is_array( $log ) ? $log : array(), 0, max( 1, (int) $limit ) );
 	}
 
 	/**
@@ -76,6 +288,9 @@ class Power {
 	 */
 	public static function add_tools( $tools ) {
 		$str = array( 'type' => 'string' );
+		if ( ! self::enabled() ) {
+			return $tools; // Not even listed to agents while Power Mode is off or blocked.
+		}
 		$def = static function ( $label, $desc, $props, $required, $cb, $readonly = false, $destructive = false ) {
 			return array(
 				'label'       => $label,
@@ -86,12 +301,20 @@ class Power {
 					'required'             => $required,
 					'additionalProperties' => false,
 				),
-				'cap'         => 'manage_options',
+				'cap'         => self::CAP,
 				'readonly'    => $readonly,
 				'destructive' => $destructive,
-				'callback'    => static function ( $in ) use ( $cb ) {
-					$ok = self::allowed();
-					return is_wp_error( $ok ) ? $ok : call_user_func( $cb, is_array( $in ) ? $in : array() );
+				'callback'    => static function ( $in ) use ( $cb, $readonly ) {
+					$in   = is_array( $in ) ? $in : array();
+					$tool = is_array( $cb ) ? (string) $cb[1] : 'power';
+					$ok   = self::check( $readonly );
+					if ( is_wp_error( $ok ) ) {
+						self::audit( $tool, $in, false, $ok->get_error_code() );
+						return $ok;
+					}
+					$res = call_user_func( $cb, $in );
+					self::audit( $tool, $in, ! is_wp_error( $res ), is_wp_error( $res ) ? $res->get_error_code() : '' );
+					return $res;
 				},
 			);
 		};

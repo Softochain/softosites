@@ -9,8 +9,13 @@ Add-on for the free **SoftoChain AI Builder** plugin (needs it active). Not for 
 - **Page builders**: Elementor (implemented and tested), Bricks (implemented, NOT tested against a real Bricks install), Oxygen / Breakdance / Beaver Builder (stubs, return "not implemented").
 - **Licence / trial**: a signed key (Ed25519, verified offline). Hosting customers get Bricks and Elementor free for 1 month: the trial-issuing endpoint on softochain.com is a stub (`softochain_aibp_request_trial` filter); keys can be issued with `bin/issue-token.php`.
 
-## Power Mode on/off
-On by default for the site owner (administrators with `manage_options`); switch it off under **AI Site Builder → Pro: Power Mode**. Power abilities register only while this add-on is active and licensed.
+## Power Mode on/off (security model)
+- **Off by default**, even with a licence. To switch it on, an administrator opens **AI Site Builder → Pro: Power Mode**, ticks *On* and types `ENABLE POWER MODE`. Settings saved before 1.1 that said "on" are ignored until this is done again.
+- **Dedicated capability** `softochain_aibp_power`. Single site: administrators on the Power Mode allow-list (the admin who switched it on, plus usernames they add), or a user/role granted the capability with a role manager. Multisite: super admins only, and the network also needs `define( 'SOFTOCHAIN_AIBP_ALLOW_POWER_MULTISITE', true );` in `wp-config.php`. Subsite admins can never run Power tools.
+- **wp-config switches** that force it off: `SOFTOCHAIN_AIBP_DISABLE_POWER`, `DISALLOW_FILE_MODS`, `DISALLOW_FILE_EDIT`. While off or blocked, Power tools are not even listed to agents and generated plugins are not loaded.
+- **Audit log**: every Power tool call (allowed or refused) and every on/off switch is logged with user, time, IP, tool, a SHA-256 prefix and a short redacted preview of the code/command/SQL (option `softochain_aibp_power_audit`, last 200, shown on the Power Mode screen). Hook `softochain_aibp_power_audit` to forward rows to your own log.
+- Admin forms use WordPress nonces; agents reach the tools only through the scoped SoftoChain MCP Application Password (see the free plugin readme).
+- Any admin may still list, turn off or delete generated plugins without the Power capability.
 
 ## Known limits
 - Automatic rollback by the guard restores **files**; database changes are undone with Undo / Restore on the History tab.
