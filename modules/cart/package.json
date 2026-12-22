@@ -8,7 +8,8 @@
     "./schema": "./src/cart.schema.ts",
     "./contract": "./src/cart.contract.ts",
     "./router": "./src/cart.router.ts",
-    "./module": "./src/cart.module.ts"
+    "./module": "./src/cart.module.ts",
+    "./bd": "./src/bd/index.ts"
   },
   "scripts": {
     "typecheck": "tsc",
