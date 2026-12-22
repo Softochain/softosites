@@ -45,7 +45,7 @@ export async function enrich(conn: Conn, shopId: string, input: TrackedEvent, pl
   const [cart] = await conn
     .select({ token: carts.token })
     .from(carts)
-    .where(and(eq(carts.shopId, shopId), eq(carts.orderId, event.orderRef)))
+    .where(and(eq(carts.shopId, shopId), eq(carts.orderId, input.orderRef)))
     .limit(1)
   if (!cart) return event
   const [ctx] = await conn

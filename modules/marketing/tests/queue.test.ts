@@ -178,3 +178,20 @@ test('the browser beacon is validated and respects consent', async () => {
   await assert.rejects(ingestBeacon(db, id, { ...base, event: 'Purchase', consent: { analytics: true, marketing: true } }, client), BeaconError, 'Purchase only comes from the order')
   await assert.rejects(ingestBeacon(db, id, { ...base, eventId: '<x>', consent: { analytics: true, marketing: true } }, client), BeaconError)
 })
+
+test("a landing-page order's server Purchase reuses the page's event id and click ids (one count on Meta)", async () => {
+  const { sql } = await import('drizzle-orm')
+  const id = await shop()
+  const landingOrder = { ...order, id: '00000000-0000-4000-8000-0000000000aa' }
+  await onOrderCreated(db, id, async () => landingOrder)
+  // What modules/landing records for the same order, with the id its browser Purchase used
+  await db.execute(sql`insert into landing_orders (shop_id, order_id, order_number, event_id, attribution, total_cents, currency)
+    values (${id}, ${landingOrder.id}, 1042, 'lp_evt_demo_42', ${JSON.stringify({ fbp: 'fb.1.1.DEMO', fbc: 'fb.1.1.DEMOCLICK' })}::jsonb, 150000, 'BDT')`)
+  const [r] = await db.select().from(marketingEvents).where(eq(marketingEvents.shopId, id))
+  const run = mock(200)
+  await processDue(db, { fetch: run.fetch, ids: [r!.id] })
+  const sent = JSON.parse(run.calls[0]!.body).data[0]
+  assert.equal(sent.event_id, 'lp_evt_demo_42')
+  assert.equal(sent.user_data.fbp, 'fb.1.1.DEMO')
+  assert.equal(sent.user_data.fbc, 'fb.1.1.DEMOCLICK')
+})
