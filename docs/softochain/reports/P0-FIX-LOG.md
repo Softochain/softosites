@@ -15,6 +15,10 @@ How the suites were run (2026-12-22, Windows dev box):
 | H4 status gate (admin, token API, AI; revoke on terminate) | done (fix/h4-status-gate, parallel thread) | a27f18ca, merge 5607791a | After merge: tsc clean for rpc, softochain, ai, api, admin-ui. softochain 125/125, rpc 20/20, api 117/117 (all `--test-concurrency=1`). ai 40/41: the failing test is upstream `ai manifest > tables lists every table` (ERR_UNSUPPORTED_ESM_URL_SCHEME: it imports a raw `K:\` path, a Windows-only failure in a file none of our commits touch). Clean merge. |
 | H5 AI gateway, per-plan metering, Gemini/Groq key pool | done (fix/h5-ai-pool, parallel thread) | 4628cc10, merge 78fa4fee | Conflict in `modules/softochain/src/lifecycle.ts` imports only (H4 added `isNull` + `session`, H5 added `sql`): kept both. Migration 0065 is unique (softochain ended at 0064). After merge: tsc clean for all 5 packages; softochain 132/132 incl. H9 healthz.test.ts 2/2 (first real run of it); rpc 20/20; api 117/117; ai 69/70 (same upstream Windows-only manifest test); FOSSBilling PHPUnit 126 OK (397 assertions, 4 old deprecations). |
 | H6-H8 + WP.org blockers (free plugin) | done (fix/wp-hardening, parallel thread) | 5b7c2007, 8ad522f4, 8342aed4, 7b71e877, merge c273980a | Clean merge (only plugin files and docs/softochain/reports/wp-plugin). Plugin PHPUnit against the disposable site K:/wp-test (its plugin copy matches the merged code; checked with diff): 70 tests, 324 assertions, 3 skipped, 0 failures, run with `php -d memory_limit=1G vendor/bin/phpunit`. With the default 128M the full run dies in WooTest::test_ecommerce_plan_creates_store_and_undo (memory exhausted in core class-wp-theme-json.php); that test alone passes. The pro plugin has no tests. |
+| M6 nginx allow-list on `/api/softochain/` (platform host) | done (fix/p1-billing) | 08b17b3f | nginx-scripts.test.ts 15/15 (2 new: exact allow/deny block before the `/api/` regex, shop subdomains still 404; empty, `0.0.0.0/0`, `::/0`, `all`, malformed and injected values refused with nothing written or reloaded). Fake nginx only; not run against a real nginx. |
+| M1 Sites staff permissions | done (fix/p1-billing) | f9f00d3c | PHPUnit 130 OK (417 assertions); the 4 new tests fail without the fix. |
+| M3 reconcile lost creates by project_no | done (fix/p1-billing) | add454b0 | PHPUnit 137 OK (463 assertions); new ServiceReconcileTest 7 tests (5 errors + 1 failure without the fix). Node lookup test in lifecycle/routes. |
+| M4 rest: order delete, uncancel, renew | done (fix/p1-billing) | 5254fc5a | PHPUnit 147 OK (508 assertions); new ServiceOrderLifecycleTest 10/10 fail without the fix. softochain full suite 137/137 (tsx, default concurrency, 539 s), tsc clean. |
 
 ## Notes per finding
 
@@ -49,13 +53,28 @@ How the suites were run (2026-12-22, Windows dev box):
   fix/h4-status-gate (5607791a, clean), fix/h5-ai-pool (78fa4fee, one import conflict), fix/wp-hardening (c273980a, clean).
   LF line endings checked on every merged file. Worktrees K:/SoftoSites-wt-* removed after the merges.
 
+### M6, M1, M3, M4 (fix/p1-billing, 2026-12-22)
+- M6: `softosites-install-base.sh` renders `allow` lines from `PROVISION_ALLOW_IPS` (required; IPv4/IPv6, optional CIDR,
+  `/0` refused) then `deny all` in an exact `location /api/softochain/` on the platform host only. Other locations are
+  unchanged. On deploy, set `PROVISION_ALLOW_IPS` in nginx.env (example: `127.0.0.1 ::1 <server IP>`).
+- M1: `settings_save`, `test_connection` and `plan_products_create` need `manage_settings`; suspend/unsuspend,
+  feature override, preview extension and job retry need the new `manage_projects` ("Manage sites"). Fails closed if the
+  Staff service is missing. Super admins and cron are not affected (FOSSBilling bypass).
+- M3: a create with an unknown outcome (timeout, 5xx, lost answer, empty id) or a 409 keeps a hidden `deleted` marker
+  row and queues `reconcile_create` after 10 minutes: ShopNex is asked by project number
+  (new signed `GET /shops/by-project/{no}`) and the shop is deleted only while it is still a preview; anything else is
+  flagged to staff, never deleted. A 409 gives the customer a fresh number at once. Cron also links a paid project with
+  no shop id to the shop under its number, or flags it.
+- M4: new hooks `onAfterAdminOrderDelete` (= cancel), `onAfterAdminOrderUncancel` (new ShopNex
+  `POST /shops/{id}/restore`; `activating` until confirmed, a never-activated shop is activated after the restore, a
+  purged one is flagged), `onAfterAdminOrderRenew` (suspended -> live, failed activation retried, terminated flagged).
+  On deploy, re-activate the Sites module (or rescan hooks) so FOSSBilling registers them.
+- The user-level git `commit-msg` hook on this box strips `Co-Authored-By` trailers, so these commits do not carry it.
+
 ### Still open from the review
-- P0 #5: M6 (nginx: allow only 127.0.0.1 and the server IP on `/api/softochain/`) and M1 (enforce FOSSBilling staff
-  permissions on `settings_save`). Not started.
 - C1 follow-up: turn on email verification in FOSSBilling (server setting, owner's call; not changed).
-- P1: M2 (preview limits per client and per IPv6 /64), M3 (reconcile orphan creates by project_no), M4 rest (order
-  delete, uncancel, renew; the unsuspend-only-from-suspended part is done in H1-H3), M7 (purge expired previews, sweeper
-  advisory lock, prune job/usage tables, storage cleanup), L2 (per-purpose derived keys, secret rotation).
+- P1: M2 (preview limits per client and per IPv6 /64), M7 (purge expired previews, sweeper advisory lock, prune
+  job/usage tables, storage cleanup), L2 (per-purpose derived keys, secret rotation): in progress on fix/p1-shopnex.
 - P2: M8-M10 (manifest HMAC, no maybe_unserialize, re-resolved restore paths, set_time_limit and background builds,
   per-user atomic usage limiter).
 - P3: L1, L3-L10, L5 schema uniqueness constraints and indexes.
