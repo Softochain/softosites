@@ -21,8 +21,8 @@ export type OverviewTotals = {
 
 // created_at is a timestamp without time zone filled by now(), i.e. wall time in the database session's
 // timezone; casting to timestamptz reads it back in that same timezone
-const localDate = (timezone: string) => sql`(o.created_at::timestamptz at time zone ${timezone})::date`
-const counted = sql`o.cancelled_at is null and o.financial_status not in ('voided', 'refunded')`
+export const localDate = (timezone: string) => sql`(o.created_at::timestamptz at time zone ${timezone})::date`
+export const counted = sql`o.cancelled_at is null and o.financial_status not in ('voided', 'refunded')`
 
 // Browsers report some zones under their old names ("Asia/Saigon"), which Node knows but a Postgres built without
 // the legacy aliases rejects ("time zone not recognized"). Ask Postgres, try the current name, else use UTC.
@@ -43,7 +43,7 @@ async function inPostgres(name: string, conn: Conn) {
   }
   return ok
 }
-async function resolveTimezone(timezone: string, conn: Conn) {
+export async function resolveTimezone(timezone: string, conn: Conn) {
   for (const name of [timezone, RENAMED[timezone]]) if (name && (await inPostgres(name, conn))) return name
   return 'UTC'
 }

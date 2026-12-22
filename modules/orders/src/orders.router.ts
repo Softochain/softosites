@@ -14,6 +14,7 @@ import {
 import { FINANCIAL_STATUSES, FULFILLMENT_STATUSES } from './orders.schema'
 import * as orderService from './orders'
 import * as orderAnalytics from './analytics'
+import { reportRoutes } from './reports.router'
 import { customFieldUpdates } from '@shopnex/custom-fields/contract'
 
 const { scoped } = createProcedures()
@@ -195,4 +196,6 @@ export const analytics = {
     .output(analyticsOverviewOutput)
     .input(z.object({ days: z.coerce.number().int().min(1).max(365).default(30), timezone: timezone.default('UTC') }))
     .handler(({ input, context }) => orderAnalytics.overview(context.shop.id, input, db)),
+  // Analytics → Reports (reports.ts): whole days [from, to] in the timezone
+  ...reportRoutes,
 }
