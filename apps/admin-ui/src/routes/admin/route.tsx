@@ -9,6 +9,7 @@ import { SignOutButton } from '@/components/auth/sign-out-button'
 import { NavigationProgress } from '@/components/admin/navigation-progress'
 import { ShopnexBrand } from '@/components/admin/shopnex-logo'
 import { EcommerceOff } from '@/components/admin/feature-off'
+import { ShopDeleted, ShopStandingBanner, useShopStanding } from '@/components/admin/shop-standing'
 import { isShopManager } from '@/lib/admin-access'
 import { isEcommercePath, useEcommerceEnabled } from '@/lib/features'
 import { adminContextQuery, installedAppsQuery } from '@/lib/admin-context'
@@ -91,6 +92,7 @@ function AdminLayout() {
   // matches, so either can disagree with the page on screen and wrap it in the wrong chrome (the welcome step inside
   // the sidebar). Routes opt out of the chrome with `staticData: { standalone: true }`.
   const ecommerceOn = useEcommerceEnabled()
+  const standing = useShopStanding()
   const pathname = useLocation({ select: (location) => location.pathname })
   const standalone = useRouterState({ select: (state) => state.matches.some((match) => match.staticData?.standalone) })
   if (standalone) return <Outlet />
@@ -151,8 +153,15 @@ function AdminLayout() {
               </Button>
             )}
           </header>
+          {standing && !standing.blocked && <ShopStandingBanner standing={standing} />}
           <div className="flex-1 p-4 md:p-6">
-            {!ecommerceOn && isEcommercePath(pathname) ? <EcommerceOff /> : <Outlet />}
+            {standing?.blocked ? (
+              <ShopDeleted standing={standing} />
+            ) : !ecommerceOn && isEcommercePath(pathname) ? (
+              <EcommerceOff />
+            ) : (
+              <Outlet />
+            )}
           </div>
         </SidebarInset>
       </SidebarProvider>

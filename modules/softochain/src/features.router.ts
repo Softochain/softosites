@@ -5,6 +5,9 @@ import { z } from 'zod'
 import { db } from '@shopnex/db'
 import { createProcedures } from '@shopnex/rpc'
 import { featuresOf, setOwnerFeature, setPlatformFeature, type FeatureView } from './features'
+import { billingUrl } from './config'
+import { refusalFor } from './gate'
+import { statusMessage } from './status-gate'
 import { FEATURES, SHOP_CATEGORIES } from './softochain.schema'
 
 // SoftoChainError (FieldError) answers with its declared status through the default domain error mapper
@@ -16,6 +19,15 @@ const featuresOutput = z.object({
   managed: z.boolean(),
   category: z.enum(SHOP_CATEGORIES).nullable(),
   features: z.object({ ecommerce: featureState }),
+  /** H4: why the shop is read-only (suspended, preview ended), for the admin's banner; null while in good standing */
+  standing: z
+    .object({
+      code: z.enum(['shop_suspended', 'shop_expired', 'shop_deleted']),
+      readOnly: z.boolean(),
+      message: z.string(),
+      billingUrl: z.string(),
+    })
+    .nullable(),
 })
 type Output = z.infer<typeof featuresOutput>
 
@@ -23,14 +35,21 @@ const UNMANAGED: Output = {
   managed: false,
   category: null,
   features: { ecommerce: { enabled: true, source: 'category', locked: true } },
+  standing: null,
 }
-const output = (view: FeatureView | null): Output => (view ? { managed: true, ...view } : UNMANAGED)
+const output = (view: FeatureView | null): Output => (view ? { managed: true, standing: null, ...view } : UNMANAGED)
+
+async function withStanding(shopId: string, out: Output): Promise<Output> {
+  const code = out.managed ? await refusalFor(db, shopId) : null
+  if (!code) return out
+  return { ...out, standing: { code, readOnly: code !== 'shop_deleted', message: statusMessage(code), billingUrl: billingUrl() } }
+}
 
 export const features = {
   get: adminOrToken
     .route({ method: 'GET', path: '/admin/features' })
     .output(featuresOutput)
-    .handler(async ({ context }) => output(await featuresOf(db, context.shop.id))),
+    .handler(async ({ context }) => withStanding(context.shop.id, output(await featuresOf(db, context.shop.id)))),
 
   set: shopManager
     .route({ method: 'PUT', path: '/admin/features' })

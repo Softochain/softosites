@@ -197,6 +197,12 @@ export const ENV_VARS: EnvVar[] = [
     description: "SoftoChain fork: the server's public IP, shown as the A record customers point their own domain to.",
   },
   {
+    name: 'SOFTOCHAIN_BILLING_URL',
+    required: false,
+    description:
+      'SoftoChain fork: where customers pay or renew (default https://billing.softochain.com), named when a suspended or ended site is read-only.',
+  },
+  {
     name: 'SOFTOCHAIN_PLAN_LIMITS',
     required: false,
     description: 'SoftoChain fork: JSON that overrides the per-plan limits (products, domains, AI per day). Invalid JSON falls back to the built-in defaults.',
