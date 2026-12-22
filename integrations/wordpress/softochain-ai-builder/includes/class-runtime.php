@@ -33,7 +33,7 @@ class Runtime {
 		$want = self::time_limit();
 		$cur  = (int) ini_get( 'max_execution_time' );
 		if ( 0 !== $cur && $cur < $want && function_exists( 'set_time_limit' ) ) {
-			@set_time_limit( $want ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged -- may be disabled by the host.
+			@set_time_limit( $want ); // phpcs:ignore WordPress.PHP.NoSilencedErrors.Discouraged, Squiz.PHP.DiscouragedFunctions.Discouraged -- may be disabled by the host.
 		}
 		if ( function_exists( 'wp_raise_memory_limit' ) ) {
 			wp_raise_memory_limit( 'admin' );
