@@ -38,7 +38,7 @@ template) and cannot issue wildcards. Plain certbot webroot with our own server 
 ## Install on the server (once; staging first)
 
 1. Container (rootless or root Podman; ports on loopback only):
-   `podman run -d --name softosites --env-file /etc/softosites/shopnex.env -e PROXY=none -e STOREFRONT_HOST=0.0.0.0 -p 127.0.0.1:3001:3001 -p 127.0.0.1:4321:4321 -v softosites-data:/data <image>`
+   `podman run -d --name softosites --env-file /etc/softosites/shopnex.env -e PROXY=none -e STOREFRONT_HOST=0.0.0.0 -p 127.0.0.1:3001:3001 -p 127.0.0.1:4321:4321 -v softosites-data:/data ghcr.io/softochain/softosites:<git-sha12>`  (built by CI or `deploy/ops/build-image.sh`; never `latest`; see `deploy/ops/README.md`)
    with, in the env file: `TENANCY_MODE=multi`, `APP_URL=https://aisitebuilder.softochain.com`, `ROOT_DOMAIN=aisitebuilder.softochain.com`,
    `SOFTOCHAIN_SHARED_SECRET`, `SOFTOCHAIN_SERVER_IP=156.67.26.202`, `TLS_ASK_TOKEN=<random>`, `DATABASE_URL`, no `DOMAIN`.
 2. `cp deploy/nginx/nginx.env.example /etc/softosites/nginx.env`, fill it (`chmod 600`), put the repo at `/opt/softosites`.

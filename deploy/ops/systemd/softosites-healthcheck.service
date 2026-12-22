@@ -1,0 +1,8 @@
+[Unit]
+Description=SoftoSites healthcheck and alerts
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/softosites/ops.env
+ExecStart=/opt/softosites/deploy/ops/softosites-healthcheck.sh

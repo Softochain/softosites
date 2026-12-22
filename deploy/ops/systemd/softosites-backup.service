@@ -1,0 +1,8 @@
+[Unit]
+Description=SoftoSites nightly backup to Google Drive
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/softosites/ops.env
+ExecStart=/opt/softosites/deploy/ops/softosites-backup.sh

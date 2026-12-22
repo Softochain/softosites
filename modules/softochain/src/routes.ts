@@ -2,9 +2,10 @@
 //   /api/softochain/*       provisioning API for FOSSBilling (A5), HMAC-signed, idempotent
 //   /api/sso/fossbilling    one-time signed login link (A4)
 //   /api/tls/allowed        Caddy on-demand TLS "ask" (A6)
+//   /api/healthz            liveness + database check for the host healthcheck (H9)
 // Contract: docs/softochain/contracts/provisioning-api.md
 import { randomBytes } from 'node:crypto'
-import { and, eq, lt } from 'drizzle-orm'
+import { and, eq, lt, sql } from 'drizzle-orm'
 import { Hono, type Context } from 'hono'
 import { db } from '@shopnex/db'
 import { createLogger } from '@shopnex/log'
@@ -218,6 +219,22 @@ api.get('/sso/fossbilling', async (c) => {
     if (!(error instanceof SsoError)) log.error({ err: error }, 'softochain sso failed')
     else log.warn({ reason: error.reason }, 'softochain sso refused')
     return closedPage()
+  }
+})
+
+// ── health (H9) ──────────────────────────────────────────────────────────────────────────────────────────────────
+// Unauthenticated and free of data: 200 {ok:true} when the database answers a trivial query, 503 {ok:false} otherwise
+// (the reason goes to the log, never to the caller). Used by deploy/ops/softosites-healthcheck.sh and uptime monitors.
+api.get('/healthz', async (c) => {
+  try {
+    await Promise.race([
+      db.execute(sql`select 1`),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('database check timed out')), 3000).unref()),
+    ])
+    return c.json({ ok: true }, 200, { 'cache-control': 'no-store' })
+  } catch (error) {
+    log.error({ err: error }, 'healthz: database check failed')
+    return c.json({ ok: false }, 503, { 'cache-control': 'no-store' })
   }
 })
 
