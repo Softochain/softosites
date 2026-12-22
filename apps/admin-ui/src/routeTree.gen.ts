@@ -32,6 +32,7 @@ import { Route as AdminWelcomeRouteImport } from './routes/admin/welcome'
 import { Route as ApiSplatRouteImport } from './routes/api/$'
 import { Route as CheckoutTokenRouteImport } from './routes/checkout/$token'
 import { Route as UnsubscribeTokenRouteImport } from './routes/unsubscribe/$token'
+import { Route as AdminAnalyticsReportsRouteImport } from './routes/admin/analytics/reports'
 import { Route as AdminAppsIdRouteImport } from './routes/admin/apps/$id'
 import { Route as AdminAutomationsIndexRouteImport } from './routes/admin/automations/index'
 import { Route as AdminAutomationsIdRouteImport } from './routes/admin/automations/$id'
@@ -194,6 +195,11 @@ const UnsubscribeTokenRoute = UnsubscribeTokenRouteImport.update({
   id: '/unsubscribe/$token',
   path: '/unsubscribe/$token',
   getParentRoute: () => rootRouteImport,
+} as any)
+const AdminAnalyticsReportsRoute = AdminAnalyticsReportsRouteImport.update({
+  id: '/analytics/reports',
+  path: '/analytics/reports',
+  getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminAppsIdRoute = AdminAppsIdRouteImport.update({
   id: '/$id',
@@ -473,6 +479,7 @@ export interface FileRoutesByFullPath {
   '/admin/online-store/navigation': typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   '/admin/online-store/pages': typeof AdminOnlineStorePagesRouteRouteWithChildren
   '/admin/settings/notifications': typeof AdminSettingsNotificationsRouteRouteWithChildren
+  '/admin/analytics/reports': typeof AdminAnalyticsReportsRoute
   '/admin/apps/$id': typeof AdminAppsIdRoute
   '/admin/automations/$id': typeof AdminAutomationsIdRoute
   '/admin/automations/new': typeof AdminAutomationsNewRoute
@@ -543,6 +550,7 @@ export interface FileRoutesByTo {
   '/admin/online-store/navigation': typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   '/admin/online-store/pages': typeof AdminOnlineStorePagesRouteRouteWithChildren
   '/admin/settings/notifications': typeof AdminSettingsNotificationsRouteRouteWithChildren
+  '/admin/analytics/reports': typeof AdminAnalyticsReportsRoute
   '/admin/apps/$id': typeof AdminAppsIdRoute
   '/admin/automations/$id': typeof AdminAutomationsIdRoute
   '/admin/automations/new': typeof AdminAutomationsNewRoute
@@ -616,6 +624,7 @@ export interface FileRoutesById {
   '/admin/online-store/navigation': typeof AdminOnlineStoreNavigationRouteRouteWithChildren
   '/admin/online-store/pages': typeof AdminOnlineStorePagesRouteRouteWithChildren
   '/admin/settings/notifications': typeof AdminSettingsNotificationsRouteRouteWithChildren
+  '/admin/analytics/reports': typeof AdminAnalyticsReportsRoute
   '/admin/apps/$id': typeof AdminAppsIdRoute
   '/admin/automations/$id': typeof AdminAutomationsIdRoute
   '/admin/automations/new': typeof AdminAutomationsNewRoute
@@ -690,6 +699,7 @@ export interface FileRouteTypes {
     | '/admin/online-store/navigation'
     | '/admin/online-store/pages'
     | '/admin/settings/notifications'
+    | '/admin/analytics/reports'
     | '/admin/apps/$id'
     | '/admin/automations/$id'
     | '/admin/automations/new'
@@ -760,6 +770,7 @@ export interface FileRouteTypes {
     | '/admin/online-store/navigation'
     | '/admin/online-store/pages'
     | '/admin/settings/notifications'
+    | '/admin/analytics/reports'
     | '/admin/apps/$id'
     | '/admin/automations/$id'
     | '/admin/automations/new'
@@ -832,6 +843,7 @@ export interface FileRouteTypes {
     | '/admin/online-store/navigation'
     | '/admin/online-store/pages'
     | '/admin/settings/notifications'
+    | '/admin/analytics/reports'
     | '/admin/apps/$id'
     | '/admin/automations/$id'
     | '/admin/automations/new'
@@ -1047,6 +1059,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/unsubscribe/$token'
       preLoaderRoute: typeof UnsubscribeTokenRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/admin/analytics/reports': {
+      id: '/admin/analytics/reports'
+      path: '/analytics/reports'
+      fullPath: '/admin/analytics/reports'
+      preLoaderRoute: typeof AdminAnalyticsReportsRouteImport
+      parentRoute: typeof AdminRouteRoute
     }
     '/admin/apps/$id': {
       id: '/admin/apps/$id'
@@ -1598,6 +1617,7 @@ interface AdminRouteRouteChildren {
   AdminTranslationsRoute: typeof AdminTranslationsRoute
   AdminWelcomeRoute: typeof AdminWelcomeRoute
   AdminIndexRoute: typeof AdminIndexRoute
+  AdminAnalyticsReportsRoute: typeof AdminAnalyticsReportsRoute
   AdminAutomationsIdRoute: typeof AdminAutomationsIdRoute
   AdminAutomationsNewRoute: typeof AdminAutomationsNewRoute
   AdminInviteIdRoute: typeof AdminInviteIdRoute
@@ -1627,6 +1647,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminTranslationsRoute: AdminTranslationsRoute,
   AdminWelcomeRoute: AdminWelcomeRoute,
   AdminIndexRoute: AdminIndexRoute,
+  AdminAnalyticsReportsRoute: AdminAnalyticsReportsRoute,
   AdminAutomationsIdRoute: AdminAutomationsIdRoute,
   AdminAutomationsNewRoute: AdminAutomationsNewRoute,
   AdminInviteIdRoute: AdminInviteIdRoute,

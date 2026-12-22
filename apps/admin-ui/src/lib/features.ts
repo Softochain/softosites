@@ -9,6 +9,7 @@ export const ECOMMERCE_PATHS = [
   '/admin/customers',
   '/admin/discounts',
   '/admin/gift-cards',
+  '/admin/analytics',
   '/admin/settings/payments',
   '/admin/settings/shipping',
   '/admin/settings/taxes',
