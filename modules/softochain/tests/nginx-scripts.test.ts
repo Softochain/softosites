@@ -19,6 +19,7 @@ const run = (script: string, args: string[], env: Record<string, string> = {}) =
     env: {
       ...process.env,
       CONF_DIR: px(dirs.conf), CERT_ROOT: px(dirs.certs), ACME_WEBROOT: px(dirs.web), PROXY_SNIPPET: px(join(dirs.conf, '..', 'proxy.inc')),
+      CACHE_SNIPPET: px(join(dirs.conf, '..', 'cache.inc')), CACHE_DIR: px(join(root, 'cache')),
       NGINX_TEST_CMD: px(join(dirs.bin, 'fake-nginx-t')), RELOAD_CMD: px(join(dirs.bin, 'fake-reload')), CERTBOT_BIN: px(join(dirs.bin, 'fake-certbot')),
       LOCK_FILE: px(join(root, 'lock')), STATE_DIR: px(dirs.state), TEMPLATE_DIR: px(dirs.tpl), FAKE_LOG: px(join(dirs.log, 'calls.log')), FAKE_CONF_DIR: px(dirs.conf),
       FAKE_CERT_ROOT: px(dirs.certs), ACME_EMAIL: 'ops@example.test', ROOT_HOST: 'apps.example.test', ACME_CLIENT: 'certbot', DRY_RUN: '0',
@@ -53,13 +54,16 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     clearCalls()
     const r = run('softosites-domain-add.sh', ['Shop.Example.com'])
     assert.equal(r.code, 0, r.err)
-    assert.deepEqual(confs(), ['softosites-shop.example.com.conf'])
+    assert.deepEqual(confs(), ['softosites-00-cache.conf', 'softosites-shop.example.com.conf'])
     const text = readFileSync(join(dirs.conf, 'softosites-shop.example.com.conf'), 'utf8')
     assert.match(text, /server_name shop\.example\.com;/)
     assert.match(text, /location = \/site-admin \{\s+return 302 \/admin;/)
     assert.match(text, /proxy_pass http:\/\/127\.0\.0\.1:3001;/)
     assert.match(text, /proxy_pass http:\/\/127\.0\.0\.1:4321;/)
     assert.match(text, /\/api\/softochain\/ \{ return 404; \}/)
+    assert.match(text, /location \^~ \/shopnex\/cache\/ \{ return 404; \}/)
+    assert.match(readFileSync(join(dirs.conf, 'softosites-00-cache.conf'), 'utf8'), /keys_zone=softosites_pages:/)
+    assert.match(readFileSync(join(dirs.conf, '..', 'cache.inc'), 'utf8'), /proxy_cache softosites_pages;/)
     assert.ok(!text.includes('X-Robots-Tag'))
     assert.ok(!/@@/.test(text))
     const c = calls()
@@ -90,7 +94,7 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
       const r = run('softosites-domain-add.sh', [bad])
       assert.equal(r.code, 2, `"${bad}" -> ${r.code} ${r.err}`)
     }
-    assert.deepEqual(confs(), ['softosites-shop.example.com.conf'])
+    assert.deepEqual(confs(), ['softosites-00-cache.conf', 'softosites-shop.example.com.conf'])
   })
   test('a failing nginx -t rolls the previous block back; a new domain leaves no file', () => {
     // existing domain, broken template -> previous content restored

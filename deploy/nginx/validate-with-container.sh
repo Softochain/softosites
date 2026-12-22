@@ -14,7 +14,7 @@ for d in apps.example.test shop.example.com late.example.com; do
   (cd "$root/certs/$d" && MSYS_NO_PATHCONV=1 openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj "/CN=$d" \
     -keyout privkey.pem -out fullchain.pem 2>/dev/null)
 done
-export CONF_DIR="$root/conf.d" CERT_ROOT="$root/certs" PROXY_SNIPPET="$root/proxy.inc" ACME_WEBROOT="$root/web" \
+export CONF_DIR="$root/conf.d" CERT_ROOT="$root/certs" PROXY_SNIPPET="$root/proxy.inc" CACHE_SNIPPET="$root/cache.inc" CACHE_DIR=/tmp/softosites-cache ACME_WEBROOT="$root/web" \
        NGINX_TEST_CMD=true RELOAD_CMD=true LOCK_FILE="$root/lock" ROOT_HOST=apps.example.test
 APP_HOST=apps.example.test PROVISION_ALLOW_IPS="127.0.0.1 ::1 192.0.2.10" "$here/softosites-install-base.sh"
 "$here/softosites-domain-add.sh" shop.example.com

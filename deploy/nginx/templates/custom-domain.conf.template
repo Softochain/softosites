@@ -28,6 +28,7 @@ server {
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 50m;
 @@ROBOTS_LINE@@
+    add_header X-Cache-Status $upstream_cache_status always;
     # Not for customers' hosts: provisioning API and the host-sync list
     location ^~ /api/softochain/ { return 404; }
     location ^~ /api/tls/        { return 404; }
@@ -49,9 +50,12 @@ server {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
     }
+    # The storefront's purge endpoint is for ShopNex inside the container only
+    location ^~ /shopnex/cache/ { return 404; }
     # Everything else is the storefront
     location / {
         proxy_pass http://@@STOREFRONT_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
+        include @@CACHE_SNIPPET@@;
     }
 }

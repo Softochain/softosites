@@ -59,6 +59,20 @@ function productData(product: Product, canonical: string, origin: string) {
   }
 }
 
+/** Google's knowledge panel and logo in results: the shop as an organization (on the homepage) */
+function organizationData(shop: Shop, origin: string, extra: NonNullable<SeoExtras['organization']>) {
+  return {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    name: shop.name,
+    url: `${origin}/`,
+    logo: extra.logo ? new URL(extra.logo, origin).href : undefined,
+    sameAs: extra.sameAs?.length ? extra.sameAs : undefined,
+    email: extra.email || undefined,
+    telephone: extra.telephone || undefined,
+  }
+}
+
 /** Google's breadcrumb trail (shown instead of the bare URL): home, the collection if there is one, then the page */
 function breadcrumbData(trail: { name: string; url: string }[]) {
   return {
@@ -74,6 +88,39 @@ function breadcrumbData(trail: { name: string; url: string }[]) {
 }
 
 /**
+ * What other parts of the store add to the head (marketing / SEO settings: the shop's logo and social profiles for the
+ * Organization data, verification tags, extra structured data). Everything is optional; a missing field adds nothing.
+ */
+export interface SeoExtras {
+  /** For Organization: the logo's URL (absolute or on this host) and the shop's profiles elsewhere (Facebook, Instagram…) */
+  organization?: { logo?: string | null; sameAs?: string[]; email?: string | null; telephone?: string | null }
+  /** Twitter/X handle for twitter:site, with or without @ */
+  twitterSite?: string | null
+  /** More JSON-LD objects for this page */
+  jsonLd?: object[]
+  /** Raw tags, already escaped by whoever made them (site verification metas…) */
+  tags?: string[]
+}
+
+type SeoProvider = (context: { page: ThemePage; url: URL; shop: Shop | null }) => SeoExtras | null | undefined
+const providers: SeoProvider[] = []
+
+/** Adds to every page's SEO tags (modules that own settings call this once at start-up); returns a function that removes it */
+export function registerSeoProvider(provider: SeoProvider) {
+  providers.push(provider)
+  return () => {
+    const i = providers.indexOf(provider)
+    if (i >= 0) providers.splice(i, 1)
+  }
+}
+
+/** og:locale wants language_TERRITORY with an underscore (en_US); a bare language is accepted */
+export const ogLocale = (language: string) => {
+  const [lang, region] = language.split(/[-_]/)
+  return region ? `${lang!.toLowerCase()}_${region.toUpperCase()}` : lang!.toLowerCase()
+}
+
+/**
  * The tags for one page; `preview` (the theme editor) keeps search engines out. `collection`: the one the breadcrumb
  * goes through (a collection page's own, a product's first)
  */
@@ -83,7 +130,13 @@ export function seoTags(
   shop: Shop | null,
   preview: boolean,
   collection: Collection | null = null,
+  options: { language?: string; extras?: SeoExtras } = {},
 ): string[] {
+  const extras = [options.extras, ...providers.map((p) => p({ page, url, shop }))].filter((e): e is SeoExtras => !!e)
+  const organization = Object.assign({}, ...extras.map((e) => e.organization ?? {})) as NonNullable<
+    SeoExtras['organization']
+  >
+  const twitterSite = extras.map((e) => e.twitterSite).find(Boolean)
   const canonical = canonicalUrl(page, url)
   const tags: (string | false | null)[] = [
     (preview ||
@@ -95,6 +148,8 @@ export function seoTags(
     canonical && `<meta property="og:url" content="${attr(canonical)}">`,
     `<meta property="og:type" content="${page.template === 'product' ? 'product' : 'website'}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
+    !!options.language && `<meta property="og:locale" content="${attr(ogLocale(options.language))}">`,
+    !!twitterSite && `<meta name="twitter:site" content="${attr(`@${twitterSite.replace(/^@/, '')}`)}">`,
   ]
   if (page.template === 'product' && canonical) {
     const { minVariantPrice } = page.product.priceRange
@@ -123,8 +178,13 @@ export function seoTags(
   if (page.template === 'index' && shop) {
     // Google's site name in search results
     tags.push(
-      jsonLd({ '@context': 'https://schema.org', '@type': 'WebSite', name: shop.name, url: `${publicOrigin(url)}/` }),
+      jsonLd({ '@context': 'https://schema.org', '@type': 'WebSite', name: shop.name, url: `${origin}/` }),
+      jsonLd(organizationData(shop, origin, organization)),
     )
+  }
+  for (const e of extras) {
+    for (const data of e.jsonLd ?? []) tags.push(jsonLd(data))
+    tags.push(...(e.tags ?? []))
   }
   return tags.filter((t): t is string => !!t)
 }
