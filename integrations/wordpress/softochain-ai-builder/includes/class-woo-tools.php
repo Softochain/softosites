@@ -16,6 +16,11 @@ defined( 'ABSPATH' ) || exit;
 class Woo_Tools {
 
 	/**
+	 * Product statuses the tools may set.
+	 */
+	const STATUSES = array( 'draft', 'pending', 'private', 'publish' );
+
+	/**
 	 * Hooks.
 	 *
 	 * @return void
@@ -45,13 +50,14 @@ class Woo_Tools {
 		if ( ! self::active() ) {
 			return $tools;
 		}
-		$str  = array( 'type' => 'string' );
-		$num  = array( 'type' => array( 'number', 'string' ) );
-		$list = array(
+		$str     = array( 'type' => 'string' );
+		$num     = array( 'type' => array( 'number', 'string' ) );
+		$list    = array(
 			'type'  => 'array',
 			'items' => $str,
 		);
-		$def  = static function ( $label, $desc, $cap, $props, $required, $cb, $readonly = false ) {
+		$confirm = Tools::confirm_schema();
+		$def     = static function ( $label, $desc, $cap, $props, $required, $cb, $readonly = false, $destructive = false ) {
 			return array(
 				'label'       => $label,
 				'description' => $desc,
@@ -62,6 +68,7 @@ class Woo_Tools {
 				),
 				'cap'         => $cap,
 				'readonly'    => $readonly,
+				'destructive' => $destructive,
 				'callback'    => $cb,
 			);
 		};
@@ -69,7 +76,7 @@ class Woo_Tools {
 		$tools['woo-store-status']         = $def( 'WooCommerce status', 'Read WooCommerce version, currency, store pages, enabled payment methods and product count.', 'edit_products', array(), array(), array( __CLASS__, 'status' ), true );
 		$tools['woo-setup-store']          = $def(
 			'Set up the store',
-			'Create the Shop, Cart, Checkout and My account pages (native WooCommerce blocks) and set currency, country, cash on delivery and manual mobile-wallet payments (bKash, Nagad: shown as payment instructions).',
+			'Create the Shop, Cart, Checkout and My account pages (native WooCommerce blocks) and set currency, country, cash on delivery and manual mobile-wallet payments (bKash, Nagad: shown as payment instructions). Changing payment instructions (mobile_wallets) needs the site owner\'s confirmation: the first call only returns a preview and a confirm token.',
 			'manage_woocommerce',
 			array(
 				'currency'       => $str,
@@ -89,9 +96,12 @@ class Woo_Tools {
 						),
 					),
 				),
+				'confirm'        => $confirm,
 			),
 			array(),
-			array( __CLASS__, 'setup_store' )
+			array( __CLASS__, 'setup_store' ),
+			false,
+			true
 		);
 		$tools['woo-create-category']      = $def(
 			'Create a product category',
@@ -132,7 +142,7 @@ class Woo_Tools {
 			'image_id'          => $num,
 			'status'            => array(
 				'type' => 'string',
-				'enum' => array( 'publish', 'draft', 'private' ),
+				'enum' => self::STATUSES,
 			),
 			'attributes'        => array(
 				'type'        => 'array',
@@ -146,7 +156,22 @@ class Woo_Tools {
 			),
 		);
 		$tools['woo-create-product']       = $def( 'Create a product', 'Create a simple or variable product with categories, price, stock, attributes and variations.', 'publish_products', $product_props, array( 'name' ), array( __CLASS__, 'create_product' ) );
-		$tools['woo-update-product']       = $def( 'Update a product', 'Change fields of an existing product by id.', 'edit_products', array_merge( array( 'id' => $num ), $product_props ), array( 'id' ), array( __CLASS__, 'update_product' ) );
+		$tools['woo-update-product']       = $def(
+			'Update a product',
+			'Change fields of an existing product by id (you must be allowed to edit that product; publishing needs publish_products). Removing a price (empty or 0 regular or sale price) only returns a preview and a confirm token until the site owner approves.',
+			'edit_products',
+			array_merge(
+				array(
+					'id'      => $num,
+					'confirm' => $confirm,
+				),
+				$product_props
+			),
+			array( 'id' ),
+			array( __CLASS__, 'update_product' ),
+			false,
+			true
+		);
 		$tools['woo-list-products']        = $def(
 			'List products',
 			'List products (id, name, type, price, stock).',
@@ -161,7 +186,7 @@ class Woo_Tools {
 		);
 		$tools['woo-create-coupon']        = $def(
 			'Create a coupon',
-			'Create a discount coupon.',
+			'Create a discount coupon. Percent coupons are capped at 100. Large discounts (above the site threshold) only return a preview and a confirm token until the site owner approves.',
 			'publish_shop_coupons',
 			array(
 				'code'          => $str,
@@ -172,9 +197,12 @@ class Woo_Tools {
 				'amount'        => $num,
 				'expiry_date'   => $str,
 				'usage_limit'   => $num,
+				'confirm'       => $confirm,
 			),
 			array( 'code', 'amount' ),
-			array( __CLASS__, 'create_coupon' )
+			array( __CLASS__, 'create_coupon' ),
+			false,
+			true
 		);
 		$tools['woo-create-shipping-zone'] = $def(
 			'Create a shipping zone',
@@ -259,6 +287,23 @@ class Woo_Tools {
 		if ( ! class_exists( 'WC_Install' ) ) {
 			return new \WP_Error( 'softochain_aib_woo', 'WooCommerce is not loaded.' );
 		}
+		$wallets = self::wallet_lines( $in );
+		if ( $wallets['names'] ) {
+			$gate = Tools::require_confirmation(
+				'woo-setup-store',
+				$in,
+				array(
+					'payment_method' => 'bacs',
+					'title'          => implode( ' / ', $wallets['names'] ),
+					'instructions'   => $wallets['lines'],
+					'also'           => array_values( array_intersect( array( 'currency', 'country', 'enable_cod' ), array_keys( array_filter( $in ) ) ) ),
+				),
+				'Changes the payment instructions customers see at checkout.'
+			);
+			if ( null !== $gate ) {
+				return $gate;
+			}
+		}
 		\WC_Install::create_pages();
 		if ( ! empty( $in['currency'] ) ) {
 			update_option( 'woocommerce_currency', strtoupper( sanitize_text_field( $in['currency'] ) ) );
@@ -273,10 +318,32 @@ class Woo_Tools {
 			$cod['enabled'] = 'yes';
 			update_option( 'woocommerce_cod_settings', $cod );
 		}
+		if ( $wallets['names'] ) {
+			$bacs                = (array) get_option( 'woocommerce_bacs_settings', array() );
+			$bacs['enabled']     = 'yes';
+			$bacs['title']       = implode( ' / ', $wallets['names'] );
+			$bacs['description'] = __( 'Send the payment to the number below, then enter the transaction ID in the order note.', 'softochain-ai-builder' ) . "\n" . implode( "\n", $wallets['lines'] );
+			update_option( 'woocommerce_bacs_settings', $bacs );
+			// Future hook: a payment adapter can process these wallets automatically.
+			do_action( 'softochain_aib_woo_wallets', $in['mobile_wallets'] );
+		}
+		return self::status();
+	}
+
+	/**
+	 * Sanitised mobile-wallet names and instruction lines from the input.
+	 *
+	 * @param array $in Input.
+	 * @return array{names: string[], lines: string[]}
+	 */
+	private static function wallet_lines( array $in ) {
+		$names = array();
+		$lines = array();
 		if ( ! empty( $in['mobile_wallets'] ) && is_array( $in['mobile_wallets'] ) ) {
-			$lines = array();
-			$names = array();
 			foreach ( $in['mobile_wallets'] as $w ) {
+				if ( ! is_array( $w ) ) {
+					continue;
+				}
 				$name = sanitize_text_field( $w['name'] ?? '' );
 				if ( '' === $name ) {
 					continue;
@@ -284,17 +351,11 @@ class Woo_Tools {
 				$names[] = $name;
 				$lines[] = $name . ': ' . sanitize_text_field( $w['number'] ?? '' ) . ( ! empty( $w['note'] ) ? ' (' . sanitize_text_field( $w['note'] ) . ')' : '' );
 			}
-			if ( $names ) {
-				$bacs                = (array) get_option( 'woocommerce_bacs_settings', array() );
-				$bacs['enabled']     = 'yes';
-				$bacs['title']       = implode( ' / ', $names );
-				$bacs['description'] = __( 'Send the payment to the number below, then enter the transaction ID in the order note.', 'softochain-ai-builder' ) . "\n" . implode( "\n", $lines );
-				update_option( 'woocommerce_bacs_settings', $bacs );
-				// Future hook: a payment adapter can process these wallets automatically.
-				do_action( 'softochain_aib_woo_wallets', $in['mobile_wallets'] );
-			}
 		}
-		return self::status();
+		return array(
+			'names' => $names,
+			'lines' => $lines,
+		);
 	}
 
 	/**
@@ -427,6 +488,35 @@ class Woo_Tools {
 	}
 
 	/**
+	 * Check a requested product status: allow-listed, and publishing needs publish_products.
+	 *
+	 * @param mixed $status Requested status.
+	 * @return true|\WP_Error
+	 */
+	private static function check_status( $status ) {
+		if ( ! is_string( $status ) || ! in_array( $status, self::STATUSES, true ) ) {
+			return new \WP_Error( 'softochain_aib_bad_input', 'status must be one of: ' . implode( ', ', self::STATUSES ) . '.', array( 'status' => 400 ) );
+		}
+		if ( 'publish' === $status && ! current_user_can( 'publish_products' ) ) {
+			return new \WP_Error( 'softochain_aib_forbidden', __( 'You are not allowed to publish products.', 'softochain-ai-builder' ), array( 'status' => rest_authorization_required_code() ) );
+		}
+		return true;
+	}
+
+	/**
+	 * Does this value remove a price (empty or zero)?
+	 *
+	 * @param mixed $v Value.
+	 * @return bool
+	 */
+	private static function is_price_removal( $v ) {
+		if ( null === $v || '' === $v || ( is_string( $v ) && '' === trim( $v ) ) ) {
+			return true;
+		}
+		return is_numeric( $v ) && 0.0 === (float) $v;
+	}
+
+	/**
 	 * Create a product.
 	 *
 	 * @param array $in Input.
@@ -436,6 +526,10 @@ class Woo_Tools {
 		$variable = isset( $in['type'] ) && 'variable' === $in['type'];
 		$p        = $variable ? new \WC_Product_Variable() : new \WC_Product_Simple();
 		$in       = array_merge( array( 'status' => 'publish' ), $in );
+		$ok       = self::check_status( $in['status'] );
+		if ( is_wp_error( $ok ) ) {
+			return $ok;
+		}
 		self::fill( $p, $in );
 		if ( $variable ) {
 			$attrs = array();
@@ -489,11 +583,48 @@ class Woo_Tools {
 	 * @return array|\WP_Error
 	 */
 	public static function update_product( array $in ) {
-		$p = wc_get_product( (int) $in['id'] );
-		if ( ! $p ) {
-			return new \WP_Error( 'softochain_aib_not_found', 'No such product.', array( 'status' => 404 ) );
+		$id = isset( $in['id'] ) ? (int) $in['id'] : 0;
+		$p  = $id ? wc_get_product( $id ) : false;
+		if ( ! $p || ! current_user_can( 'edit_post', $id ) ) {
+			return new \WP_Error( 'softochain_aib_not_found', 'No such product, or you are not allowed to edit it.', array( 'status' => 404 ) );
 		}
-		unset( $in['id'], $in['type'] );
+		if ( isset( $in['status'] ) ) {
+			$ok = self::check_status( $in['status'] );
+			if ( is_wp_error( $ok ) ) {
+				return $ok;
+			}
+			if ( 'publish' === $p->get_status() && 'publish' !== $in['status'] && ! current_user_can( 'publish_post', $id ) ) {
+				return new \WP_Error( 'softochain_aib_forbidden', __( 'You are not allowed to unpublish this product.', 'softochain-ai-builder' ), array( 'status' => rest_authorization_required_code() ) );
+			}
+		}
+		$removed = array();
+		foreach ( array( 'regular_price', 'sale_price' ) as $field ) {
+			$getter = 'get_' . $field;
+			if ( array_key_exists( $field, $in ) && self::is_price_removal( $in[ $field ] ) && ! self::is_price_removal( $p->$getter() ) ) {
+				$removed[ $field ] = array(
+					'from' => $p->$getter(),
+					'to'   => (string) $in[ $field ],
+				);
+			}
+		}
+		if ( $removed ) {
+			$gate = Tools::require_confirmation(
+				'woo-update-product',
+				$in,
+				array(
+					'product' => array(
+						'id'   => $id,
+						'name' => $p->get_name(),
+					),
+					'prices'  => $removed,
+				),
+				'Removes a price or makes the product free.'
+			);
+			if ( null !== $gate ) {
+				return $gate;
+			}
+		}
+		unset( $in['id'], $in['type'], $in['confirm'] );
 		self::fill( $p, $in );
 		$p->save();
 		return array(
@@ -537,9 +668,46 @@ class Woo_Tools {
 	 * @return array|\WP_Error
 	 */
 	public static function create_coupon( array $in ) {
+		$type   = isset( $in['discount_type'] ) ? (string) $in['discount_type'] : 'percent';
+		$amount = isset( $in['amount'] ) && is_numeric( $in['amount'] ) ? (float) $in['amount'] : -1.0;
+		$code   = wc_format_coupon_code( isset( $in['code'] ) ? (string) $in['code'] : '' );
+		if ( ! in_array( $type, array( 'percent', 'fixed_cart', 'fixed_product' ), true ) ) {
+			return new \WP_Error( 'softochain_aib_bad_input', 'discount_type must be percent, fixed_cart or fixed_product.', array( 'status' => 400 ) );
+		}
+		if ( '' === $code || $amount <= 0 ) {
+			return new \WP_Error( 'softochain_aib_bad_input', 'code and a positive amount are required.', array( 'status' => 400 ) );
+		}
+		if ( 'percent' === $type && $amount > 100 ) {
+			return new \WP_Error( 'softochain_aib_bad_input', 'A percent coupon cannot be more than 100.', array( 'status' => 400 ) );
+		}
+		/**
+		 * Coupon amounts above these need the site owner's confirmation.
+		 *
+		 * @param float  $threshold Default 50 (percent) or 100 (fixed, in the store currency).
+		 * @param string $type      percent, fixed_cart or fixed_product.
+		 */
+		$threshold = (float) apply_filters( 'softochain_aib_coupon_confirm_threshold', 'percent' === $type ? 50 : 100, $type );
+		if ( $amount > $threshold ) {
+			$gate = Tools::require_confirmation(
+				'woo-create-coupon',
+				$in,
+				array(
+					'code'          => $code,
+					'discount_type' => $type,
+					'amount'        => $amount,
+					'threshold'     => $threshold,
+					'usage_limit'   => empty( $in['usage_limit'] ) ? 'unlimited' : (int) $in['usage_limit'],
+					'expiry_date'   => empty( $in['expiry_date'] ) ? 'never' : sanitize_text_field( $in['expiry_date'] ),
+				),
+				'The discount is above the confirmation threshold.'
+			);
+			if ( null !== $gate ) {
+				return $gate;
+			}
+		}
 		$c = new \WC_Coupon();
-		$c->set_code( wc_format_coupon_code( $in['code'] ) );
-		$c->set_discount_type( $in['discount_type'] ?? 'percent' );
+		$c->set_code( $code );
+		$c->set_discount_type( $type );
 		$c->set_amount( wc_format_decimal( $in['amount'] ) );
 		if ( ! empty( $in['expiry_date'] ) ) {
 			$c->set_date_expires( sanitize_text_field( $in['expiry_date'] ) );
