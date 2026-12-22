@@ -27,27 +27,34 @@ class Plan_Generator {
 		if ( $errors ) {
 			return new \WP_Error( 'softochain_aib_bad_brief', implode( ' ', $errors ), array( 'status' => 400 ) );
 		}
-		$limit = Usage_Limiter::check();
-		if ( is_wp_error( $limit ) ) {
-			return $limit;
-		}
+		Runtime::extend();
 		$provider = $provider ? $provider : Provider_Registry::current();
 		if ( ! $provider->is_configured() ) {
 			return new \WP_Error( 'softochain_aib_not_configured', __( 'The selected AI provider is not configured. Open AI Site Builder → Settings, or switch to the Mock provider.', 'softochain-ai-builder' ), array( 'status' => 400 ) );
 		}
 
+		// A slot is taken atomically before the provider is asked, and given back when that call fails.
+		$slot = Usage_Limiter::reserve();
+		if ( is_wp_error( $slot ) ) {
+			return $slot;
+		}
 		$system = Prompt::system();
 		$text   = $provider->generate( $system, Prompt::user( $brief ) );
 		if ( is_wp_error( $text ) ) {
+			Usage_Limiter::release();
 			return $text;
 		}
-		Usage_Limiter::consume();
 
 		$result = self::parse( $text );
 		if ( ! empty( $result['errors'] ) ) {
-			$text2 = $provider->generate( $system, Prompt::repair( $brief, $result['errors'] ) );
-			if ( ! is_wp_error( $text2 ) ) {
-				$result = self::parse( $text2 );
+			// The repair call is a second paid request, so it takes a second slot (skipped when none is left).
+			if ( ! is_wp_error( Usage_Limiter::reserve() ) ) {
+				$text2 = $provider->generate( $system, Prompt::repair( $brief, $result['errors'] ) );
+				if ( is_wp_error( $text2 ) ) {
+					Usage_Limiter::release();
+				} else {
+					$result = self::parse( $text2 );
+				}
 			}
 		}
 		if ( ! empty( $result['errors'] ) ) {

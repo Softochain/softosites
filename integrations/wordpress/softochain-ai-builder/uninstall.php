@@ -12,6 +12,8 @@ foreach ( array( 'softochain_aib_settings', 'softochain_aib_usage', 'softochain_
 	delete_option( $softochain_aib_option );
 }
 delete_transient( 'softochain_aib_redirect' );
+global $wpdb;
+$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'softochain_aib_usage_' ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
 // The history folders hold copies of earlier content (and database snapshots) for Undo: remove them with the plugin.
 // Only folders the plugin itself names are deleted: the old uploads folder, the random-suffix uploads folder and
