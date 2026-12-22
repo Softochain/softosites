@@ -232,7 +232,7 @@ Rough total to public launch: **8–10 weeks**, faster if phases 3–5 run in pa
 - **Server**: separate VPS (4 GB RAM to start), Docker Compose, Postgres with daily dump; staging compose beside it.
 - **DNS/SSL**: the wildcard `*.aisitebuilder.softochain.com` needs DNS-01 at whoever hosts the DNS of softochain.com (acme.sh plugin, or delegate that one sub-zone to Cloudflare); customer domains use HTTP-01 per domain (nginx + certbot).
 - **Backups**: nightly Postgres dump + uploads to Google Drive with rclone (same setup as the hosting backups),
-  14-day retention, monthly restore test.
+  7 daily + 4 weekly retention, monthly restore test (built: `deploy/ops/`, `docs/softochain/BACKUP-RESTORE.md`).
 - **Monitoring**: Uptime Kuma for `app.`, a test shop and checkout; error tracking (GlitchTip or Sentry); disk/RAM alerts.
 - **Security**: `SETUP_TOKEN` (upstream PR open) so nobody claims a fresh install; super-admin with 2FA; secrets
   only in `.env` on the server; rate limits on login, AI and sign-up; certificates are requested only for domains in

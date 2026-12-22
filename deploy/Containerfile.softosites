@@ -1,0 +1,28 @@
+# SoftoSites production image: the SoftoChain fork's admin, API, hosted checkout and storefront (including
+# modules/softochain) in one image, WITHOUT Caddy. The host's nginx (HestiaCP) is the proxy, so the container runs with
+# PROXY=none and listens on 3001 (admin/API) and 4321 (storefront). Build it with deploy/ops/build-image.sh, which tags
+# it with the git SHA; deploys pin that tag and never use `latest`.
+#
+#   podman build -f deploy/Containerfile.softosites --build-arg GIT_SHA=$(git rev-parse HEAD) -t softosites:test .
+FROM node:24-slim
+RUN corepack enable
+WORKDIR /app
+COPY . .
+RUN pnpm install --frozen-lockfile && pnpm build && pnpm --dir templates/storefront build
+
+# The commit this image was built from. Shown in the image labels and by `podman inspect`; not a release tag, so
+# APP_VERSION stays empty and the admin never shows an update badge for a SoftoChain build.
+ARG GIT_SHA=unknown
+ARG BUILD_DATE=unknown
+LABEL org.opencontainers.image.title="SoftoSites" \
+      org.opencontainers.image.source="https://github.com/Softochain/SoftoSites" \
+      org.opencontainers.image.revision="$GIT_SHA" \
+      org.opencontainers.image.created="$BUILD_DATE"
+ENV NODE_ENV=production PORT=3000 PROXY=none STOREFRONT_HOST=0.0.0.0 GIT_SHA=$GIT_SHA
+VOLUME /data
+EXPOSE 3001 4321
+# Healthy only when the admin answers AND its database check passes (/api/healthz, modules/softochain): migrations have
+# run, the app serves and Postgres is reachable. Node's own fetch: the slim image has no curl or wget.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=6 \
+  CMD node -e "fetch('http://127.0.0.1:3001/api/healthz').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"
+CMD ["deploy/start.sh"]

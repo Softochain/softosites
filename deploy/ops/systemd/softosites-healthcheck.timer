@@ -1,0 +1,11 @@
+[Unit]
+Description=Schedule: SoftoSites healthcheck and alerts
+
+[Timer]
+OnBootSec=120
+OnUnitActiveSec=60
+AccuracySec=5s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,53 @@
+# SoftoSites on the SoftoChain server: the fork's own image + Postgres, for `podman compose` / `docker compose`.
+# The host's nginx (deploy/nginx) is the proxy, so both ports are published on loopback only.
+# The image is pinned to a git-SHA tag built by deploy/ops/build-image.sh or the softosites-image workflow. There is no
+# default: `SOFTOSITES_TAG` must be set (in .env or the shell), so a deploy can never drift to `latest`.
+#   SOFTOSITES_TAG=a1b2c3d4e5f6 podman compose -f deploy/compose.softosites.yml --env-file /etc/softosites/shopnex.env up -d
+# Secrets (DATABASE_URL password, SHOPNEX_SECRET, SOFTOCHAIN_SHARED_SECRET, TLS_ASK_TOKEN) come from the env file, never from here.
+name: softosites
+
+services:
+  db:
+    image: postgres:17
+    container_name: softosites-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-softosites}
+      POSTGRES_PASSWORD: '${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}'
+      POSTGRES_DB: ${POSTGRES_DB:-softosites}
+    volumes:
+      - softosites-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  softosites:
+    image: ghcr.io/softochain/softosites:${SOFTOSITES_TAG:?set SOFTOSITES_TAG to the git-sha tag to deploy (never latest)}
+    container_name: softosites
+    pull_policy: missing
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    ports:
+      - '127.0.0.1:3001:3001'
+      - '127.0.0.1:4321:4321'
+    volumes:
+      - softosites-data:/data
+    environment:
+      PROXY: none
+      STOREFRONT_HOST: 0.0.0.0
+      DATABASE_URL: postgres://${POSTGRES_USER:-softosites}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-softosites}
+      TENANCY_MODE: ${TENANCY_MODE:-multi}
+      APP_URL: ${APP_URL:-https://aisitebuilder.softochain.com}
+      ROOT_DOMAIN: ${ROOT_DOMAIN:-aisitebuilder.softochain.com}
+      SHOPNEX_SECRET: ${SHOPNEX_SECRET:-}
+      BETTER_AUTH_SECRET: ${BETTER_AUTH_SECRET:-}
+      SOFTOCHAIN_SHARED_SECRET: ${SOFTOCHAIN_SHARED_SECRET:-}
+      SOFTOCHAIN_SERVER_IP: ${SOFTOCHAIN_SERVER_IP:-}
+      TLS_ASK_TOKEN: ${TLS_ASK_TOKEN:-}
+
+volumes:
+  softosites-db:
+  softosites-data:

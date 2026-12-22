@@ -1,0 +1,10 @@
+[Unit]
+Description=Schedule: SoftoSites nightly backup to Google Drive
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=300
+Persistent=true
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,8 @@
+[Unit]
+Description=SoftoSites monthly restore test (scratch Postgres, live data untouched)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/softosites/ops.env
+ExecStart=/opt/softosites/deploy/ops/restore-test.sh
