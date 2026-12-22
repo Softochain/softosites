@@ -455,7 +455,12 @@ export async function resolveReturn(
     // The returned units leave the order (stock was handled when the parcel was received)
     const lines = ret.lines.map((l) => ({ ...l, restock: false }))
     if (input.resolution === 'refund') {
-      await refund(shopId, orderId, { lines, amountCents: input.amountCents, note: input.note, author: input.author }, tx)
+      await refund(
+        shopId,
+        orderId,
+        { lines, amountCents: input.amountCents, note: input.note, author: input.author, shipped: true },
+        tx,
+      )
       const [latest] = await tx
         .select({ id: orderRefunds.id })
         .from(orderRefunds)
@@ -503,7 +508,7 @@ export async function resolveReturn(
     await refund(
       shopId,
       orderId,
-      { lines, amountCents: 0, note: `Exchanged for #${replacement.orderNumber}`, author: input.author },
+      { lines, amountCents: 0, note: `Exchanged for #${replacement.orderNumber}`, author: input.author, shipped: true },
       tx,
     )
     await logEvent(

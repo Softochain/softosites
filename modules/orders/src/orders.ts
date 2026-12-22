@@ -19,6 +19,7 @@ import { productVariants } from '@shopnex/catalog/schema'
 import {
   type CancelReason,
   type OrderEventKind,
+  type OrderEventData,
   type OrderItem,
   type OrderLineQuantity,
   orderEvents,
@@ -526,7 +527,9 @@ export async function logEvent(
   data: Record<string, unknown> = {},
   author: string | null = null,
 ) {
-  await tx.insert(orderEvents).values({ orderId, kind, message, data, author })
+  // Stored as JSON: dates and the like arrive back as strings
+  const json = JSON.parse(JSON.stringify(data)) as OrderEventData
+  await tx.insert(orderEvents).values({ orderId, kind, message, data: json, author })
 }
 
 /** Tags are trimmed, de-duplicated case-insensitively and kept short */
@@ -577,8 +580,9 @@ function parseMetadata(raw: string | null | undefined): Record<string, unknown> 
 /** The shop's low-stock threshold (shop metadata `lowStockThreshold`, default 5) */
 export async function lowStockThreshold(tx: Conn, shopId: string) {
   const [shop] = await tx.select({ metadata: shops.metadata }).from(shops).where(eq(shops.id, shopId))
-  const value = Number(parseMetadata(shop?.metadata).lowStockThreshold)
-  return Number.isInteger(value) && value >= 0 ? value : 5
+  const raw = parseMetadata(shop?.metadata).lowStockThreshold
+  const value = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN
+  return raw !== '' && Number.isInteger(value) && value >= 0 ? value : 5
 }
 
 /**
@@ -684,7 +688,10 @@ export async function fulfill(shopId: string, id: string, conn: Conn, input: Ful
     const wanted = input.lines?.length
       ? mergeLines(input.lines, items)
       : items.filter((i) => fulfillable(i) > 0).map((item) => ({ orderItemId: item.id, quantity: fulfillable(item), item }))
-    if (!wanted.length) throw new OrderError('INVALID_STATUS_TRANSITION', 'Nothing is left to ship on this order')
+    // An order without item rows (some imports) still ships as a whole
+    if (!wanted.length && items.length) {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'Nothing is left to ship on this order')
+    }
     for (const w of wanted) {
       if (w.quantity > fulfillable(w.item)) {
         throw new OrderError(
@@ -710,7 +717,7 @@ export async function fulfill(shopId: string, id: string, conn: Conn, input: Ful
         lines,
       })
       .returning()
-    const status = fulfillmentStatusOf(items)
+    const status = items.length ? fulfillmentStatusOf(items) : 'fulfilled'
     const updated = await touch(tx, id, { fulfillmentStatus: status })
     const units = lines.reduce((n, l) => n + l.quantity, 0)
     await logEvent(
@@ -779,6 +786,7 @@ export async function markReturned(
 ) {
   return conn.transaction(async (tx) => {
     const order = await lockOrder(tx, shopId, id)
+    if (order.cancelledAt) throw new OrderError('ORDER_CANCELLED', 'Order is cancelled')
     if (order.fulfillmentStatus === 'unfulfilled' && !input.fulfillmentId) {
       throw new OrderError('INVALID_STATUS_TRANSITION', 'Nothing has shipped on this order')
     }
@@ -1007,21 +1015,29 @@ export type RefundInput = {
   lines?: RefundLine[]
   note?: string
   author?: string | null
+  /** Internal (returns): the units came back after shipping, so none of the line's unshipped units are cancelled */
+  shipped?: boolean
 }
 
 /**
  * SoftoChain: what refunding `quantity` of each line is worth: its share of the line's price after discounts, plus its tax when
- * taxes are added on top (the order's tax spread over what it charged).
+ * taxes are added on top (at the order's tax rate; without tax lines, the order's tax spread over what it charged).
  */
 export function refundValue(
-  order: Pick<typeof orders.$inferSelect, 'taxesIncluded' | 'taxCents' | 'totalCents'>,
+  order: Pick<typeof orders.$inferSelect, 'taxesIncluded' | 'taxCents' | 'totalCents'> & {
+    taxLines?: { ratePercent: number }[]
+  },
   items: Pick<OrderItem, 'id' | 'unitPriceCents' | 'quantity' | 'discountCents'>[],
   lines: OrderLineQuantity[],
 ) {
+  // The rate itself: spreading the tax over the total would dilute it with untaxed shipping
+  const ratePercent = (order.taxLines ?? []).reduce((n, t) => n + t.ratePercent, 0)
   const taxFactor =
     order.taxesIncluded || order.taxCents <= 0 || order.totalCents <= order.taxCents
       ? 1
-      : 1 + order.taxCents / (order.totalCents - order.taxCents)
+      : ratePercent > 0
+        ? 1 + ratePercent / 100
+        : 1 + order.taxCents / (order.totalCents - order.taxCents)
   let cents = 0
   for (const line of lines) {
     const item = items.find((i) => i.id === line.orderItemId)
@@ -1076,7 +1092,7 @@ export async function refund(shopId: string, id: string, input: RefundInput, con
     const lines: RefundLine[] = []
     for (const w of wanted) {
       const restock = input.lines!.some((l) => l.orderItemId === w.orderItemId && l.restock)
-      const unshipped = Math.min(w.quantity, fulfillable(w.item))
+      const unshipped = input.shipped ? 0 : Math.min(w.quantity, fulfillable(w.item))
       w.item.cancelledQuantity += unshipped
       w.item.refundedQuantity += w.quantity
       await tx

@@ -270,7 +270,7 @@ export const orderEvents = pgTable(
     kind: text('kind').$type<OrderEventKind>().notNull(),
     message: text('message').notNull(),
     // Details of the change (edit diff, amounts, lines)
-    data: jsonb('data').$type<Record<string, unknown>>().notNull().default({}),
+    data: jsonb('data').$type<OrderEventData>().notNull().default({}),
     // Who did it: a staff email/name, an app, or null for the system
     author: text('author'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
@@ -388,3 +388,7 @@ export const discountRedemptions = pgTable(
   },
   (t) => [index('discount_redemptions_discount_customer_idx').on(t.discountId, t.customerId)],
 )
+
+/** What a timeline entry records beside its message: plain JSON, so it travels through server functions as is */
+export type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
+export type OrderEventData = { [key: string]: JsonValue }

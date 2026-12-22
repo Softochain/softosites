@@ -35,7 +35,7 @@ export const orderOutput = createSelectSchema(orders, {
 const lineQuantity = z.object({ orderItemId: z.string(), quantity: z.number().int() })
 export const orderEventOutput = createSelectSchema(orderEvents, {
   kind: z.enum(ORDER_EVENT_KINDS),
-  data: z.record(z.string(), z.unknown()),
+  data: z.record(z.string(), z.json()),
 })
 export const orderRefundOutput = createSelectSchema(orderRefunds, {
   lines: z.array(lineQuantity.extend({ restock: z.boolean() })),
