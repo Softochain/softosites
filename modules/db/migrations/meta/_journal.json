@@ -477,6 +477,13 @@
       "when": 1797939176296,
       "tag": "0067_visitors",
       "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797968792413,
+      "tag": "0068_bd_payments",
+      "breakpoints": true
     }
   ]
 }

@@ -53,7 +53,23 @@ export type RefundSessionRequest = {
   expiresAt: string
 }
 
-export type PaymentsAppRequest = PaymentSessionRequest | RefundSessionRequest
+/**
+ * SoftoChain (WS-2): sent to the method's optional `reconcileSessionUrl` for a payment session still pending well
+ * after it started (the provider's callback never arrived). The app asks its provider about the payment and resolves
+ * or rejects the session as usual; answer 2xx. Sent again every few minutes while the session stays pending.
+ */
+export type ReconcileSessionRequest = {
+  kind: 'reconcile'
+  id: string
+  instance: string
+  shopId: string
+  orderId: string
+  orderNumber: number
+  amount: Money
+  expiresAt: string
+}
+
+export type PaymentsAppRequest = PaymentSessionRequest | RefundSessionRequest | ReconcileSessionRequest
 
 /** What the app answers to a PaymentSessionRequest */
 export type PaymentSessionResponse = { redirectUrl: string }

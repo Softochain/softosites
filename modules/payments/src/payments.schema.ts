@@ -4,7 +4,7 @@
 // payment and refund sessions for payments apps (Shopify Payments Apps API). ShopNex creates a session for an
 // amount it decides, sends it to the app, and the app resolves or rejects it through the Admin API. Only
 // ShopNex changes the order: an app can say "paid" for a session, never for an arbitrary order or amount.
-import { boolean, index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { apps, shops } from '@shopnex/core/schema'
 import { orders, orderTransactions } from '@shopnex/orders/schema'
 
@@ -38,6 +38,9 @@ export const paymentMethods = pgTable(
     ready: boolean('ready').notNull().default(true),
     paymentSessionUrl: text('payment_session_url'),
     refundSessionUrl: text('refund_session_url'),
+    // SoftoChain (WS-2): optional. Pending payment sessions are POSTed here (signed, kind 'reconcile') so the app asks
+    // its gateway what happened to a payment whose callback never arrived
+    reconcileSessionUrl: text('reconcile_session_url'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
@@ -86,6 +89,8 @@ export const paymentSessions = pgTable(
     transactionId: uuid('transaction_id').references(() => orderTransactions.id, { onDelete: 'set null' }),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     resolvedAt: timestamp('resolved_at', { withTimezone: true }),
+    // SoftoChain (WS-2): when the reconciliation worker last asked the app about this pending session
+    reconciledAt: timestamp('reconciled_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -96,5 +101,64 @@ export const paymentSessions = pgTable(
 )
 
 export type PaymentSession = typeof paymentSessions.$inferSelect
+
+// --- SoftoChain (WS-2): cash on delivery policy and risk flags ---
+
+// How much a cash-on-delivery order must pay online up front: nothing, the delivery charge, a percentage of the
+// total, or a fixed amount. The rest is collected in cash on delivery.
+export const COD_ADVANCE_MODES = ['none', 'delivery_charge', 'percent', 'fixed'] as const
+export type CodAdvanceMode = (typeof COD_ADVANCE_MODES)[number]
+
+export const codPolicies = pgTable('cod_policies', {
+  shopId: text('shop_id')
+    .primaryKey()
+    .references(() => shops.id, { onDelete: 'cascade' }),
+  // Payment methods that count as cash on delivery (manual ones). Empty: a manual method named like "Cash on delivery"
+  codMethodIds: uuid('cod_method_ids').array().notNull().default([]),
+  // The payments-app method the advance is paid through (bKash…). Null: the first ready app method
+  advanceMethodId: uuid('advance_method_id').references(() => paymentMethods.id, { onDelete: 'set null' }),
+  advanceMode: text('advance_mode').$type<CodAdvanceMode>().notNull().default('none'),
+  // advanceMode 'percent': 1-100
+  advancePercent: integer('advance_percent').notNull().default(0),
+  // advanceMode 'fixed', in cents
+  advanceFixedCents: integer('advance_fixed_cents').notNull().default(0),
+  // Orders above this total can't be paid in cash at all (null: no limit)
+  maxCodCents: integer('max_cod_cents'),
+  // A buyer's first order (no earlier order with this phone or customer) must pay the advance even when the mode is
+  // 'none' (then the delivery charge)
+  requireAdvanceFirstOrder: boolean('require_advance_first_order').notNull().default(false),
+  // Orders above this total must pay the advance (null: off)
+  requireAdvanceAboveCents: integer('require_advance_above_cents'),
+  // Normalised phone numbers (8801XXXXXXXXX) that can't order with cash on delivery
+  blockedPhones: text('blocked_phones').array().notNull().default([]),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
+})
+export type CodPolicy = typeof codPolicies.$inferSelect
+
+// The COD decision taken when an order was placed: which flags it raised and how it was split. One row per order,
+// kept here so the orders table (owned by the orders module) stays unchanged.
+export const orderRiskAssessments = pgTable(
+  'order_risk_assessments',
+  {
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    // e.g. first_order, high_value, max_cod_exceeded, blocked_phone, invalid_phone
+    flags: text('flags').array().notNull().default([]),
+    // 'cod' (all cash), 'advance' (advanceCents online first, the rest cash), 'blocked'
+    decision: text('decision').notNull(),
+    advanceCents: integer('advance_cents').notNull().default(0),
+    codCents: integer('cod_cents').notNull().default(0),
+    // decision 'advance': the payments-app method the advance is paid through
+    advanceMethodId: uuid('advance_method_id'),
+    phone: text('phone'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.orderId] }), index('order_risk_shop_idx').on(t.shopId, t.createdAt)],
+)
+export type OrderRiskAssessment = typeof orderRiskAssessments.$inferSelect
 
 export type PaymentMethod = typeof paymentMethods.$inferSelect

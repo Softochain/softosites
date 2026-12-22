@@ -18,6 +18,8 @@ import * as paymentMethodService from './payment-methods'
 import * as paymentsAppService from './methods'
 import type { PaymentSession } from './payments.schema'
 import * as paymentService from './sessions'
+import * as codService from './cod'
+import { codPolicyInput, codPolicyOutput, orderRiskOutput } from './payments.contract'
 
 const { paymentsApp, scoped, shopManager } = createProcedures()
 
@@ -66,10 +68,22 @@ export const paymentSessions = {
   resolve: paymentsApp
     .route({ method: 'POST', path: '/admin/payment-sessions/{id}/resolve' })
     .output(paymentSessionOutput)
-    .input(id.extend({ externalId: z.string().trim().min(1).max(255).optional() }))
+    .input(
+      id.extend({
+        externalId: z.string().trim().min(1).max(255).optional(),
+        // SoftoChain (WS-2): what the provider says it took; a mismatch is refused (409) and changes nothing
+        amount: z.object({ cents: z.number().int().nonnegative(), currency: z.string().min(3).max(3) }).optional(),
+      }),
+    )
     .handler(async ({ input, context }) =>
       view(
-        await paymentService.resolve(context.shop.id, context.appId, input.id, { externalId: input.externalId }, db),
+        await paymentService.resolve(
+          context.shop.id,
+          context.appId,
+          input.id,
+          { externalId: input.externalId, amount: input.amount },
+          db,
+        ),
       ),
     ),
 
@@ -151,4 +165,22 @@ export const orders = {
     .handler(({ input: { id, amountCents }, context }) =>
       paymentService.refundOrder(context.shop.id, id, { amountCents }, db),
     ),
+}
+
+// SoftoChain (WS-2): Settings → Payments → Cash on delivery (advance, limits, blocked phones) and an order's COD flags
+export const codPolicy = {
+  get: shopManager
+    .route({ method: 'GET', path: '/admin/cod-policy' })
+    .output(codPolicyOutput)
+    .handler(({ context }) => codService.getPolicy(context.shop.id, db)),
+  update: shopManager
+    .route({ method: 'PUT', path: '/admin/cod-policy' })
+    .output(codPolicyOutput)
+    .input(codPolicyInput)
+    .handler(async ({ input, context }) => ({ ...(await codService.setPolicy(context.shop.id, input, db)), saved: true })),
+  orderRisk: scoped('read_orders')
+    .route({ method: 'GET', path: '/admin/orders/{id}/cod-risk' })
+    .output(orderRiskOutput.nullable())
+    .input(id)
+    .handler(({ input, context }) => codService.riskOf(context.shop.id, input.id, db)),
 }

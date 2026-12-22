@@ -31,8 +31,7 @@ import {
 import { verifyAiRequest as verifyAi, type AiCapability, type AiRunRequest } from '@shopnex/marketplace-sdk/ai'
 import {
   verifyPaymentsRequest as verifyPayments,
-  type PaymentSessionRequest,
-  type RefundSessionRequest,
+  type PaymentsAppRequest,
 } from '@shopnex/marketplace-sdk/payments'
 import {
   APP_INSTALLED_PATH,
@@ -57,7 +56,11 @@ import {
 } from './admin'
 
 export { ShopnexError, type AdminClient, type AppData } from './admin'
-export type { PaymentSessionRequest, RefundSessionRequest } from '@shopnex/marketplace-sdk/payments'
+export type {
+  PaymentSessionRequest,
+  RefundSessionRequest,
+  ReconcileSessionRequest,
+} from '@shopnex/marketplace-sdk/payments'
 export type {
   AiCapability,
   AiInput,
@@ -122,7 +125,8 @@ export type ShopContext = {
   data: AppData
   /** Payments apps: report the outcome of a payment / refund session */
   payments: {
-    resolve(sessionId: string, externalId?: string): Promise<void>
+    /** `amount` (SoftoChain): what the provider took; ShopNex refuses a resolve whose amount differs from the session's */
+    resolve(sessionId: string, externalId?: string, amount?: { cents: number; currency: string }): Promise<void>
     reject(sessionId: string, reason: string): Promise<void>
     /** One attempt failed (card declined) but the buyer can retry on the same page: records why, keeps the session open */
     attemptFailed(sessionId: string, reason: string): Promise<void>
@@ -132,6 +136,8 @@ export type ShopContext = {
       gateway: string
       paymentSessionUrl: string
       refundSessionUrl: string
+      /** SoftoChain (WS-2), optional: receives ReconcileSessionRequests for payments whose callback never came */
+      reconcileSessionUrl?: string
       ready: boolean
     }): Promise<void>
   }
@@ -285,10 +291,10 @@ export function createShopnexApp(options: ShopnexAppOptions = {}) {
       admin,
       data: options.data?.(instance, shopId) ?? createAppData(remoteKeyValue(admin), dataKey),
       payments: {
-        resolve: async (id, externalId) =>
+        resolve: async (id, externalId, amount) =>
           void (await admin.api.post('/payment-sessions/{id}/resolve', {
             params: { path: { id } },
-            body: { externalId },
+            body: { externalId, ...(amount ? { amount } : {}) },
           })),
         reject: async (id, reason) =>
           void (await admin.api.post('/payment-sessions/{id}/reject', { params: { path: { id } }, body: { reason } })),
@@ -358,18 +364,18 @@ export function createShopnexApp(options: ShopnexAppOptions = {}) {
    * Payments apps: a payment or refund session request from ShopNex, checked against the instance's keys, with
    * its shop. Throws a 401 HTTPException when the signature doesn't check out.
    */
-  async function verifyPaymentsRequest<K extends 'payment' | 'refund'>(
+  async function verifyPaymentsRequest<K extends 'payment' | 'refund' | 'reconcile'>(
     c: Context | Request,
     kind: K,
   ): Promise<{
-    request: K extends 'payment' ? PaymentSessionRequest : RefundSessionRequest
+    request: Extract<PaymentsAppRequest, { kind: K }>
     shop: ShopContext
   }> {
     const request = c instanceof Request ? c : c.req.raw
     const verified = await verifyPayments(request.headers, await request.text(), { keys })
     if (!verified || verified.kind !== kind) throw new HTTPException(401, { message: 'Invalid signature' })
     return {
-      request: verified as K extends 'payment' ? PaymentSessionRequest : RefundSessionRequest,
+      request: verified as Extract<PaymentsAppRequest, { kind: K }>,
       shop: await forShop(verified.instance, verified.shopId),
     }
   }
