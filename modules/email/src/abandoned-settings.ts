@@ -6,32 +6,50 @@ import { and, eq } from 'drizzle-orm'
 import { all, type Conn } from '@shopnex/db'
 import { shopnexSecret } from '@shopnex/db/secrets'
 import { EmailError } from './email.errors'
-import { abandonedCartSettings, emailSettings, emailSuppressions } from './email.schema'
+import { canSend } from './email'
+import { abandonedCartSettings, emailSuppressions } from './email.schema'
 
 export const DEFAULT_DELAY_MINUTES = 60
 /** A reminder two minutes after leaving is a nuisance, one a month later is noise */
 export const MIN_DELAY_MINUTES = 15
 export const MAX_DELAY_MINUTES = 7 * 24 * 60
+/** The default sequence, like Shopify Flow's recovery series: 1 hour, 24 hours and 72 hours after leaving */
+export const DEFAULT_STEPS_MINUTES = [60, 24 * 60, 72 * 60]
+export const MAX_STEPS = 3
 
-export type AbandonedCartSettingsView = { enabled: boolean; delayMinutes: number }
+/** delayMinutes is the first reminder (kept for older clients); stepsMinutes is the whole sequence */
+export type AbandonedCartSettingsView = { enabled: boolean; delayMinutes: number; stepsMinutes: number[] }
 
 export async function getSettings(shopId: string, conn: Conn): Promise<AbandonedCartSettingsView> {
   const [row] = await conn.select().from(abandonedCartSettings).where(eq(abandonedCartSettings.shopId, shopId))
-  return { enabled: row?.enabled ?? false, delayMinutes: row?.delayMinutes ?? DEFAULT_DELAY_MINUTES }
+  const stepsMinutes = row?.stepsMinutes?.length ? row.stepsMinutes : DEFAULT_STEPS_MINUTES
+  return { enabled: row?.enabled ?? false, delayMinutes: stepsMinutes[0]!, stepsMinutes }
 }
 
+const tooEarlyOrLate = (m: number) => !Number.isInteger(m) || m < MIN_DELAY_MINUTES || m > MAX_DELAY_MINUTES
+
 export async function updateSettings(shopId: string, patch: Partial<AbandonedCartSettingsView>, conn: Conn) {
-  if (
-    patch.delayMinutes !== undefined &&
-    (!Number.isInteger(patch.delayMinutes) ||
-      patch.delayMinutes < MIN_DELAY_MINUTES ||
-      patch.delayMinutes > MAX_DELAY_MINUTES)
-  )
-    throw new EmailError(
-      'INVALID_TEMPLATE',
-      `Wait between ${MIN_DELAY_MINUTES} minutes and ${MAX_DELAY_MINUTES / 60 / 24} days before the reminder`,
-    )
-  const values = { ...patch, updatedAt: new Date() }
+  const current = await getSettings(shopId, conn)
+  let steps = patch.stepsMinutes
+  // An older client moves only the first reminder: later ones that would now come first are dropped
+  if (!steps && patch.delayMinutes !== undefined)
+    steps = [patch.delayMinutes, ...current.stepsMinutes.slice(1).filter((m) => m > patch.delayMinutes!)]
+  if (steps) {
+    if (steps.length < 1 || steps.length > MAX_STEPS)
+      throw new EmailError('INVALID_TEMPLATE', `Send between 1 and ${MAX_STEPS} reminders`)
+    if (steps.some(tooEarlyOrLate))
+      throw new EmailError(
+        'INVALID_TEMPLATE',
+        `Wait between ${MIN_DELAY_MINUTES} minutes and ${MAX_DELAY_MINUTES / 60 / 24} days before each reminder`,
+      )
+    if (steps.some((m, i) => i > 0 && m <= steps![i - 1]!))
+      throw new EmailError('INVALID_TEMPLATE', 'Each reminder must come later than the one before')
+  }
+  const values = {
+    ...(patch.enabled !== undefined && { enabled: patch.enabled }),
+    ...(steps && { stepsMinutes: steps, delayMinutes: steps[0]! }),
+    updatedAt: new Date(),
+  }
   await conn
     .insert(abandonedCartSettings)
     .values({ shopId, ...values })
@@ -87,9 +105,6 @@ export async function isSuppressed(conn: Conn, shopId: string, email: string) {
 
 /** Whether the checkout should offer the reminder checkbox: the shop turned it on and can send email */
 export async function offered(shopId: string, conn: Conn) {
-  const [settings, [email]] = await all(conn, [
-    () => getSettings(shopId, conn),
-    () => conn.select({ active: emailSettings.active }).from(emailSettings).where(eq(emailSettings.shopId, shopId)),
-  ])
-  return settings.enabled && Boolean(email?.active)
+  const [settings, sends] = await all(conn, [() => getSettings(shopId, conn), () => canSend(shopId, conn)])
+  return settings.enabled && sends
 }

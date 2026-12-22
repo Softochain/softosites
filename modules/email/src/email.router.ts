@@ -15,6 +15,8 @@ import {
   customTemplateParam,
   emailInput,
   emailSettingsOutput,
+  senderInput,
+  senderOutput,
   notificationDeliveryOutput,
   notificationListItemOutput,
   notificationOutput,
@@ -31,6 +33,7 @@ import { sendForApp } from './app-email'
 import * as customTemplateService from './custom-templates'
 import * as emailService from './email'
 import * as notificationService from './notifications'
+import * as senderService from './sender'
 
 const { shopManager, emailApp } = createProcedures()
 
@@ -59,6 +62,21 @@ export const email = {
     .handler(({ input, context }) =>
       emailService.test(context.shop.id, { ...input, password: input.password || undefined }, context.user.email, db),
     ),
+  // From name, reply-to, accent colour and the shop's own sending domain (with the DNS records to publish)
+  sender: shopManager
+    .route({ method: 'GET', path: '/admin/email/sender' })
+    .output(senderOutput)
+    .handler(({ context }) => senderService.getSender(context.shop.id, db)),
+  updateSender: shopManager
+    .route({ method: 'PUT', path: '/admin/email/sender' })
+    .output(senderOutput)
+    .input(senderInput)
+    .handler(({ input, context }) => senderService.updateSender(context.shop.id, input, db)),
+  // Looks the SPF, DKIM and DMARC records up; the domain is used once all three are found
+  verifyDomain: shopManager
+    .route({ method: 'POST', path: '/admin/email/sender/verify' })
+    .output(senderOutput)
+    .handler(({ context }) => senderService.verifyDomain(context.shop.id, db)),
   // Apps (scope write_email, an app's own token): email one customer of the shop through these settings
   send: emailApp
     .route({ method: 'POST', path: '/admin/email/send' })
@@ -85,7 +103,7 @@ export const notifications = {
     .output(abandonedCartSettingsOutput)
     .handler(async ({ context }) => ({
       ...(await abandonedCartService.getSettings(context.shop.id, db)),
-      emailOn: (await emailService.getSettings(context.shop.id, db)).provider !== 'off',
+      emailOn: await emailService.canSend(context.shop.id, db),
     })),
   updateAbandonedCartSettings: shopManager
     .route({ method: 'PATCH', path: '/admin/notifications/abandoned-cart/settings' })
@@ -93,7 +111,7 @@ export const notifications = {
     .input(abandonedCartSettingsInput)
     .handler(async ({ input, context }) => ({
       ...(await abandonedCartService.updateSettings(context.shop.id, input, db)),
-      emailOn: (await emailService.getSettings(context.shop.id, db)).provider !== 'off',
+      emailOn: await emailService.canSend(context.shop.id, db),
     })),
   get: shopManager
     .route({ method: 'GET', path: '/admin/notifications/{notification}' })
