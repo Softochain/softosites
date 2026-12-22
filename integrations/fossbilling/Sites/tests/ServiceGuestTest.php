@@ -106,4 +106,41 @@ final class ServiceGuestTest extends SitesTestCase
         $this->expectCode(7103, fn () => $this->service->createGuestPreview('203.0.113.9', $this->data()));
         self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_project'));
     }
+
+    public function testM2FailedAttemptsCountTowardTheGuestLimit(): void
+    {
+        $this->shopnex->mode = 'down';
+        for ($i = 0; $i < 3; ++$i) {
+            $this->expectCode(7103, fn () => $this->service->createGuestPreview('203.0.113.9', $this->data()));
+        }
+        $this->shopnex->mode = 'up';
+        $this->expectCode(7104, fn () => $this->service->createGuestPreview('203.0.113.9', $this->data()));
+    }
+
+    public function testM2Ipv6IsLimitedPerSlash64(): void
+    {
+        $this->service->createGuestPreview('2001:db8:1:2::1', $this->data());
+        $this->service->createGuestPreview('2001:db8:1:2:aaaa::9', $this->data());
+        $this->service->createGuestPreview('2001:0db8:0001:0002:ffff:ffff:ffff:ffff', $this->data());
+        $this->expectCode(7104, fn () => $this->service->createGuestPreview('2001:db8:1:2:1234:5678:9abc:def0', $this->data()));
+        // Another /64 is another customer
+        $this->service->createGuestPreview('2001:db8:1:3::1', $this->data());
+    }
+
+    public function testM2Ipv4MappedAddressCountsAsTheIpv4Address(): void
+    {
+        self::assertSame(\Box\Mod\Sites\Service::guestIpHash('203.0.113.9'), \Box\Mod\Sites\Service::guestIpHash('::ffff:203.0.113.9'));
+        self::assertSame(hash('sha256', 'sites-ip|203.0.113.9'), \Box\Mod\Sites\Service::guestIpHash('203.0.113.9'));
+        self::assertNotSame(\Box\Mod\Sites\Service::guestIpHash('2001:db8:1:2::1'), \Box\Mod\Sites\Service::guestIpHash('2001:db8:1:3::1'));
+        for ($i = 0; $i < 3; ++$i) {
+            $this->service->createGuestPreview('203.0.113.9', $this->data());
+        }
+        $this->expectCode(7104, fn () => $this->service->createGuestPreview('::ffff:203.0.113.9', $this->data()));
+    }
+
+    public function testM2StoredIpHashUsesTheSameNetworkKey(): void
+    {
+        $this->service->createGuestPreview('2001:db8:1:2::1', $this->data());
+        self::assertSame(\Box\Mod\Sites\Service::guestIpHash('2001:db8:1:2::ffff'), (string) $this->db->fetchOne('SELECT created_ip_hash FROM sites_project'));
+    }
 }

@@ -168,6 +168,30 @@ final class ServiceClientTest extends SitesTestCase
         $this->expectCode(7104, fn () => $this->create());
     }
 
+    public function testM2DeletingPreviewsDoesNotResetTheDailyCreateLimit(): void
+    {
+        for ($i = 0; $i < 10; ++$i) {
+            $p = $this->create();
+            $this->service->deletePreview(7, (int) $p['id']);
+        }
+        $this->expectCode(7104, fn () => $this->create());
+        // Other clients are not affected, and the next UTC day starts a new count
+        $this->create(8);
+        $this->now += 24 * 3600;
+        $this->create();
+    }
+
+    public function testM2ShopNexFailureDoesNotUseTheClientsDailyAllowance(): void
+    {
+        $this->shopnex->mode = 'down';
+        for ($i = 0; $i < 12; ++$i) {
+            $this->expectCode(7103, fn () => $this->create());
+        }
+        $this->shopnex->mode = 'up';
+        $this->create();
+        self::assertSame(1, (int) $this->db->fetchOne("SELECT hits FROM sites_rate WHERE bucket = 'client:7'"));
+    }
+
     public function testExpiredPreviewIsReportedAsExpiredEvenBeforeCronRuns(): void
     {
         $p = $this->create();

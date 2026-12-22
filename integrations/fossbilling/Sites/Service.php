@@ -55,6 +55,8 @@ class Service implements InjectionAwareInterface
 
     public const int MAX_PREVIEWS_PER_CLIENT = 10;
     public const int GUEST_PREVIEWS_PER_IP_PER_DAY = 3;
+    /** M2: previews a logged-in client may create per UTC day, deleted ones included (stops create/delete churn) */
+    public const int CLIENT_PREVIEWS_PER_DAY = 10;
     public const int DEFAULT_PREVIEW_HOURS = 24;
     public const int MAX_JOB_ATTEMPTS = 8;
     public const int JOB_BATCH = 20;
@@ -280,6 +282,57 @@ class Service implements InjectionAwareInterface
                 $db->execute('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $type);
             }
         }
+        // M2: preview creation counters (one row per bucket and UTC day), taken atomically
+        $db->execute($sqlite
+            ? 'CREATE TABLE IF NOT EXISTS sites_rate (bucket TEXT NOT NULL, period TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (bucket, period))'
+            : 'CREATE TABLE IF NOT EXISTS sites_rate (bucket VARCHAR(100) NOT NULL, period VARCHAR(10) NOT NULL, hits INT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY (bucket, period)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    }
+
+    /**
+     * M2: take one unit of a per-day quota. The conditional UPDATE is atomic, so parallel requests cannot pass a
+     * check-then-insert race, and every attempt counts whether or not provisioning succeeds.
+     */
+    private function takeQuota(string $bucket, int $cap): bool
+    {
+        $db = $this->db();
+        $period = gmdate('Y-m-d', $this->now());
+        $db->execute(
+            ($db->isSqlite() ? 'INSERT OR IGNORE' : 'INSERT IGNORE') . ' INTO sites_rate (bucket, period, hits) VALUES (:b, :p, 0)',
+            ['b' => $bucket, 'p' => $period]
+        );
+
+        return $db->execute(
+            'UPDATE sites_rate SET hits = hits + 1 WHERE bucket = :b AND period = :p AND hits < :cap',
+            ['b' => $bucket, 'p' => $period, 'cap' => $cap]
+        ) === 1;
+    }
+
+    private function releaseQuota(string $bucket): void
+    {
+        $this->db()->execute(
+            'UPDATE sites_rate SET hits = hits - 1 WHERE bucket = :b AND period = :p AND hits > 0',
+            ['b' => $bucket, 'p' => gmdate('Y-m-d', $this->now())]
+        );
+    }
+
+    /**
+     * M2: the network a guest limit applies to. IPv4 is one address; IPv6 is its /64 (one customer line usually owns a
+     * whole /64, so per-address limits are trivially bypassed); an IPv4-mapped IPv6 address counts as the IPv4 one.
+     * The hash for IPv4 is unchanged from before, so stored hashes stay comparable.
+     */
+    public static function guestIpHash(string $ip): string
+    {
+        $ip = trim($ip);
+        $bin = @inet_pton($ip);
+        if ($bin !== false && strlen($bin) === 16) {
+            if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+                $ip = (string) inet_ntop(substr($bin, 12));
+            } else {
+                $ip = bin2hex(substr($bin, 0, 8)) . '::/64';
+            }
+        }
+
+        return hash('sha256', 'sites-ip|' . $ip);
     }
 
     // ---------------------------------------------------------------------
@@ -534,9 +587,19 @@ class Service implements InjectionAwareInterface
         if ($active >= self::MAX_PREVIEWS_PER_CLIENT) {
             throw new InformationException('You have reached the limit of active sites. Delete a preview first.', null, self::ERR_LIMIT);
         }
+        $bucket = 'client:' . $clientId;
+        if (!$this->takeQuota($bucket, self::CLIENT_PREVIEWS_PER_DAY)) {
+            throw new InformationException('You have created many previews today. Please try again tomorrow.', null, self::ERR_LIMIT);
+        }
 
         $owner = $this->ownerForClient($clientId);
-        $row = $this->provisionPreview($input, $clientId, $owner, null, null);
+        try {
+            $row = $this->provisionPreview($input, $clientId, $owner, null, null);
+        } catch (\Throwable $e) {
+            // A failure on our side should not use up a paying customer's daily allowance
+            $this->releaseQuota($bucket);
+            throw $e;
+        }
 
         return $this->toApi($row);
     }
@@ -554,13 +617,9 @@ class Service implements InjectionAwareInterface
             throw new InformationException('Human check failed. Please try again.', null, self::ERR_TURNSTILE);
         }
 
-        $ipHash = hash('sha256', 'sites-ip|' . $ip);
-        $since = $this->utc($this->now() - 86400);
-        $recent = (int) $this->db()->fetchOne(
-            'SELECT COUNT(*) FROM sites_project WHERE created_ip_hash = :h AND created_at >= :since',
-            ['h' => $ipHash, 'since' => $since]
-        );
-        if ($recent >= self::GUEST_PREVIEWS_PER_IP_PER_DAY) {
+        // M2: counted atomically per UTC day, per IPv4 address or IPv6 /64, failed attempts included
+        $ipHash = self::guestIpHash($ip);
+        if (!$this->takeQuota('guest:' . $ipHash, self::GUEST_PREVIEWS_PER_IP_PER_DAY)) {
             throw new InformationException('Too many previews today. Please try again tomorrow or log in.', null, self::ERR_LIMIT);
         }
 
