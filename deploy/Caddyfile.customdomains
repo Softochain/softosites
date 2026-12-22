@@ -17,6 +17,10 @@ https:// {
 	handle @admin {
 		reverse_proxy localhost:{$ADMIN_PORT}
 	}
+	# Internal cache purge (token-protected) is for the admin process only, never public.
+	handle /shopnex/cache/* {
+		respond 404
+	}
 	handle {
 		reverse_proxy localhost:{$STOREFRONT_PORT}
 	}

@@ -50,6 +50,8 @@ import {
 import { RENDER, assetPath, createLiquid, type RenderData, type SectionObject } from './liquid'
 import { consentScriptUrl } from './consent-script'
 import { previewScriptUrl } from './preview-script'
+import { navigationTags, optimizeImages, stickyAddToCartTags } from './html-perf'
+import { cacheHeaders } from './page-cache'
 import { seoTags } from './seo'
 import { appHeaderTags } from './app-scripts'
 import { localizationObject } from './localization'
@@ -161,7 +163,11 @@ export async function loadTheme(url: URL): Promise<LoadedTheme> {
     if (error instanceof ORPCError && error.code === 'NOT_FOUND') {
       // Every shop-scoped call answers this for a host no shop is served on: that's no store, not an outage
       shopMissing = true
-    } else if (error instanceof ORPCError && error.code === 'FORBIDDEN' && isClosedReason((error.data as { reason?: unknown } | undefined)?.reason)) {
+    } else if (
+      error instanceof ORPCError &&
+      error.code === 'FORBIDDEN' &&
+      isClosedReason((error.data as { reason?: unknown } | undefined)?.reason)
+    ) {
       shopClosed = (error.data as { reason: ShopClosedReason }).reason
     } else {
       // The store keeps working on the default theme if ShopNex is unreachable
@@ -359,6 +365,8 @@ function contentForHeader(
     Object.keys(messages).length > 0 &&
       `<script type="application/json" id="shopnex-i18n">${JSON.stringify(messages).replace(/[<>&]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`)}</script>`,
     ...seo,
+    // Links fetched before the click and pages that fade into each other (core/html-perf); not in the editor's preview
+    ...(preview ? [] : navigationTags()),
     // The scripts of installed apps (a reviews widget…) and the page they are on (core/app-scripts)
     ...apps,
   ]
@@ -391,7 +399,10 @@ const CLOSED_TEXT: Record<ShopClosedReason, { status: number; bn: [string, strin
   },
   shop_expired: {
     status: 410,
-    bn: ['প্রিভিউর মেয়াদ শেষ', 'এই প্রিভিউ দোকানটির সময় শেষ হয়েছে। মালিক SoftoChain ড্যাশবোর্ড থেকে আবার চালু করতে পারবেন।'],
+    bn: [
+      'প্রিভিউর মেয়াদ শেষ',
+      'এই প্রিভিউ দোকানটির সময় শেষ হয়েছে। মালিক SoftoChain ড্যাশবোর্ড থেকে আবার চালু করতে পারবেন।',
+    ],
     en: ['This preview has ended', 'The owner can bring it back from the SoftoChain dashboard.'],
   },
   shop_deleted: {
@@ -412,7 +423,10 @@ function shopClosedPage(reason: ShopClosedReason): Response {
       `<main style="padding:1.5rem;max-width:32rem"><h1 style="font-size:1.5rem;margin:0 0 .5rem">${t.bn[0]}</h1>` +
       `<p style="margin:0 0 1.25rem;color:#6b7280">${t.bn[1]}</p>` +
       `<h2 style="font-size:1.05rem;margin:0 0 .25rem">${t.en[0]}</h2><p style="margin:0;color:#6b7280">${t.en[1]}</p></main></body></html>`,
-    { status: t.status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } },
+    {
+      status: t.status,
+      headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex' },
+    },
   )
 }
 
@@ -525,9 +539,12 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
     content_for_header: new SafeHtml(
       contentForHeader(
         loaded.preview,
-        seoTags(page, url, shop, loaded.preview, crumbCollection),
+        seoTags(page, url, shop, loaded.preview, crumbCollection, { language: localization.language.iso_code }),
         Boolean(shop?.cookieBanner),
-        appHeaderTags(page, shop?.scripts ?? [], loaded.preview),
+        [
+          ...appHeaderTags(page, shop?.scripts ?? [], loaded.preview),
+          ...(page.template === 'product' && !loaded.preview ? stickyAddToCartTags() : []),
+        ],
         scriptMessages(theme.dir, localization.language.iso_code),
       ),
     ),
@@ -538,7 +555,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
   const context = new Context(scope, liquid.options, { globals })
   const content = account ? account.html : await liquid.renderFile(`templates/${page.template}`, context)
   context.push({ content_for_layout: new SafeHtml(content) })
-  const html = await liquid.renderFile('layout/theme', context)
+  const html = optimizeImages(await liquid.renderFile('layout/theme', context))
 
   return new Response(html, {
     status: page.template === '404' ? 404 : page.template === 'account' ? (page.status ?? 200) : 200,
@@ -547,8 +564,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
       // Imported products point at the old store's images, and many stores refuse a request that comes with another
       // site's address as Referer (hotlink protection). Our own pages keep it; other sites get none.
       'referrer-policy': 'same-origin',
-      // Someone's own orders: never stored by a shared cache
-      ...(page.template === 'account' && { 'cache-control': 'private, no-store' }),
+      ...cacheHeaders(page, loaded, shop?.id ?? null),
     },
   })
 }

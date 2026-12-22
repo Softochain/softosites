@@ -63,3 +63,38 @@ describe('BreadcrumbList', () => {
     assert.equal(trail(seoTags(page(resins, 'glue'), at, null, false, resins)), undefined)
   })
 })
+
+describe('homepage structured data', () => {
+  const home = new URL('https://shop.test/')
+  const shop = {
+    id: 's',
+    name: 'Shop & Co',
+    seo: { title: null, description: null },
+  } as unknown as import('@shopnex/storefront-sdk').Shop
+  const data = (tags: string[], type: string) => {
+    const tag = tags.find((t) => t.startsWith(OPEN) && t.includes(`"@type":"${type}"`))
+    return tag && JSON.parse(tag.slice(OPEN.length, -CLOSE.length))
+  }
+  test('WebSite and Organization, with what settings add', () => {
+    const tags = seoTags({ template: 'index' }, home, shop, false, null, {
+      language: 'pt-br',
+      extras: { organization: { logo: '/logo.png', sameAs: ['https://facebook.com/shop'] }, twitterSite: 'shop' },
+    })
+    assert.equal(data(tags, 'WebSite').name, 'Shop & Co')
+    const org = data(tags, 'Organization')
+    assert.equal(org.url, 'https://shop.test/')
+    assert.equal(org.logo, 'https://shop.test/logo.png')
+    assert.deepEqual(org.sameAs, ['https://facebook.com/shop'])
+    assert.ok(tags.includes('<meta property="og:locale" content="pt_BR">'))
+    assert.ok(tags.includes('<meta name="twitter:site" content="@shop">'))
+  })
+  test('providers registered by other modules add their tags and can be removed', async () => {
+    const { registerSeoProvider } = await import('../src/core/seo')
+    const remove = registerSeoProvider(() => ({ tags: ['<meta name="google-site-verification" content="x">'] }))
+    assert.ok(
+      seoTags({ template: 'index' }, home, shop, false).includes('<meta name="google-site-verification" content="x">'),
+    )
+    remove()
+    assert.ok(!seoTags({ template: 'index' }, home, shop, false).some((t) => t.includes('google-site-verification')))
+  })
+})

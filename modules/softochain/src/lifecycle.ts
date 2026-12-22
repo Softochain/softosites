@@ -8,6 +8,7 @@ import { seedDefaultMenu } from '@shopnex/content'
 import { apiTokens, shops, type Shop } from '@shopnex/core/schema'
 import { db, type Conn } from '@shopnex/db'
 import { fileService, type StoredObject } from '@shopnex/files'
+import { purgeStorefront } from '@shopnex/rpc'
 import { isSubdomainSlug, subdomainUrl, ROOT_DOMAIN, withStorefrontUrl } from '@shopnex/tenancy'
 import { shopDomains } from '@shopnex/tenancy/schema'
 import { PURGE_AFTER_DAYS, previewPurgeDays, USAGE_KEEP_DAYS } from './config'
@@ -263,6 +264,7 @@ export async function activate(shopId: string, input: ActivateInput, now = new D
   // The domain after the plan is set (a trial plan allows 0 domains, so attaching first failed with LIMIT_REACHED). Outside the
   // transaction (the tenancy service uses the shared connection). If it fails the shop stays activated and the caller's retry
   // re-runs activate, which is safe from `active`.
+  purgeStorefront(shopId)
   if (!input.custom_domain) return view
   await attachDomain(shopId, input.custom_domain)
   return getView(db, shopId, now)
@@ -274,7 +276,7 @@ export async function suspend(shopId: string, now = new Date()): Promise<ShopVie
     if (sc.status === 'suspended') return toView(tx, shop, sc, now)
     if (sc.status === 'expired' || sc.status === 'deleted') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be suspended`)
     return toView(tx, shop, await touch(tx, shopId, { status: 'suspended', suspendedAt: now }), now)
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 /** Back to what it was: active when it had been paid for, else its trial (or expired when the trial has run out meanwhile) */
@@ -285,7 +287,7 @@ export async function unsuspend(shopId: string, now = new Date()): Promise<ShopV
     if (sc.status !== 'suspended') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be unsuspended`)
     const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
     return toView(tx, shop, await touch(tx, shopId, { status, suspendedAt: null }), now)
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 /**
@@ -303,7 +305,7 @@ export async function terminate(shopId: string, now = new Date()): Promise<ShopV
     })
     await revokeAccess(tx, shopId, now)
     return toView(tx, shop, next, now)
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 /**
@@ -318,7 +320,7 @@ export async function restore(shopId: string, now = new Date()): Promise<ShopVie
     const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
     const next = await touch(tx, shopId, { status, terminatedAt: null, purgeAfter: null, suspendedAt: null })
     return toView(tx, shop, next, now)
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 /** Revokes every live API token of the shop and ends the staff sessions whose active shop it is */
@@ -338,7 +340,7 @@ export async function changePlan(shopId: string, planInput: string, now = new Da
     const { shop, sc } = await load(tx, shopId)
     if (sc.status !== 'active') throw new FieldError('CONFLICT', 'Only an active shop can change plan')
     return toView(tx, shop, await touch(tx, shopId, { plan: planInput }), now)
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 /** Gives a preview more time (1 to 720 hours from the later of now and its current end); an expired one comes back */
@@ -352,7 +354,7 @@ export async function extendPreview(shopId: string, hours: number, now = new Dat
     const base = Math.max(now.getTime(), sc.trialEndsAt?.getTime() ?? 0)
     const next = await touch(tx, shopId, { status: 'trial', trialEndsAt: new Date(base + hours * HOUR) })
     return toView(tx, shop, next, now)
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 /** Deletes a preview for good (rows go with the shop). Active, suspended and already-deleted shops are refused. */
@@ -366,7 +368,7 @@ export async function deletePreview(shopId: string, now = new Date()) {
   }).then(async (purged) => {
     await deleteStorage(purged)
     return { ok: true as const }
-  })
+  }).finally(() => purgeStorefront(shopId))
 }
 
 type Purged = { shopId: string; objects: StoredObject[] }
@@ -394,6 +396,7 @@ export async function sweepExpired(conn: Conn = db, now = new Date()) {
     .set({ status: 'expired', updatedAt: now })
     .where(and(eq(softochainShops.status, 'trial'), lt(softochainShops.trialEndsAt, now)))
     .returning({ shopId: softochainShops.shopId })
+  for (const { shopId } of rows) purgeStorefront(shopId)
   return rows.length
 }
 
@@ -404,7 +407,10 @@ export async function purgeTerminated(conn: Conn = db, now = new Date()) {
     .from(softochainShops)
     .where(and(eq(softochainShops.status, 'deleted'), lt(softochainShops.purgeAfter, now)))
   const purged: Purged[] = []
-  for (const { shopId } of due) purged.push(await purgeShop(conn, shopId))
+  for (const { shopId } of due) {
+    purged.push(await purgeShop(conn, shopId))
+    purgeStorefront(shopId)
+  }
   return purged
 }
 
@@ -419,7 +425,10 @@ export async function purgeExpiredPreviews(conn: Conn = db, now = new Date()) {
     .from(softochainShops)
     .where(and(eq(softochainShops.status, 'expired'), lt(softochainShops.trialEndsAt, cutoff)))
   const purged: Purged[] = []
-  for (const { shopId } of due) purged.push(await purgeShop(conn, shopId))
+  for (const { shopId } of due) {
+    purged.push(await purgeShop(conn, shopId))
+    purgeStorefront(shopId)
+  }
   return purged
 }
 
