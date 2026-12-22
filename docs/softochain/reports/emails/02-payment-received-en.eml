@@ -1,0 +1,108 @@
+From: Dhaka Threads <orders@dhakathreads.example>
+To: rahim@example.test
+Reply-To: support@dhakathreads.example
+Subject: Payment received for order #500001
+Message-ID: <c19d1aa6-edd0-6eb1-f732-304d4ea8a8ef@dhakathreads.example>
+Content-Transfer-Encoding: quoted-printable
+Date: Tue, 22 Dec 2026 13:52:25 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<!doctype html>
+<html lang=3D"en">
+<head>
+  <meta charset=3D"utf-8">
+  <meta name=3D"viewport" content=3D"width=3Ddevice-width, =
+initial-scale=3D1">
+  <meta name=3D"color-scheme" content=3D"light">
+  <title>Payment received for order #500001</title>
+</head>
+<body style=3D"margin:0;padding:0;background:#f4f4f5;font-family:-apple-sys=
+tem,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans Bengali',Helvetica,=
+Arial,sans-serif;color:#18181b;">
+  <table role=3D"presentation" =
+width=3D"100%" cellpadding=3D"0" cellspacing=3D"0" style=3D"background:#f4f=
+4f5;padding:24px 12px;">
+    <tr>
+      <td align=3D"center">
+        <table role=3D"presentation" width=3D"100%" cellpadding=3D"0" =
+cellspacing=3D"0" style=3D"max-width:560px;background:#ffffff;border-radius=
+:8px;text-align:left;border-top:4px solid #0a7d4f;">
+          <tr>
+            <td style=3D"padding:24px 24px;border-bottom:1px solid =
+#e4e4e7;">
+              <img src=3D"logo.svg" alt=3D"Dhaka Threads" =
+height=3D"40" style=3D"display:block;height:40px;width:auto;max-width:100%;=
+">
+            </td>
+          </tr>
+          <tr>
+            <td style=3D"padding:28px 24px;font-size:15px;line-height:1.=
+6;">
+              <h1 style=3D"font-size:22px;margin:0 0 8px;">Payment =
+received</h1>
+<p style=3D"margin:0 0 24px;">Hi Rahim, we've received your =
+payment of BDT=C2=A04,270.00 for order #500001. We're now preparing your =
+order and will email you when it ships.</p>
+<p style=3D"margin:0 0 =
+24px;"><a href=3D"https://dhakathreads.example/account/orders/5b83e45f-6233=
+-41e9-bb01-beb53910428b" style=3D"display:inline-block;background:#0a7d4f;c=
+olor:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-=
+weight:600;">View your order</a></p>
+<table role=3D"presentation" =
+width=3D"100%" cellpadding=3D"0" cellspacing=3D"0" style=3D"border-collapse=
+:collapse;margin:0 0 16px;">
+ =20
+  <tr>
+    <td style=3D"padding:10px =
+0;border-bottom:1px solid #e4e4e7;vertical-align:middle;">
+     =20
+      Handloom cotton panjabi <span style=3D"color:#71717a;">=C2=B7 M / =
+Indigo</span> =C3=97 1
+    </td>
+    <td align=3D"right" =
+style=3D"padding:10px 0;border-bottom:1px solid #e4e4e7;vertical-align:midd=
+le;white-space:nowrap;">BDT=C2=A02,450.00</td>
+  </tr>
+ =20
+  <tr>
+    <td style=3D"padding:10px 0;border-bottom:1px solid =
+#e4e4e7;vertical-align:middle;">
+     =20
+      Jamdani scarf =C3=97 2
+    </td>
+    <td align=3D"right" style=3D"padding:10px 0;border-bottom:1px=
+ solid #e4e4e7;vertical-align:middle;white-space:nowrap;">BDT=C2=A01,700.=
+00</td>
+  </tr>
+ =20
+</table>
+<table role=3D"presentation" width=3D"100%" =
+cellpadding=3D"0" cellspacing=3D"0" style=3D"font-size:14px;margin:0 0 =
+8px;">
+  <tr><td style=3D"padding:2px 0;color:#71717a;">Subtotal</td><td =
+align=3D"right">BDT=C2=A04,150.00</td></tr>
+ =20
+  <tr><td =
+style=3D"padding:2px 0;color:#71717a;">Shipping (Inside Dhaka =
+(Pathao))</td><td align=3D"right">BDT=C2=A0120.00</td></tr>
+ =20
+  <tr><td style=3D"padding:10px 0 0;font-size:16px;font-weight:600;">Total<=
+/td><td align=3D"right" style=3D"padding:10px 0 0;font-size:16px;font-weigh=
+t:600;">BDT=C2=A04,270.00</td></tr>
+</table>
+
+            </td>
+          </tr>
+        </table>
+        <p style=3D"font-size:12px;color:#=
+71717a;margin:16px 0 0;">
+          Dhaka Threads =C2=B7 <a =
+href=3D"https://dhakathreads.example" style=3D"color:#71717a;">dhakathreads=
+.example</a>
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>

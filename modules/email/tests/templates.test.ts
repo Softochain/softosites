@@ -39,6 +39,12 @@ describe('the list', () => {
         'staff_order',
         'login_code',
         'abandoned_cart',
+        'payment_received',
+        'order_delivered',
+        'order_refunded',
+        'customer_welcome',
+        'customer_verify',
+        'password_reset',
         'layout',
       ],
     )

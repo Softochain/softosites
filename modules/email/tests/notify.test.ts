@@ -119,11 +119,11 @@ describe('which emails an event queues', () => {
     )
   })
 
-  test('a manual payment being marked paid sends nothing more', async () => {
+  test('a manual payment (bKash, cash) being marked paid tells the buyer it arrived', async () => {
     await turnOn()
     const o = await order()
     await notify(db, SHOP, 'order.paid', () => Promise.resolve(view(o)))
-    assert.deepEqual(await sent(), [])
+    assert.deepEqual(await sent(), [['payment_received', 'buyer@example.test']])
   })
 
   test('fulfilling sends the shipping confirmation to the buyer', async () => {

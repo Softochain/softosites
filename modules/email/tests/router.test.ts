@@ -132,7 +132,7 @@ describe('Settings → Email', () => {
 
 describe('Settings → Notifications', () => {
   test('the list, one notification, an edit that keeps its switch, and a revert', async () => {
-    assert.equal((await run<unknown[]>(notifications.list)).length, 7)
+    assert.equal((await run<unknown[]>(notifications.list)).length, 13)
     const edited = await run<{ subject: string; customized: boolean; enabled: boolean }>(notifications.update, {
       notification: 'order_cancelled',
       subject: 'Cancelled {{ order.name }}',
@@ -198,12 +198,14 @@ describe('Settings → Notifications', () => {
     assert.deepEqual(await run(notifications.abandonedCartSettings), {
       enabled: false,
       delayMinutes: 60,
+      stepsMinutes: [60, 1440, 4320],
       emailOn: false,
     })
     await fx.turnOn()
     assert.deepEqual(await run(notifications.updateAbandonedCartSettings, { enabled: true, delayMinutes: 120 }), {
       enabled: true,
       delayMinutes: 120,
+      stepsMinutes: [120, 1440, 4320],
       emailOn: true,
     })
     await assert.rejects(run(notifications.updateAbandonedCartSettings, { delayMinutes: 5 }), refused('BAD_REQUEST'))
