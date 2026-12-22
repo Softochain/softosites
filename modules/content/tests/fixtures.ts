@@ -1,4 +1,4 @@
-import { menus, pages, type MenuItemType, type StoredMenuItem } from '../src/content.schema'
+import { blogCategories, blogPosts, menus, pages, type MenuItemType, type StoredMenuItem } from '../src/content.schema'
 import { shops as shopsTable, user as userTable } from '@shopnex/core/schema'
 import { collections } from '@shopnex/catalog/schema'
 import { products } from '@shopnex/catalog/schema'
@@ -11,9 +11,9 @@ process.env.SHOPNEX_SECRET = 'test-secret-test-secret-test-secret-0123'
 const { db, prepareDatabase, requireEmbeddedDatabase } = await import('@shopnex/db')
 requireEmbeddedDatabase()
 const { eq, inArray } = await import('drizzle-orm')
-const { menuService, pageService } = await import('../src')
+const { blogService, menuService, pageService } = await import('../src')
 
-export { db, prepareDatabase, eq, menuService, pageService }
+export { db, prepareDatabase, eq, blogService, menuService, pageService }
 export const SHOP = 'default'
 export const OTHER_SHOP = 'content-other-shop'
 
@@ -74,6 +74,8 @@ export async function cleanup() {
   const shops = [SHOP, OTHER_SHOP]
   await db.delete(menus).where(inArray(menus.shopId, shops))
   await db.delete(pages).where(inArray(pages.shopId, shops))
+  await db.delete(blogPosts).where(inArray(blogPosts.shopId, shops))
+  await db.delete(blogCategories).where(inArray(blogCategories.shopId, shops))
   if (made.products.length) await db.delete(products).where(inArray(products.id, made.products))
   if (made.collections.length) await db.delete(collections).where(inArray(collections.id, made.collections))
   if (made.shops.length) await db.delete(shopsTable).where(inArray(shopsTable.id, made.shops))

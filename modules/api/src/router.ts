@@ -60,6 +60,8 @@ export const router = {
     themes: tagged('Admin · Themes').router(themeModule.router),
     menus: tagged('Admin · Navigation').router(contentModule.router.menus),
     pages: tagged('Admin · Pages').router(contentModule.router.pages),
+    blogPosts: tagged('Admin · Blog').router(contentModule.router.blogPosts),
+    blogCategories: tagged('Admin · Blog').router(contentModule.router.blogCategories),
     landingPages: tagged('Admin · Landing pages').router(landingModule.router.landingPages),
     files: tagged('Admin · Files').router(filesModule.router.files),
     channels: tagged('Admin · Channels').router(channelsModule.router.channels),
