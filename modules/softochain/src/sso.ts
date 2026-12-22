@@ -1,18 +1,20 @@
 // Single sign-on from FOSSBilling (A4). Contract: docs/softochain/contracts/provisioning-api.md §5.
 //   token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(secret, base64url(payload_json)))
-//   payload = { shop_id, email, name, role, iat, exp, jti }      exp - iat = 60
+//   payload = { shop_id, ref, email, name, role, iat, exp, jti }      exp - iat = 60
+// The person signed in is always the shop's bound owner (C1): the user bound to the shop's owner_ref. A token whose ref
+// differs from the shop's owner is refused, and a user is never picked by email alone.
 import { createHmac } from 'node:crypto'
-import { and, eq, lt } from 'drizzle-orm'
+import { and, eq, isNull, lt } from 'drizzle-orm'
 import { auth } from '@shopnex/auth'
 import { db, type Conn } from '@shopnex/db'
 import { shops } from '@shopnex/core/schema'
 import { shopMembers } from '@shopnex/tenancy/schema'
 import { SSO_LIFETIME_SECONDS } from './config'
-import { ensureUser, makeOwner } from './owner'
+import { IdentityConflict, makeOwner, resolveOwner, userForRef } from './owner'
 import { base64url, fromBase64url, safeEqualHex } from './signing'
 import { softochainShops, softochainSsoTokens } from './softochain.schema'
 
-export type SsoPayload = { shop_id: string; email: string; name?: string; role?: string; iat: number; exp: number; jti: string }
+export type SsoPayload = { shop_id: string; ref?: string | null; email: string; name?: string; role?: string; iat: number; exp: number; jti: string }
 
 /** Makes a token (FOSSBilling does this in PHP; here for tests and local tools) */
 export function makeSsoToken(secret: string, payload: SsoPayload) {
@@ -43,6 +45,7 @@ export function verifySsoToken(secret: string, token: string, now = new Date()):
     payload &&
     typeof payload.shop_id === 'string' &&
     typeof payload.email === 'string' &&
+    (payload.ref == null || typeof payload.ref === 'string') &&
     typeof payload.jti === 'string' &&
     payload.jti.length >= 16 &&
     Number.isInteger(payload.iat) &&
@@ -95,20 +98,50 @@ export async function spendJti(conn: Conn, jti: string, exp: number, now = new D
 export async function ssoLogin(secret: string, token: string, next: string | null, now = new Date()) {
   const payload = verifySsoToken(secret, token, now)
   const [row] = await db
-    .select({ slug: shops.slug, status: softochainShops.status })
+    .select({ slug: shops.slug, status: softochainShops.status, ownerRef: softochainShops.ownerRef, ownerUserId: softochainShops.ownerUserId })
     .from(softochainShops)
     .innerJoin(shops, eq(shops.id, softochainShops.shopId))
     .where(eq(softochainShops.shopId, payload.shop_id))
   if (!row || row.status === 'deleted') throw new SsoError('unknown_shop')
   // Spend the token only now that it is valid and points at a real shop: a forged or stale one never burns a jti
   if (!(await spendJti(db, payload.jti, payload.exp, now))) throw new SsoError('replayed')
-  const user = await ensureUser({ email: payload.email, name: payload.name ?? payload.email })
-  // A billing client must never become a platform super admin just by registering with that email
-  if ((user as { role?: string | null }).role === 'admin') throw new SsoError('forbidden_user')
+  const user = await ownerForSso(payload, row)
+  // A billing client must never become a platform super admin
+  if (user.role === 'admin') throw new SsoError('forbidden_user')
   const [member] = await db
     .select({ id: shopMembers.id })
     .from(shopMembers)
     .where(and(eq(shopMembers.organizationId, payload.shop_id), eq(shopMembers.userId, user.id)))
   if (!member) await makeOwner(db, payload.shop_id, user.id)
   return { location: safeNext(next, row.slug), cookie: await sessionCookie(user.id, payload.shop_id), userId: user.id }
+}
+
+/** The user to sign in: the shop's bound owner. Refuses a token for someone else. */
+async function ownerForSso(payload: SsoPayload, shop: { ownerRef: string | null; ownerUserId: string | null }) {
+  const ref = payload.ref?.trim() || null
+  if (shop.ownerRef) {
+    if (ref && ref !== shop.ownerRef) throw new SsoError('owner_mismatch')
+    const user = await userForRef(shop.ownerRef)
+    if (!user) throw new SsoError('unbound_owner')
+    if (shop.ownerUserId && shop.ownerUserId !== user.id) throw new SsoError('owner_mismatch')
+    // A token without a ref (an older billing module) must at least name the owner's email
+    if (!ref && user.email.toLowerCase() !== payload.email.trim().toLowerCase()) throw new SsoError('owner_mismatch')
+    return user
+  }
+  // A shop with no owner yet (a guest preview): only a token that names a billing client can bind it, through its ref
+  if (!ref) throw new SsoError('owner_mismatch')
+  try {
+    const user = await resolveOwner({ ref, email: payload.email, name: payload.name ?? payload.email })
+    const bound = await db
+      .update(softochainShops)
+      .set({ ownerRef: ref, ownerUserId: user.id, updatedAt: new Date() })
+      .where(and(eq(softochainShops.shopId, payload.shop_id), isNull(softochainShops.ownerRef)))
+      .returning({ shopId: softochainShops.shopId })
+    // Someone else bound it a moment ago
+    if (bound.length !== 1) throw new SsoError('owner_mismatch')
+    return user
+  } catch (e) {
+    if (e instanceof IdentityConflict) throw new SsoError(e.reason === 'forbidden_user' ? 'forbidden_user' : 'owner_mismatch')
+    throw e
+  }
 }

@@ -140,6 +140,10 @@ final class ShopnexClientTest extends TestCase
         self::assertSame(60, $payload['exp'] - $payload['iat']);
         self::assertMatchesRegularExpression('/^[a-f0-9]{32}$/', $payload['jti']);
         self::assertNotSame($payload['jti'], json_decode(base64_decode(strtr(explode('.', $client->ssoToken($claims))[0], '-_', '+/')), true)['jti']);
+        self::assertArrayNotHasKey('ref', $payload);
+
+        $withRef = json_decode(base64_decode(strtr(explode('.', $client->ssoToken($claims + ['ref' => 'fb_client_9']))[0], '-_', '+/')), true);
+        self::assertSame('fb_client_9', $withRef['ref']);
     }
 
     public function testSsoUrlEncodesTokenAndNext(): void

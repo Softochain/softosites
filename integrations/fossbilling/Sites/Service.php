@@ -590,6 +590,7 @@ class Service implements InjectionAwareInterface
         $client = $this->shopnex();
         $token = $client->ssoToken([
             'shop_id' => (string) $row['shopnex_shop_id'],
+            'ref' => $owner['ref'],
             'email' => $owner['email'],
             'name' => $owner['name'],
             'role' => 'owner',

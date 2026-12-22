@@ -68,20 +68,24 @@ final class ShopnexClient
     /**
      * Build the one-time single sign-on token verified by ShopNex at /api/sso/fossbilling.
      *
-     * @param array{shop_id: string, email: string, name: string, role: string} $claims
+     * `ref` is the FOSSBilling client reference ("fb_client_17"): ShopNex signs in only the user bound to it (never a user
+     * found by email alone).
+     *
+     * @param array{shop_id: string, ref?: string, email: string, name: string, role: string} $claims
      */
     public function ssoToken(array $claims): string
     {
         $iat = ($this->clock)();
-        $payload = self::b64url((string) json_encode([
+        $payload = self::b64url((string) json_encode(array_filter([
             'shop_id' => $claims['shop_id'],
+            'ref' => $claims['ref'] ?? null,
             'email' => $claims['email'],
             'name' => $claims['name'],
             'role' => $claims['role'],
             'iat' => $iat,
             'exp' => $iat + self::SSO_TTL_SECONDS,
             'jti' => bin2hex(random_bytes(16)),
-        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
+        ], static fn ($v): bool => $v !== null), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
         return $payload . '.' . self::b64url(hash_hmac('sha256', $payload, $this->secret, true));
     }

@@ -31,7 +31,7 @@ describe('review fixes', () => {
     const shop = await mkShop()
     const email = `${fx.unique()}@sc-test.example`
     const iat = Math.floor(Date.now() / 1000)
-    const tok = () => makeSsoToken(fx.SECRET, { shop_id: shop.shop_id, email, name: 'X', role: 'owner', iat, exp: iat + 60, jti: randomBytes(16).toString('hex') } as never)
+    const tok = () => makeSsoToken(fx.SECRET, { shop_id: shop.shop_id, ref: `fb_client_${email.split('@')[0]}`, email, name: 'X', role: 'owner', iat, exp: iat + 60, jti: randomBytes(16).toString('hex') } as never)
     const first = await softochainRoutes.request(`/sso/fossbilling?token=${encodeURIComponent(tok())}`)
     assert.equal(first.status, 302)
     await db.update(user).set({ role: 'admin' }).where(eq(user.email, email))

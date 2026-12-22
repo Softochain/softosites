@@ -22,7 +22,7 @@ let project = 92000
 const mkShop = async () => life.createPreview({ project_no: ++project, kind: 'store', name: 'Rong Bazar' })
 const tokenFor = (shop_id: string, email: string, over: Record<string, unknown> = {}) => {
   const iat = Math.floor(Date.now() / 1000)
-  return makeSsoToken(fx.SECRET, { shop_id, email, name: 'Rong', role: 'owner', iat, exp: iat + 60, jti: randomBytes(16).toString('hex'), ...over } as never)
+  return makeSsoToken(fx.SECRET, { shop_id, ref: `fb_client_${email.split('@')[0]}`, email, name: 'Rong', role: 'owner', iat, exp: iat + 60, jti: randomBytes(16).toString('hex'), ...over } as never)
 }
 const sso = (token: string, next?: string) =>
   softochainRoutes.request(`/sso/fossbilling?token=${encodeURIComponent(token)}${next ? `&next=${encodeURIComponent(next)}` : ''}`)
@@ -71,7 +71,8 @@ describe('A4 SSO', () => {
   })
   test('next is honoured for /admin and the shop builder, never for other places', async () => {
     const shop = await mkShop()
-    const mk = () => tokenFor(shop.shop_id, `${fx.unique()}@sc-test.example`)
+    const email = `${fx.unique()}@sc-test.example`
+    const mk = () => tokenFor(shop.shop_id, email)
     assert.equal((await sso(mk(), '/admin/products')).headers.get('location'), '/admin/products')
     assert.equal((await sso(mk(), `/builder/${shop.slug}`)).headers.get('location'), `/builder/${shop.slug}`)
     assert.equal((await sso(mk(), 'https://evil.example')).headers.get('location'), '/admin')

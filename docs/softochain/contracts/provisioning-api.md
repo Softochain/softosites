@@ -168,10 +168,16 @@ The module signs a one-time token locally; ShopNex verifies it at `GET /api/sso/
 
 ```
 token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(secret, base64url(payload_json)))
-payload = { "shop_id": "shp_..", "email": "a@b.com", "name": "..", "role": "owner", "iat": 1760000000, "exp": 1760000060, "jti": "<32 hex>" }
+payload = { "shop_id": "shp_..", "ref": "fb_client_17", "email": "a@b.com", "name": "..", "role": "owner", "iat": 1760000000, "exp": 1760000060, "jti": "<32 hex>" }
 ```
 `exp - iat = 60`. ShopNex stores `jti` until `exp` and refuses a second use. `next` must be a relative path under
 `/builder/<slug>` or `/admin`. The same shared secret is used (a separate `SOFTOCHAIN_SSO_SECRET` may replace it later).
+
+Identity (C1, 2026-12-22): ShopNex binds each FOSSBilling client `ref` to exactly one user (`softochain_identities`) the
+first time it sees the ref, and from then on signs in only that user. It never picks an existing user by email: an
+email that already belongs to a ShopNex user not bound to the ref is refused (SSO: closed page; create/claim: 409). A
+token whose `ref` differs from the shop's `owner_ref` is refused. A token without `ref` (older module) is accepted only
+for an owned shop and only with the bound owner's email.
 
 ## 6. What FOSSBilling stores vs ShopNex stores
 

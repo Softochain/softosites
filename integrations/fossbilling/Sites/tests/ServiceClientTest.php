@@ -203,6 +203,7 @@ final class ServiceClientTest extends SitesTestCase
         $payload = json_decode(base64_decode(strtr($payloadB64, '-_', '+/')), true);
         self::assertSame('shp_1', $payload['shop_id']);
         self::assertSame('rahim@example.test', $payload['email']);
+        self::assertSame('fb_client_7', $payload['ref'], 'ShopNex binds the sign-in to the client ref, not the email (C1)');
         self::assertSame(60, $payload['exp'] - $payload['iat']);
         self::assertSame(rtrim(strtr(base64_encode(hash_hmac('sha256', $payloadB64, self::SECRET, true)), '+/', '-_'), '='), $sig);
         self::assertSame('/admin', $this->query($this->service->ssoLink(7, $p['id'], 'admin')['url'])['next']);

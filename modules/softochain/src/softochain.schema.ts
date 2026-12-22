@@ -52,6 +52,18 @@ export const softochainShops = pgTable(
 )
 export type SoftochainShop = typeof softochainShops.$inferSelect
 
+// Which ShopNex user a FOSSBilling client is (C1). A user is only ever reached through the ref that created it here, never by
+// email alone: a pre-existing ShopNex user with the same email is refused, so registering a billing account with someone
+// else's email cannot sign in as them.
+export const softochainIdentities = pgTable('softochain_identities', {
+  userId: text('user_id')
+    .primaryKey()
+    .references(() => user.id, { onDelete: 'cascade' }),
+  /** FOSSBilling client reference ("fb_client_17"); one user per ref */
+  ownerRef: text('owner_ref').notNull().unique(),
+  createdAt: timestamp('created_at').notNull().defaultNow(),
+})
+
 // AI builds and edits per shop and day (C5 reads and writes them; the plan's daily cap is checked against them)
 export const softochainUsage = pgTable(
   'softochain_usage',

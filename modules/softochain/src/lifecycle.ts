@@ -12,7 +12,7 @@ import { PURGE_AFTER_DAYS } from './config'
 import { attachDomain } from './domains'
 import { FieldError } from './errors'
 import { featureView, validateCategory, type FeatureView } from './features'
-import { ensureUser, makeOwner, type OwnerInput } from './owner'
+import { makeOwner, resolveOwner, type OwnerInput } from './owner'
 import { limitsOf } from './plans'
 import {
   PLANS,
@@ -153,7 +153,7 @@ export async function createPreview(input: CreatePreviewInput, now = new Date())
   const { name, hours } = validateCreate(input)
   const slug = previewSlug(input.project_no)
   // The person first: if that fails nothing is half made
-  const ownerUser = input.owner ? await ensureUser(input.owner) : null
+  const ownerUser = input.owner ? await resolveOwner(input.owner) : null
   return db.transaction(async (tx) => {
     const [dupProject] = await tx.select({ id: softochainShops.shopId }).from(softochainShops).where(eq(softochainShops.projectNo, input.project_no))
     const [dupSlug] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.slug, slug))
@@ -199,10 +199,11 @@ export async function claim(shopId: string, owner: OwnerInput, now = new Date())
   if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(owner?.email ?? '') || !owner?.ref) {
     throw new FieldError('VALIDATION_FAILED', 'Check the highlighted fields', { owner: 'invalid' })
   }
-  const user = await ensureUser(owner)
+  const user = await resolveOwner(owner)
   return db.transaction(async (tx) => {
     const { shop, sc } = await load(tx, shopId)
     if (sc.ownerRef && sc.ownerRef !== owner.ref) throw new FieldError('CONFLICT', 'This shop already has an owner')
+    if (sc.ownerUserId && sc.ownerUserId !== user.id) throw new FieldError('CONFLICT', 'This shop already has an owner')
     if (sc.status === 'deleted') throw new FieldError('CONFLICT', 'This shop was deleted')
     await makeOwner(tx, shopId, user.id)
     const next = await touch(tx, shopId, { ownerRef: owner.ref, ownerUserId: user.id })

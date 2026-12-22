@@ -449,6 +449,13 @@
       "when": 1797514205687,
       "tag": "0063_softochain_features",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1797922290192,
+      "tag": "0064_softochain_identities",
+      "breakpoints": true
     }
   ]
 }
