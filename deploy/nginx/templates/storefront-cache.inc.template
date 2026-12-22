@@ -1,0 +1,16 @@
+# managed-by: softosites
+# Storefront microcache, included in the storefront's `location /` (see cache.conf.template for what is cached).
+# Key: scheme + host (every shop and custom domain apart) + the full URL + the visitor's language and country choices.
+proxy_cache softosites_pages;
+proxy_cache_key "$scheme://$host$request_uri|$cookie_shopnex_language|$cookie_shopnex_country";
+proxy_cache_methods GET HEAD;
+proxy_cache_bypass $softosites_skip_customer $softosites_skip_preview $http_authorization;
+proxy_no_cache     $softosites_skip_customer $softosites_skip_preview $http_authorization;
+# Serve the stored copy while one request refreshes it, and when the storefront is down or restarting
+proxy_cache_use_stale updating error timeout http_500 http_502 http_503 http_504;
+proxy_cache_background_update on;
+proxy_cache_lock on;
+proxy_cache_lock_timeout 5s;
+proxy_cache_revalidate on;
+# X-Cache-Status (HIT, STALE, UPDATING, MISS, BYPASS) is added at server level: an add_header here would drop the
+# server's own (X-Robots-Tag on a suspended domain), since nginx does not inherit add_header into a location that has one.
