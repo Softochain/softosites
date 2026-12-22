@@ -463,6 +463,13 @@
       "when": 1797929354909,
       "tag": "0065_softochain_ai_tokens",
       "breakpoints": true
+    },
+    {
+      "idx": 66,
+      "version": "7",
+      "when": 1797944751366,
+      "tag": "0066_customer_emails",
+      "breakpoints": true
     }
   ]
 }
