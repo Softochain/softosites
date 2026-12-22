@@ -49,6 +49,24 @@ How the suites were run (2026-12-22, Windows dev box):
   fix/h4-status-gate (5607791a, clean), fix/h5-ai-pool (78fa4fee, one import conflict), fix/wp-hardening (c273980a, clean).
   LF line endings checked on every merged file. Worktrees K:/SoftoSites-wt-* removed after the merges.
 
+### WordPress P2 (fix/wp-p2, M8-M10, L9)
+- M9: `Runtime::extend()` raises time/memory limits for long requests; `POST /jobs` and `GET /jobs/<id>` run builds in the
+  background (Action Scheduler, WP-Cron fallback, owner-only, pruned after 1 day); a failed `build-site` is rolled back
+  through History and the error says so.
+- M10: per-user, per-day usage limiter with an atomic reserve (INSERT ... WHERE NOT EXISTS + conditional UPDATE);
+  slot released when the provider call fails; the repair call takes a second slot.
+- L9: no hard-coded crypto key (empty key without `wp_salt`, openssl result checked); Pro guard 1.2.0 recovery key now
+  travels in the URL fragment and is POSTed, so it stays out of access logs.
+- M8: already covered by H6-H8 (sealed manifests, `safe_unserialize`, `safe_target`, guard path MAC); no
+  `maybe_unserialize` in the code. Admin UI: `max_days` setting added; MCP endpoint text corrected.
+- Code style: CRLF to LF, `.gitattributes`; phpcs WordPress standard free 0 errors / 9 warnings, pro 0 errors / 12 warnings
+  (reserved-word names, `proc_open`).
+- Tests (real WP on SQLite): 80 tests, 362 assertions, 3 skipped, 0 failures (70 earlier + 10 new in P2Test). Plugin Check
+  (free): 0 errors. Both zips rebuilt, lint clean on 55 PHP files, installed with wp-cli; guard 1.2.0 recovery page
+  renders the form and a wrong key returns 403.
+- Not verified: the limiter on real MySQL (tested on SQLite only); admin-UI polling of `/jobs/<id>` (REST only);
+  Pro phpcs run is separate from PHPUnit (Pro has no PHPUnit suite here). Nothing deployed.
+
 ### Still open from the review
 - P0 #5: M6 (nginx: allow only 127.0.0.1 and the server IP on `/api/softochain/`) and M1 (enforce FOSSBilling staff
   permissions on `settings_save`). Not started.
@@ -56,7 +74,5 @@ How the suites were run (2026-12-22, Windows dev box):
 - P1: M2 (preview limits per client and per IPv6 /64), M3 (reconcile orphan creates by project_no), M4 rest (order
   delete, uncancel, renew; the unsuspend-only-from-suspended part is done in H1-H3), M7 (purge expired previews, sweeper
   advisory lock, prune job/usage tables, storage cleanup), L2 (per-purpose derived keys, secret rotation).
-- P2: M8-M10 (manifest HMAC, no maybe_unserialize, re-resolved restore paths, set_time_limit and background builds,
-  per-user atomic usage limiter).
-- P3: L1, L3-L10, L5 schema uniqueness constraints and indexes.
+- P3: L1, L3-L8, L10, L5 schema uniqueness constraints and indexes.
 - Ops: the H9 scripts and image pin are in the repo only; nothing was installed on the server.
