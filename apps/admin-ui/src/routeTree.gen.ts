@@ -15,6 +15,7 @@ import { Route as AdminIndexRouteImport } from './routes/admin/index'
 import { Route as AdminAppsRouteRouteImport } from './routes/admin/apps/route'
 import { Route as AdminCollectionsRouteRouteImport } from './routes/admin/collections/route'
 import { Route as AdminCustomersRouteRouteImport } from './routes/admin/customers/route'
+import { Route as AdminAccountRouteImport } from './routes/admin/account'
 import { Route as AdminDiscountsRouteImport } from './routes/admin/discounts'
 import { Route as AdminGiftCardsRouteImport } from './routes/admin/gift-cards'
 import { Route as AdminImportRouteImport } from './routes/admin/import'
@@ -52,6 +53,7 @@ import { Route as AdminOrdersNewRouteImport } from './routes/admin/orders/new'
 import { Route as AdminProductsIdRouteImport } from './routes/admin/products/$id'
 import { Route as AdminSettingsAiRouteImport } from './routes/admin/settings/ai'
 import { Route as AdminSettingsApiTokensRouteImport } from './routes/admin/settings/api-tokens'
+import { Route as AdminSettingsAuditLogRouteImport } from './routes/admin/settings/audit-log'
 import { Route as AdminSettingsChannelsRouteImport } from './routes/admin/settings/channels'
 import { Route as AdminSettingsCustomFieldsRouteImport } from './routes/admin/settings/custom-fields'
 import { Route as AdminSettingsDomainsRouteImport } from './routes/admin/settings/domains'
@@ -113,6 +115,11 @@ const AdminCollectionsRouteRoute = AdminCollectionsRouteRouteImport.update({
 const AdminCustomersRouteRoute = AdminCustomersRouteRouteImport.update({
   id: '/customers',
   path: '/customers',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminAccountRoute = AdminAccountRouteImport.update({
+  id: '/account',
+  path: '/account',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminDiscountsRoute = AdminDiscountsRouteImport.update({
@@ -304,6 +311,11 @@ const AdminSettingsApiTokensRoute = AdminSettingsApiTokensRouteImport.update({
   path: '/api-tokens',
   getParentRoute: () => AdminSettingsRouteRoute,
 } as any)
+const AdminSettingsAuditLogRoute = AdminSettingsAuditLogRouteImport.update({
+  id: '/audit-log',
+  path: '/audit-log',
+  getParentRoute: () => AdminSettingsRouteRoute,
+} as any)
 const AdminSettingsChannelsRoute = AdminSettingsChannelsRouteImport.update({
   id: '/channels',
   path: '/channels',
@@ -488,6 +500,7 @@ export interface FileRoutesByFullPath {
   '/admin/orders': typeof AdminOrdersRouteRouteWithChildren
   '/admin/products': typeof AdminProductsRouteRouteWithChildren
   '/admin/settings': typeof AdminSettingsRouteRouteWithChildren
+  '/admin/account': typeof AdminAccountRoute
   '/admin/discounts': typeof AdminDiscountsRoute
   '/admin/gift-cards': typeof AdminGiftCardsRoute
   '/admin/import': typeof AdminImportRoute
@@ -521,6 +534,7 @@ export interface FileRoutesByFullPath {
   '/admin/products/$id': typeof AdminProductsIdRoute
   '/admin/settings/ai': typeof AdminSettingsAiRoute
   '/admin/settings/api-tokens': typeof AdminSettingsApiTokensRoute
+  '/admin/settings/audit-log': typeof AdminSettingsAuditLogRoute
   '/admin/settings/channels': typeof AdminSettingsChannelsRoute
   '/admin/settings/custom-fields': typeof AdminSettingsCustomFieldsRoute
   '/admin/settings/domains': typeof AdminSettingsDomainsRoute
@@ -563,6 +577,7 @@ export interface FileRoutesByTo {
   '/admin/orders': typeof AdminOrdersRouteRouteWithChildren
   '/admin/products': typeof AdminProductsRouteRouteWithChildren
   '/admin/settings': typeof AdminSettingsRouteRouteWithChildren
+  '/admin/account': typeof AdminAccountRoute
   '/admin/discounts': typeof AdminDiscountsRoute
   '/admin/gift-cards': typeof AdminGiftCardsRoute
   '/admin/import': typeof AdminImportRoute
@@ -596,6 +611,7 @@ export interface FileRoutesByTo {
   '/admin/products/$id': typeof AdminProductsIdRoute
   '/admin/settings/ai': typeof AdminSettingsAiRoute
   '/admin/settings/api-tokens': typeof AdminSettingsApiTokensRoute
+  '/admin/settings/audit-log': typeof AdminSettingsAuditLogRoute
   '/admin/settings/channels': typeof AdminSettingsChannelsRoute
   '/admin/settings/custom-fields': typeof AdminSettingsCustomFieldsRoute
   '/admin/settings/domains': typeof AdminSettingsDomainsRoute
@@ -641,6 +657,7 @@ export interface FileRoutesById {
   '/admin/orders': typeof AdminOrdersRouteRouteWithChildren
   '/admin/products': typeof AdminProductsRouteRouteWithChildren
   '/admin/settings': typeof AdminSettingsRouteRouteWithChildren
+  '/admin/account': typeof AdminAccountRoute
   '/admin/discounts': typeof AdminDiscountsRoute
   '/admin/gift-cards': typeof AdminGiftCardsRoute
   '/admin/import': typeof AdminImportRoute
@@ -674,6 +691,7 @@ export interface FileRoutesById {
   '/admin/products/$id': typeof AdminProductsIdRoute
   '/admin/settings/ai': typeof AdminSettingsAiRoute
   '/admin/settings/api-tokens': typeof AdminSettingsApiTokensRoute
+  '/admin/settings/audit-log': typeof AdminSettingsAuditLogRoute
   '/admin/settings/channels': typeof AdminSettingsChannelsRoute
   '/admin/settings/custom-fields': typeof AdminSettingsCustomFieldsRoute
   '/admin/settings/domains': typeof AdminSettingsDomainsRoute
@@ -720,6 +738,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/products'
     | '/admin/settings'
+    | '/admin/account'
     | '/admin/discounts'
     | '/admin/gift-cards'
     | '/admin/import'
@@ -753,6 +772,7 @@ export interface FileRouteTypes {
     | '/admin/products/$id'
     | '/admin/settings/ai'
     | '/admin/settings/api-tokens'
+    | '/admin/settings/audit-log'
     | '/admin/settings/channels'
     | '/admin/settings/custom-fields'
     | '/admin/settings/domains'
@@ -795,6 +815,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/products'
     | '/admin/settings'
+    | '/admin/account'
     | '/admin/discounts'
     | '/admin/gift-cards'
     | '/admin/import'
@@ -828,6 +849,7 @@ export interface FileRouteTypes {
     | '/admin/products/$id'
     | '/admin/settings/ai'
     | '/admin/settings/api-tokens'
+    | '/admin/settings/audit-log'
     | '/admin/settings/channels'
     | '/admin/settings/custom-fields'
     | '/admin/settings/domains'
@@ -872,6 +894,7 @@ export interface FileRouteTypes {
     | '/admin/orders'
     | '/admin/products'
     | '/admin/settings'
+    | '/admin/account'
     | '/admin/discounts'
     | '/admin/gift-cards'
     | '/admin/import'
@@ -905,6 +928,7 @@ export interface FileRouteTypes {
     | '/admin/products/$id'
     | '/admin/settings/ai'
     | '/admin/settings/api-tokens'
+    | '/admin/settings/audit-log'
     | '/admin/settings/channels'
     | '/admin/settings/custom-fields'
     | '/admin/settings/domains'
@@ -990,6 +1014,13 @@ declare module '@tanstack/react-router' {
       path: '/customers'
       fullPath: '/admin/customers'
       preLoaderRoute: typeof AdminCustomersRouteRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/account': {
+      id: '/admin/account'
+      path: '/account'
+      fullPath: '/admin/account'
+      preLoaderRoute: typeof AdminAccountRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/discounts': {
@@ -1249,6 +1280,13 @@ declare module '@tanstack/react-router' {
       path: '/api-tokens'
       fullPath: '/admin/settings/api-tokens'
       preLoaderRoute: typeof AdminSettingsApiTokensRouteImport
+      parentRoute: typeof AdminSettingsRouteRoute
+    }
+    '/admin/settings/audit-log': {
+      id: '/admin/settings/audit-log'
+      path: '/audit-log'
+      fullPath: '/admin/settings/audit-log'
+      preLoaderRoute: typeof AdminSettingsAuditLogRouteImport
       parentRoute: typeof AdminSettingsRouteRoute
     }
     '/admin/settings/channels': {
@@ -1667,6 +1705,7 @@ interface AdminSettingsRouteRouteChildren {
   AdminSettingsNotificationsRouteRoute: typeof AdminSettingsNotificationsRouteRouteWithChildren
   AdminSettingsAiRoute: typeof AdminSettingsAiRoute
   AdminSettingsApiTokensRoute: typeof AdminSettingsApiTokensRoute
+  AdminSettingsAuditLogRoute: typeof AdminSettingsAuditLogRoute
   AdminSettingsChannelsRoute: typeof AdminSettingsChannelsRoute
   AdminSettingsCustomFieldsRoute: typeof AdminSettingsCustomFieldsRoute
   AdminSettingsDomainsRoute: typeof AdminSettingsDomainsRoute
@@ -1690,6 +1729,7 @@ const AdminSettingsRouteRouteChildren: AdminSettingsRouteRouteChildren = {
     AdminSettingsNotificationsRouteRouteWithChildren,
   AdminSettingsAiRoute: AdminSettingsAiRoute,
   AdminSettingsApiTokensRoute: AdminSettingsApiTokensRoute,
+  AdminSettingsAuditLogRoute: AdminSettingsAuditLogRoute,
   AdminSettingsChannelsRoute: AdminSettingsChannelsRoute,
   AdminSettingsCustomFieldsRoute: AdminSettingsCustomFieldsRoute,
   AdminSettingsDomainsRoute: AdminSettingsDomainsRoute,
@@ -1719,6 +1759,7 @@ interface AdminRouteRouteChildren {
   AdminOrdersRouteRoute: typeof AdminOrdersRouteRouteWithChildren
   AdminProductsRouteRoute: typeof AdminProductsRouteRouteWithChildren
   AdminSettingsRouteRoute: typeof AdminSettingsRouteRouteWithChildren
+  AdminAccountRoute: typeof AdminAccountRoute
   AdminDiscountsRoute: typeof AdminDiscountsRoute
   AdminGiftCardsRoute: typeof AdminGiftCardsRoute
   AdminImportRoute: typeof AdminImportRoute
@@ -1749,6 +1790,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminOrdersRouteRoute: AdminOrdersRouteRouteWithChildren,
   AdminProductsRouteRoute: AdminProductsRouteRouteWithChildren,
   AdminSettingsRouteRoute: AdminSettingsRouteRouteWithChildren,
+  AdminAccountRoute: AdminAccountRoute,
   AdminDiscountsRoute: AdminDiscountsRoute,
   AdminGiftCardsRoute: AdminGiftCardsRoute,
   AdminImportRoute: AdminImportRoute,

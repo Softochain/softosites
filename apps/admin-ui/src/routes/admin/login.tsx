@@ -6,8 +6,12 @@ import { LoginForm } from '@/screens/auth/login-form'
 
 export const Route = createFileRoute('/admin/login')({
   staticData: { standalone: true },
-  validateSearch: (search: Record<string, unknown>): { error?: string; next?: string; demo?: boolean } => ({
+  validateSearch: (
+    search: Record<string, unknown>,
+  ): { error?: string; next?: string; demo?: boolean; step?: 'two-factor' } => ({
     error: typeof search.error === 'string' ? search.error : undefined,
+    // A password sign-in from another page that needs the authenticator code lands here on the second step
+    step: search.step === 'two-factor' ? 'two-factor' : undefined,
     next: typeof search.next === 'string' ? search.next : undefined,
     // ?demo prefills the shared demo login on a demo deployment (DEMO_MODE=true)
     demo: search.demo === '' || search.demo === true || search.demo === 'true' || search.demo === 1 ? true : undefined,
@@ -55,6 +59,7 @@ function LoginPage() {
           next={search.next}
           defaults={demoLogin}
           openSignup={openSignup}
+          twoFactor={search.step === 'two-factor'}
         />
       </div>
     </div>

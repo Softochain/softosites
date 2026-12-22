@@ -21,6 +21,7 @@ import {
   NotebookTextIcon,
   PackageIcon,
   PercentIcon,
+  ScrollTextIcon,
   ServerIcon,
   Share2Icon,
   ShoppingCartIcon,
@@ -112,6 +113,7 @@ export const settingsNav: { label: string; items: (NavItem | ExternalNavItem)[] 
     items: [
       { href: '/admin/settings/general', label: 'General', icon: StoreIcon },
       { href: '/admin/settings/staff', label: 'Staff', icon: UserCogIcon },
+      { href: '/admin/settings/audit-log', label: 'Audit log', icon: ScrollTextIcon },
       { href: '/admin/settings/ai', label: 'AI', icon: SparklesIcon },
       { href: '/admin/settings/domains', label: 'Domains', icon: GlobeIcon },
       { href: '/admin/settings/features', label: 'Features', icon: ToggleRightIcon },

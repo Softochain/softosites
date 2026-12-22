@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CopyIcon, PlusIcon } from 'lucide-react'
+import { CopyIcon, PlusIcon, ShieldCheckIcon } from 'lucide-react'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { staffInviteInput } from '@shopnex/tenancy/contract'
@@ -29,8 +29,20 @@ type Invitation = Outputs['admin']['staff']['list']['invitations'][number]
 
 const roleLabel: Record<string, string> = { owner: 'Owner', admin: 'Admin', member: 'Staff' }
 
+// The areas a staff member can be given (the API checks the same, see modules/audit/src/permissions.ts)
+const AREAS = [
+  { value: 'orders', label: 'Orders', hint: 'Orders, draft orders, gift cards' },
+  { value: 'products', label: 'Products', hint: 'Products, collections, files, translations' },
+  { value: 'customers', label: 'Customers', hint: 'Customers and their details' },
+  { value: 'marketing', label: 'Marketing', hint: 'Discounts, online store, blog, automations, visitors' },
+  { value: 'reports', label: 'Reports', hint: 'Analytics and reports' },
+  { value: 'settings', label: 'Settings', hint: 'Shop settings, apps, payments, shipping (via the API)' },
+] as const
+type Area = (typeof AREAS)[number]['value']
+const areaLabel = (value: string) => AREAS.find((a) => a.value === value)?.label ?? value
+
 const ADMIN_OPTION = { value: 'admin', label: 'Admin — everything, including settings and staff' }
-const STAFF_OPTION = { value: 'member', label: 'Staff — products, orders and customers' }
+const STAFF_OPTION = { value: 'member', label: 'Staff — the areas you choose (all to start with)' }
 
 const inviteLink = (id: string) => `${window.location.origin}/admin/invite/${id}`
 
@@ -45,6 +57,7 @@ export function StaffManager({ currentUserId, canManageAdmins }: { currentUserId
   const { data, error, isPending } = useQuery(orpc.admin.staff.list.queryOptions())
   const updateRole = useMutation(orpc.admin.staff.updateRole.mutationOptions())
   const remove = useMutation(orpc.admin.staff.remove.mutationOptions())
+  const updatePermissions = useMutation(orpc.admin.staff.updatePermissions.mutationOptions())
   const cancel = useMutation(orpc.admin.staff.cancelInvitation.mutationOptions())
 
   async function run(action: Promise<unknown>, success: string) {
@@ -75,6 +88,20 @@ export function StaffManager({ currentUserId, canManageAdmins }: { currentUserId
         </div>
       ),
     }),
+    memberCol.accessor('twoFactorEnabled', {
+      header: '2FA',
+      cell: ({ row: { original: m } }) =>
+        m.twoFactorEnabled ? (
+          <Badge variant="secondary" title="Signs in with a code from an authenticator app">
+            <ShieldCheckIcon />
+            On
+          </Badge>
+        ) : (
+          <span className="text-xs text-muted-foreground" title="Signs in with a password only">
+            Off
+          </span>
+        ),
+    }),
     memberCol.accessor('role', {
       header: 'Role',
       cell: ({ row: { original: m } }) =>
@@ -93,6 +120,29 @@ export function StaffManager({ currentUserId, canManageAdmins }: { currentUserId
         ) : (
           <Badge variant={m.role === 'owner' ? 'default' : 'secondary'}>{roleLabel[m.role] ?? m.role}</Badge>
         ),
+    }),
+    memberCol.accessor('permissions', {
+      header: 'Access',
+      cell: ({ row: { original: m } }) => {
+        if (m.role !== 'member') return <span className="text-sm text-muted-foreground">Everything</span>
+        const summary = m.permissions
+          ? m.permissions.length
+            ? m.permissions.map(areaLabel).join(', ')
+            : 'Nothing yet'
+          : 'All areas'
+        return editable(m) ? (
+          <PermissionsButton
+            name={m.name || m.email}
+            summary={summary}
+            permissions={m.permissions as Area[] | null}
+            onSave={(permissions) =>
+              run(updatePermissions.mutateAsync({ id: m.id, permissions }), 'Access updated')
+            }
+          />
+        ) : (
+          <span className="text-sm">{summary}</span>
+        )
+      },
     }),
     memberCol.display({
       id: 'actions',
@@ -282,6 +332,96 @@ function RemoveMemberButton({ name, onConfirm }: { name: string; onConfirm: () =
             }}
           >
             Remove
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+/** A staff member's areas: everything, or only the ones ticked */
+function PermissionsButton({
+  name,
+  summary,
+  permissions,
+  onSave,
+}: {
+  name: string
+  summary: string
+  permissions: Area[] | null
+  onSave: (permissions: Area[] | null) => Promise<void>
+}) {
+  const [open, setOpen] = useState(false)
+  const [pending, setPending] = useState(false)
+  const [all, setAll] = useState(permissions === null)
+  const [picked, setPicked] = useState<Area[]>(permissions ?? [])
+
+  return (
+    <Dialog
+      open={open}
+      onOpenChange={(next) => {
+        setOpen(next)
+        if (next) {
+          setAll(permissions === null)
+          setPicked(permissions ?? [])
+        }
+      }}
+    >
+      <DialogTrigger render={<Button variant="ghost" size="sm" className="h-7 max-w-56 justify-start px-2" />}>
+        <span className="truncate">{summary}</span>
+      </DialogTrigger>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>What can {name} open?</DialogTitle>
+          <DialogDescription>
+            Staff only see and change the areas you tick. Owners and admins always have every area.
+          </DialogDescription>
+        </DialogHeader>
+        <FieldGroup className="gap-3">
+          <label className="flex items-start gap-3 text-sm">
+            <input
+              type="checkbox"
+              className="mt-0.5 size-4 accent-primary"
+              checked={all}
+              onChange={(e) => setAll(e.target.checked)}
+            />
+            <span>
+              <span className="font-medium">All areas</span>
+              <span className="block text-muted-foreground">Including ones added later</span>
+            </span>
+          </label>
+          {AREAS.map((area) => (
+            <label key={area.value} className="flex items-start gap-3 pl-7 text-sm aria-disabled:opacity-50" aria-disabled={all}>
+              <input
+                type="checkbox"
+                className="mt-0.5 size-4 accent-primary"
+                disabled={all}
+                checked={all || picked.includes(area.value)}
+                onChange={(e) =>
+                  setPicked((now) =>
+                    e.target.checked ? [...now, area.value] : now.filter((value) => value !== area.value),
+                  )
+                }
+              />
+              <span>
+                <span className="font-medium">{area.label}</span>
+                <span className="block text-muted-foreground">{area.hint}</span>
+              </span>
+            </label>
+          ))}
+        </FieldGroup>
+        <DialogFooter>
+          <DialogClose render={<Button variant="ghost" />}>Cancel</DialogClose>
+          <Button
+            disabled={pending}
+            onClick={async () => {
+              setPending(true)
+              await onSave(all ? null : AREAS.map((a) => a.value).filter((value) => picked.includes(value)))
+              setPending(false)
+              setOpen(false)
+            }}
+          >
+            {pending ? 'Saving…' : 'Save'}
           </Button>
         </DialogFooter>
       </DialogContent>

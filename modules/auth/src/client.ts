@@ -5,17 +5,16 @@ import { adminClient, oneTapClient, organizationClient, twoFactorClient } from '
 export const TWO_FACTOR_PAGE = '/admin/login?step=two-factor'
 
 // Same origin as the admin app, so no baseURL needed. A sign-in that needs the second step goes to TWO_FACTOR_PAGE
-// (keeping `next`); the login form also handles `twoFactorRedirect` itself, without reloading the page.
+// (keeping `next`); on the login page itself the form shows the step without reloading.
 export const authClient = createAuthClient({
   plugins: [
     organizationClient(),
     adminClient(),
     twoFactorClient({
       onTwoFactorRedirect: () => {
-        if (typeof window === 'undefined') return
-        const search = new URLSearchParams(window.location.search)
-        if (window.location.pathname === '/admin/login' && search.get('step') === 'two-factor') return
-        const next = search.get('next')
+        // The login page shows the step itself
+        if (typeof window === 'undefined' || window.location.pathname === '/admin/login') return
+        const next = new URLSearchParams(window.location.search).get('next')
         window.location.href = `${TWO_FACTOR_PAGE}${next ? `&next=${encodeURIComponent(next)}` : ''}`
       },
     }),
