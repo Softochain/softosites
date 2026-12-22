@@ -538,6 +538,8 @@ export const shopObject = (shop: Shop | null) => ({
   currency: shop?.currencyCode ?? null,
   /** The storefront's language, a BCP 47 tag: en, fr, pt-BR */
   language: shop?.languageCode ?? 'en',
+  /** Prices in Bangla digits (০-৯) when the storefront speaks Bangla (Settings → General) */
+  bangla_digits: shop?.banglaDigits ?? false,
 })
 
 export const pageObject = (page: Page) => ({

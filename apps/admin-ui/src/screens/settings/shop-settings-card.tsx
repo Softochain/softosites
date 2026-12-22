@@ -2,7 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { toast } from 'sonner'
 import { shopInput } from '@shopnex/tenancy/contract'
-import { FormError, SelectField, TextField, TextareaField, setServerError, useZodForm } from '@/components/admin/form'
+import {
+  CheckboxField,
+  FormError,
+  SelectField,
+  TextField,
+  TextareaField,
+  setServerError,
+  useZodForm,
+} from '@/components/admin/form'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Field, FieldGroup } from '@/components/ui/field'
@@ -18,6 +26,7 @@ const toValues = (shop: Shop) => ({
   name: shop.name,
   currency: shop.currency,
   language: shop.language,
+  banglaDigits: shop.banglaDigits,
   storefrontUrl: shop.storefrontUrl,
   seoTitle: shop.seoTitle,
   seoDescription: shop.seoDescription,
@@ -84,6 +93,12 @@ function ShopForm({ shop }: { shop: Shop }) {
           label="Language"
           description="The language of your storefront: prices and dates are written the way it writes them, and pages carry it as their language. Theme text stays English until a theme has a translation for it."
           options={languageOptions(shop.language)}
+        />
+        <CheckboxField
+          control={form.control}
+          name="banglaDigits"
+          label="Show prices with Bangla digits"
+          description="When your storefront is in Bangla, prices use Bangla digits (৳১,২৫০ instead of ৳1,250). Other languages always use Latin digits."
         />
         <TextField
           control={form.control}

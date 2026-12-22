@@ -72,6 +72,7 @@ export async function updateShop(
       | 'taxId'
       | 'cookieBanner'
       | 'customerAccounts'
+      | 'banglaDigits'
       | 'shipToCountries'
       | 'checkoutPhone'
       | 'checkoutCompany'

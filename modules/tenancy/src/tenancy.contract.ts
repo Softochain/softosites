@@ -50,6 +50,7 @@ export const shopInput = createInsertSchema(shops, {
   taxId: true,
   cookieBanner: true,
   customerAccounts: true,
+  banglaDigits: true,
   shipToCountries: true,
   checkoutPhone: true,
   checkoutCompany: true,

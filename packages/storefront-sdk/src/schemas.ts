@@ -70,6 +70,11 @@ export const Shop = z.object({
    * account link. Defaults to on, for a ShopNex that does not send it yet.
    */
   customerAccounts: z.boolean().default(true),
+  /**
+   * Prices are written in Bangla digits (০-৯) when the storefront speaks Bangla (Settings → General). Latin
+   * digits otherwise, and in every other language. Defaults to off, for a ShopNex that does not send it yet.
+   */
+  banglaDigits: z.boolean().default(false),
   /** ISO 3166-1 alpha-2 codes of the countries the shop sells to. Two or more: a storefront can offer a country picker. */
   shipToCountries: z.array(z.string()),
   /**

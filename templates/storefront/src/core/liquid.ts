@@ -161,18 +161,26 @@ export function createLiquid(themeId: string, dir: string, files: Record<string,
     const language = context.getSync(['localization', 'language', 'iso_code']) ?? context.getSync(['shop', 'language'])
     return typeof language === 'string' && language ? language : 'en'
   }
+  // Bangla digits for prices, if the shop asks for them (only used when the language is Bangla)
+  const digitsOf = (context: Context) => ({ banglaDigits: context.getSync(['shop', 'bangla_digits']) === true })
   liquid.registerFilter('money', function (this: { context: Context }, value: unknown) {
     const amount = MoneyDrop.unwrap(value)
-    if (amount) return formatMoney(amount, languageOf(this.context))
+    if (amount) return formatMoney(amount, languageOf(this.context), digitsOf(this.context))
     // A plain number (minor units) is in the shop's currency
     const currency = this.context.getSync(['shop', 'currency'])
     if (typeof value === 'number' && typeof currency === 'string')
-      return formatMoney({ amountMinor: value, currencyCode: currency }, languageOf(this.context))
+      return formatMoney(
+        { amountMinor: value, currencyCode: currency },
+        languageOf(this.context),
+        digitsOf(this.context),
+      )
     return ''
   })
   liquid.registerFilter('money_with_currency', function (this: { context: Context }, value: unknown) {
     const amount = MoneyDrop.unwrap(value)
-    return amount ? `${formatMoney(amount, languageOf(this.context))} ${amount.currencyCode}` : ''
+    return amount
+      ? `${formatMoney(amount, languageOf(this.context), digitsOf(this.context))} ${amount.currencyCode}`
+      : ''
   })
   // `{{ 'cart.empty' | t }}`: the theme's text (locales/) in the visitor's language. Placeholders and plurals take keyword arguments:
   // `{{ 'cart.items' | t: count: cart.item_count }}`

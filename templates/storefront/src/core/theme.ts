@@ -344,10 +344,13 @@ function contentForHeader(
   cookieBanner = false,
   apps: string[] = [],
   messages: Messages = {},
+  banglaDigits = false,
 ) {
   const attr = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;')
   return [
     `<meta name="shopnex-url" content="${attr(browserBaseUrl())}">`,
+    // Prices the theme's scripts write (formatMoney from the SDK) use Bangla digits too
+    banglaDigits && `<meta name="shopnex-digits" content="beng">`,
     browserConfig.publishableKey && `<meta name="shopnex-key" content="${attr(browserConfig.publishableKey)}">`,
     // In the theme editor's preview iframe: reload after a save, highlight the picked section
     preview && `<meta name="shopnex-admin-origin" content="${attr(adminOrigin)}">`,
@@ -546,6 +549,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
           ...(page.template === 'product' && !loaded.preview ? stickyAddToCartTags() : []),
         ],
         scriptMessages(theme.dir, localization.language.iso_code),
+        Boolean(shop?.banglaDigits) && /^bn(?:-|$)/i.test(localization.language.iso_code),
       ),
     ),
     [RENDER]: renderData,

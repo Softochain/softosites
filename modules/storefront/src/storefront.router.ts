@@ -61,6 +61,7 @@ export const storefrontRouter = storefront.router({
       languages: (await languageService.list(context.shop.id, db)).languages,
       cookieBanner: context.shop.cookieBanner,
       customerAccounts: context.shop.customerAccounts,
+      banglaDigits: context.shop.banglaDigits,
       shipToCountries: context.shop.shipToCountries,
       scripts: await appService.storefrontScripts(context.shop.id, db),
     })),
