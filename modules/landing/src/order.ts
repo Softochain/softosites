@@ -2,7 +2,7 @@
 // shop's own cart and checkout (stock, prices, shipping, payment methods and order numbers all work as in the shop), then
 // records which page and which ad click it came from. Many buyers in Bangladesh give no email: their order gets a
 // placeholder address on the reserved .invalid domain, which no email is sent to.
-import { eq } from 'drizzle-orm'
+import { and, eq } from 'drizzle-orm'
 import { type Conn } from '@shopnex/db'
 import { cartService, checkoutService } from '@shopnex/cart'
 import { orders } from '@shopnex/orders/schema'
@@ -89,6 +89,41 @@ export async function place(
     )
   }
   const lines = checkLines(view, input.lines)
+  const items = () => {
+    const variants = new Map(view.products.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)))
+    return lines.map((l) => {
+      const { p, v } = variants.get(l.variantId)!
+      return {
+        variantId: v.id,
+        productId: p.id,
+        title: p.variants.length > 1 ? `${p.title} - ${v.title}` : p.title,
+        quantity: l.quantity,
+        priceCents: v.priceCents,
+      }
+    })
+  }
+
+  // A retried submit (lost response, double tap after a timeout) carries the same event id: answer with the order
+  // already placed instead of making a second one
+  if (input.eventId) {
+    const [seen] = await conn
+      .select()
+      .from(landingOrders)
+      .where(and(eq(landingOrders.shopId, page.shopId), eq(landingOrders.eventId, input.eventId)))
+      .limit(1)
+    if (seen) {
+      return {
+        orderId: seen.orderId,
+        orderNumber: seen.orderNumber,
+        totalCents: seen.totalCents,
+        currency: seen.currency,
+        paymentUrl: null,
+        paymentError: null,
+        eventId: seen.eventId,
+        items: items(),
+      }
+    }
+  }
 
   const cart = await cartService.create(page.shopId, channelId, conn, lines, settings.language)
   const note = [
@@ -142,7 +177,6 @@ export async function place(
     })
     .onConflictDoNothing()
 
-  const variants = new Map(view.products.flatMap((p) => p.variants.map((v) => [v.id, { p, v }] as const)))
   return {
     orderId: placed.orderId,
     orderNumber: placed.orderNumber,
@@ -151,15 +185,6 @@ export async function place(
     paymentUrl: placed.paymentUrl,
     paymentError: placed.paymentError,
     eventId: input.eventId ?? null,
-    items: lines.map((l) => {
-      const { p, v } = variants.get(l.variantId)!
-      return {
-        variantId: v.id,
-        productId: p.id,
-        title: p.variants.length > 1 ? `${p.title} - ${v.title}` : p.title,
-        quantity: l.quantity,
-        priceCents: v.priceCents,
-      }
-    }),
+    items: items(),
   }
 }

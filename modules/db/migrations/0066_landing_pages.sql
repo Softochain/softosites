@@ -34,4 +34,5 @@ ALTER TABLE "landing_orders" ADD CONSTRAINT "landing_orders_landing_page_id_land
 ALTER TABLE "landing_pages" ADD CONSTRAINT "landing_pages_shop_id_shops_id_fk" FOREIGN KEY ("shop_id") REFERENCES "public"."shops"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "landing_orders_order_idx" ON "landing_orders" USING btree ("order_id");--> statement-breakpoint
 CREATE INDEX "landing_orders_page_idx" ON "landing_orders" USING btree ("landing_page_id","created_at");--> statement-breakpoint
+CREATE INDEX "landing_orders_event_idx" ON "landing_orders" USING btree ("shop_id","event_id");--> statement-breakpoint
 CREATE UNIQUE INDEX "landing_pages_shop_slug_idx" ON "landing_pages" USING btree ("shop_id","slug");

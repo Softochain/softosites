@@ -82,6 +82,7 @@ export const landingOrders = pgTable(
   (t) => [
     uniqueIndex('landing_orders_order_idx').on(t.orderId),
     index('landing_orders_page_idx').on(t.landingPageId, t.createdAt),
+    index('landing_orders_event_idx').on(t.shopId, t.eventId),
   ],
 )
 

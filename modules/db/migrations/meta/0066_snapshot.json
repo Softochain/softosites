@@ -1,5 +1,5 @@
 {
-  "id": "412132b9-4ee4-489f-9b9a-6122d1fce255",
+  "id": "16ccbf68-429f-457a-8b6e-fc4e7ea0c17f",
   "prevId": "9b3f21ef-9c0d-405f-b149-826671bdef07",
   "version": "7",
   "dialect": "postgresql",
@@ -5641,6 +5641,27 @@
             },
             {
               "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "landing_orders_event_idx": {
+          "name": "landing_orders_event_idx",
+          "columns": [
+            {
+              "expression": "shop_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "event_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"

@@ -159,6 +159,21 @@ describe('orders', () => {
     assert.equal((await landingService.orders(SHOP, page.id, db)).length, 1)
   })
 
+  test('a retried submit with the same event id returns the first order instead of placing another', async () => {
+    const { channelId } = await fx.storefront()
+    const { page, view } = await livePage()
+    const variantId = view.products[0]!.defaultVariantId!
+    const input = fx.buyer(variantId, { eventId: 'evt-retry-demo' })
+    const first = await landingOrderService.place(page, channelId, input, RETURN, db)
+    const again = await landingOrderService.place(page, channelId, input, RETURN, db)
+    assert.equal(again.orderId, first.orderId)
+    assert.equal(again.orderNumber, first.orderNumber)
+    assert.equal(again.items[0]!.variantId, variantId)
+    assert.equal((await landingService.orders(SHOP, page.id, db)).length, 1)
+    const other = await landingOrderService.place(page, channelId, fx.buyer(variantId, { eventId: 'evt-other-demo' }), RETURN, db)
+    assert.notEqual(other.orderId, first.orderId)
+  })
+
   test('refuses a bad phone, a variant not on the page, and a combo missing a product', async () => {
     const { channelId } = await fx.storefront()
     const { page, view } = await livePage()
