@@ -29,6 +29,7 @@
                     <select class="form-select form-select-sm" id="sites-filter-status" aria-label="{{ 'Status'|trans }}">
                         <option value="">{{ 'All statuses'|trans }}</option>
                         <option value="preview">preview</option>
+                        <option value="activating">activating</option>
                         <option value="live">live</option>
                         <option value="suspended">suspended</option>
                         <option value="expired">expired</option>
@@ -119,7 +120,8 @@ document.addEventListener('DOMContentLoaded', () => {
                     : esc(p.name);
                 return '<tr><td>' + name + '<div class="text-secondary small">p' + esc(p.project_no) + ' &middot; ' + esc(p.kind) + '</div></td>'
                     + '<td>' + esc(p.client_id === null ? 'guest' : '#' + p.client_id) + '</td>'
-                    + '<td><span class="badge bg-secondary-lt">' + esc(p.status) + '</span></td>'
+                    + '<td><span class="badge bg-secondary-lt">' + esc(p.status) + '</span>'
+                    + (p.sync_error ? '<div class="text-danger small" title="Sync with ShopNex failed; retry the job below">' + esc(p.sync_error) + '</div>' : '') + '</td>'
                     + '<td>' + esc(p.plan || '-') + (p.order_id ? ' &middot; order #' + esc(p.order_id) : '') + '</td>'
                     + '<td>' + esc(p.preview_expires_at || '-') + '</td>'
                     + '<td class="text-nowrap">' + actions.join(' ') + '</td></tr>';

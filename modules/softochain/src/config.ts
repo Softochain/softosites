@@ -7,6 +7,8 @@ export const TIMESTAMP_WINDOW_SECONDS = 300
 /** Nonces and SSO tokens are remembered this long (seconds) */
 export const NONCE_TTL_SECONDS = 600
 export const IDEMPOTENCY_TTL_SECONDS = 24 * 60 * 60
+/** A claimed key with no response after this long is from a request that died; a retry may take it over */
+export const IDEMPOTENCY_LEASE_SECONDS = 60
 export const SSO_LIFETIME_SECONDS = 60
 /** Days a terminated shop's data is kept before ShopNex may purge it */
 export const PURGE_AFTER_DAYS = 30

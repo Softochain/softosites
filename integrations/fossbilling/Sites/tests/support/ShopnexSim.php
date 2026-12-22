@@ -11,8 +11,13 @@ namespace Box\Mod\Sites\Tests;
  */
 final class ShopnexSim
 {
-    /** 'up' | 'down' (connection error) | '500' | '422' */
+    /**
+     * 'up' | 'down' (connection error) | '500' | '422' | 'commit_then_drop' (the write is done and its answer stored,
+     * but the caller sees a network error, as when a response is lost on the way back)
+     */
     public string $mode = 'up';
+    /** Behave like an old server that does not keep idempotent answers */
+    public bool $forgetIdempotency = false;
     /** @var (\Closure(): int)|null */
     public ?\Closure $clock = null;
 
@@ -69,7 +74,7 @@ final class ShopnexSim
         if ($isWrite && $key === '') {
             return $this->json(400, ['error' => ['code' => 'validation_failed', 'message' => 'Idempotency-Key required']]);
         }
-        if ($isWrite && isset($this->idem[$key])) {
+        if ($isWrite && !$this->forgetIdempotency && isset($this->idem[$key])) {
             return $this->idem[$key];
         }
 
@@ -86,6 +91,9 @@ final class ShopnexSim
         $res = $this->route($method, $cleanPath, $decoded);
         if ($isWrite && $res['status'] < 500) {
             $this->idem[$key] = $res;
+        }
+        if ($this->mode === 'commit_then_drop' && $isWrite) {
+            return ['status' => 0, 'headers' => [], 'body' => '', 'error' => 'Operation timed out'];
         }
 
         return $res;
@@ -139,6 +147,15 @@ final class ShopnexSim
                         $shop['owner'] = $b['owner'];
                         break;
                     case 'activate':
+                        $domain = $b['custom_domain'] ?? null;
+                        if (is_string($domain) && $domain !== '') {
+                            foreach ($shop['domains'] as $d) {
+                                if ($d['domain'] === $domain) {
+                                    return $this->json(409, ['error' => ['code' => 'conflict', 'message' => "You've already added this domain"]]);
+                                }
+                            }
+                            $shop['domains'][] = ['domain' => $domain, 'status' => 'pending'];
+                        }
                         $shop['status'] = 'active';
                         $shop['plan'] = $b['plan'];
                         $shop['slug'] = $b['slug'] ?? $shop['slug'];

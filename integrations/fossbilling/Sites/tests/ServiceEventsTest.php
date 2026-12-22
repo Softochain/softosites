@@ -52,6 +52,7 @@ final class ServiceEventsTest extends SitesTestCase
         self::assertSame('/api/softochain/shops/shp_1/activate', $call['path']);
         self::assertSame(['plan' => 'business', 'order_id' => $orderId, 'slug' => 'rongbazar', 'custom_domain' => null], $call['body']);
         self::assertSame(0, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_job'));
+        self::assertSame('activate-' . $id . '-' . $orderId, FakeTransport::headerMap(end($this->transport->requests)['headers'])['idempotency-key']);
     }
 
     public function testActivateWithShopNexDownDoesNotThrowLogsAndQueuesARetry(): void
@@ -62,7 +63,8 @@ final class ServiceEventsTest extends SitesTestCase
         $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
 
         $row = $this->project($id);
-        self::assertSame('live', $row['status'], 'billing truth is applied locally even if ShopNex is down');
+        self::assertSame('activating', $row['status'], 'paid, but not shown as live until ShopNex confirms');
+        self::assertSame($orderId, (int) $row['order_id']);
         self::assertNull($row['live_url']);
         $job = $this->lastJob();
         self::assertSame('activate', $job['action']);
@@ -99,7 +101,121 @@ final class ServiceEventsTest extends SitesTestCase
         self::assertSame('done', $this->db->fetchRow('SELECT status FROM sites_job WHERE id = :i', ['i' => $jobId])['status']);
         self::assertSame('active', $this->shopnex->shops['shp_1']['status']);
         self::assertNotNull($this->project($id)['live_url']);
-        self::assertSame('job-' . $jobId, FakeTransport::headerMap(end($this->transport->requests)['headers'])['idempotency-key']);
+        self::assertSame('live', $this->project($id)['status']);
+        self::assertSame('activate-' . $id . '-' . $orderId, FakeTransport::headerMap(end($this->transport->requests)['headers'])['idempotency-key'], 'the retry reuses the first attempt\'s key');
+    }
+
+    public function testActivationWhoseAnswerWasLostIsNotRunTwiceOnRetry(): void
+    {
+        [$id, $orderId] = $this->paidProject(7, ['sites_domain' => 'rongbazar.com']);
+        $this->shopnex->mode = 'commit_then_drop';
+        $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
+        self::assertSame('activating', $this->project($id)['status']);
+        self::assertCount(1, $this->shopnex->shops['shp_1']['domains']);
+
+        $this->shopnex->mode = 'up';
+        $this->now += 61;
+        $stats = $this->service->runCron();
+
+        self::assertSame(1, $stats['jobs_done']);
+        self::assertSame('live', $this->project($id)['status']);
+        self::assertCount(1, $this->shopnex->shops['shp_1']['domains'], 'the domain was attached once');
+        self::assertCount(1, array_filter($this->shopnex->calls, fn (array $c): bool => str_ends_with($c['path'], '/activate')), 'the replay came from the stored answer');
+    }
+
+    public function testDomainAlreadyAttachedByTheLostFirstTryCountsAsSuccess(): void
+    {
+        [$id, $orderId] = $this->paidProject(7, ['sites_domain' => 'rongbazar.com']);
+        $this->shopnex->forgetIdempotency = true;
+        $this->shopnex->mode = 'commit_then_drop';
+        $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
+
+        $this->shopnex->mode = 'up';
+        $this->now += 61;
+        $stats = $this->service->runCron();
+
+        self::assertSame(1, $stats['jobs_done'], '409 "already added this domain" on an active shop is a success');
+        self::assertSame('live', $this->project($id)['status']);
+        self::assertNull($this->project($id)['sync_error']);
+    }
+
+    public function testActivationThatFailsForGoodStaysActivatingAndShowsTheError(): void
+    {
+        [$id, $orderId] = $this->paidProject();
+        $this->shopnex->mode = '422';
+        $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
+        $this->now += 61;
+        $this->service->runCron();
+
+        $row = $this->project($id);
+        self::assertSame('activating', $row['status']);
+        self::assertStringContainsString('limit_reached', (string) $row['sync_error']);
+        self::assertStringContainsString('FAILED FOR GOOD', implode("\n", $this->logger->warnings));
+        $admin = $this->service->adminGet($id);
+        self::assertSame('activating', $admin['status']);
+        self::assertNotNull($admin['sync_error']);
+    }
+
+    public function testAStaleSuspendRetryCannotUndoALaterUnsuspend(): void
+    {
+        [$id, $orderId] = $this->paidProject();
+        $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
+        $this->shopnex->mode = 'down';
+        $this->fireOrderEvent('onAfterAdminOrderSuspend', $orderId);
+        $suspendJob = (int) $this->lastJob()['id'];
+
+        $this->shopnex->mode = 'up';
+        $this->fireOrderEvent('onAfterAdminOrderUnsuspend', $orderId);
+        self::assertSame('live', $this->project($id)['status']);
+        self::assertSame('active', $this->shopnex->shops['shp_1']['status']);
+
+        $this->now += 61;
+        $this->service->runCron();
+
+        self::assertSame('superseded', $this->db->fetchRow('SELECT status FROM sites_job WHERE id = :i', ['i' => $suspendJob])['status']);
+        self::assertSame('active', $this->shopnex->shops['shp_1']['status'], 'the old suspend was not replayed');
+        self::assertSame('live', $this->project($id)['status']);
+    }
+
+    public function testAQueuedJobThatNoLongerMatchesTheStatusIsDropped(): void
+    {
+        [$id, $orderId] = $this->paidProject();
+        $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
+        $this->shopnex->mode = 'down';
+        $this->fireOrderEvent('onAfterAdminOrderSuspend', $orderId);
+        // Status changed without a new sync generation (for example by hand in the database)
+        $this->db->execute("UPDATE sites_project SET status = 'live' WHERE id = :id", ['id' => $id]);
+
+        $this->shopnex->mode = 'up';
+        $this->now += 61;
+        $this->service->runCron();
+
+        self::assertSame('superseded', $this->lastJob()['status']);
+        self::assertSame('active', $this->shopnex->shops['shp_1']['status']);
+    }
+
+    public function testUnsuspendDoesNotBringBackADeletedSite(): void
+    {
+        [$id, $orderId] = $this->paidProject();
+        $this->fireOrderEvent('onAfterAdminOrderActivate', $orderId);
+        $this->fireOrderEvent('onAfterAdminOrderCancel', $orderId);
+
+        $this->fireOrderEvent('onAfterAdminOrderUnsuspend', $orderId);
+
+        self::assertSame('deleted', $this->project($id)['status']);
+        self::assertSame('deleted', $this->shopnex->shops['shp_1']['status']);
+    }
+
+    public function testSchemaUpgradeAddsTheNewColumnsToAnOldInstall(): void
+    {
+        $this->db->execute('DROP TABLE sites_job');
+        $this->db->execute('CREATE TABLE sites_job (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, action TEXT NOT NULL, payload TEXT, status TEXT NOT NULL DEFAULT \'pending\', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, next_attempt_at TEXT, created_at TEXT, updated_at TEXT)');
+
+        self::assertTrue($this->service->update());
+        $this->service->update();
+
+        $this->db->execute("INSERT INTO sites_job (project_id, action, status, seq, idem_key) VALUES (1, 'suspend', 'pending', 3, 'k')");
+        self::assertSame('k', $this->lastJob()['idem_key']);
     }
 
     public function testJobFailsForGoodAfterMaxAttemptsAndCanBeRetriedByAdmin(): void

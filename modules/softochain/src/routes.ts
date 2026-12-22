@@ -9,7 +9,7 @@ import { Hono, type Context } from 'hono'
 import { db } from '@shopnex/db'
 import { createLogger } from '@shopnex/log'
 import { isDomainError } from '@shopnex/kit'
-import { NONCE_TTL_SECONDS, IDEMPOTENCY_TTL_SECONDS, TIMESTAMP_WINDOW_SECONDS, sharedSecret, tlsAskToken } from './config'
+import { NONCE_TTL_SECONDS, IDEMPOTENCY_LEASE_SECONDS, IDEMPOTENCY_TTL_SECONDS, TIMESTAMP_WINDOW_SECONDS, sharedSecret, tlsAskToken } from './config'
 import { attachDomain, detachDomain, domainStatus } from './domains'
 import { FieldError, SoftochainError, WIRE_CODE, type SoftochainErrorCode } from './errors'
 import { setPlatformFeature } from './features'
@@ -31,6 +31,11 @@ startSweeper()
 type ErrorBody = { error: { code: string; message?: string; fields?: Record<string, string> } }
 const failure = (c: Context, status: number, code: string, message?: string, fields?: Record<string, string>) =>
   c.json({ error: { code, ...(message && { message }), ...(fields && Object.keys(fields).length && { fields }) } } satisfies ErrorBody, status as 400)
+/** 503 + Retry-After: the caller should retry the same request with the same key */
+const retryLater = (c: Context, message: string) => {
+  c.header('retry-after', '5')
+  return failure(c, 503, 'unavailable', message)
+}
 
 const STATUS_OF: Record<SoftochainErrorCode, number> = { VALIDATION_FAILED: 400, NOT_FOUND: 404, CONFLICT: 409, LIMIT_REACHED: 422 }
 
@@ -111,12 +116,18 @@ api.use('/softochain/*', async (c, next) => {
   const now = new Date()
   await db.delete(softochainIdempotency).where(lt(softochainIdempotency.createdAt, new Date(now.getTime() - IDEMPOTENCY_TTL_SECONDS * 1000)))
   // Claim the key before running: a concurrent repeat sees the claim instead of running the handler twice
+  // A claim left at status 0 longer than the lease belongs to a request that died mid-flight (H3): release it so the
+  // caller's retry can run instead of getting a permanent conflict for 24 hours
+  await db
+    .delete(softochainIdempotency)
+    .where(and(eq(softochainIdempotency.key, key), eq(softochainIdempotency.status, 0), lt(softochainIdempotency.createdAt, new Date(now.getTime() - IDEMPOTENCY_LEASE_SECONDS * 1000))))
   const claimed = await db.insert(softochainIdempotency).values({ key, requestHash, status: 0, body: '' }).onConflictDoNothing().returning({ key: softochainIdempotency.key })
   if (claimed.length === 0) {
     const [seen] = await db.select().from(softochainIdempotency).where(eq(softochainIdempotency.key, key))
-    if (!seen) return failure(c, 409, 'conflict', 'Try again')
+    if (!seen) return retryLater(c, 'Try again')
     if (seen.requestHash !== requestHash) return failure(c, 409, 'conflict', 'Idempotency-Key was used for a different request')
-    if (seen.status === 0) return failure(c, 409, 'conflict', 'The first request with this key is still running')
+    // Still running: retryable (503 + Retry-After), never a final 409
+    if (seen.status === 0) return retryLater(c, 'The first request with this key is still running')
     return c.body(seen.body, seen.status as 200, { 'content-type': 'application/json', 'idempotent-replay': 'true' })
   }
   await next()

@@ -35,11 +35,34 @@ function fromTenancy(error: unknown): never {
   throw error
 }
 
+/** Adds a domain to the shop. Idempotent (H3): when this shop already has the domain, its current state is returned
+ *  instead of a conflict, so a retried activation (the first try timed out after the server committed) succeeds. */
 export async function attachDomain(shopId: string, input: string) {
+  const own = async () => {
+    let domain: string
+    try {
+      domain = domainService.normalizeDomain(input)
+    } catch {
+      return null
+    }
+    const [row] = await db.select().from(shopDomains).where(and(eq(shopDomains.shopId, shopId), eq(shopDomains.domain, domain)))
+    return row ?? null
+  }
+  const view = (row: { domain: string; verificationToken: string; verifiedAt?: Date | null }) => ({
+    domain: row.domain,
+    status: (row.verifiedAt ? 'verified' : 'pending') as 'verified' | 'pending',
+    records: dnsRecords(row.domain, row.verificationToken),
+  })
+  const existing = await own()
+  if (existing) return view(existing)
   try {
-    const row = await domainService.addDomain(shopId, input)
-    return { domain: row.domain, status: 'pending' as const, records: dnsRecords(row.domain, row.verificationToken) }
+    return view(await domainService.addDomain(shopId, input))
   } catch (error) {
+    // A concurrent add for the same shop won the race: same answer as a repeat
+    if (error instanceof DomainError && error.code === 'DOMAIN_TAKEN') {
+      const raced = await own()
+      if (raced) return view(raced)
+    }
     return fromTenancy(error)
   }
 }

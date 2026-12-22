@@ -77,6 +77,11 @@ class Service implements InjectionAwareInterface
     /** @var array<string, mixed>|null */
     private ?array $settingsCache = null;
 
+    private bool $schemaChecked = false;
+
+    /** Actions that set a site's state; a newer one makes older queued ones obsolete (H2) */
+    private const STATE_ACTIONS = ['activate' => true, 'suspend' => true, 'unsuspend' => true, 'terminate' => true];
+
     public function setDi(Container $di): void
     {
         $this->di = $di;
@@ -242,6 +247,38 @@ class Service implements InjectionAwareInterface
 
         foreach ($statements as $sql) {
             $db->execute($sql);
+        }
+        $this->upgradeSchema();
+    }
+
+    /** FOSSBilling calls this when the module is updated */
+    public function update(): bool
+    {
+        $this->ensureTables();
+
+        return true;
+    }
+
+    /**
+     * Columns added after the first release (H1-H3). Each is probed and added only when missing, so this is safe to run
+     * on every install, update and (once per process) cron run.
+     */
+    public function upgradeSchema(): void
+    {
+        $db = $this->db();
+        $sqlite = $db->isSqlite();
+        $columns = [
+            ['sites_project', 'sync_seq', $sqlite ? 'INTEGER NOT NULL DEFAULT 0' : 'INT UNSIGNED NOT NULL DEFAULT 0'],
+            ['sites_project', 'sync_error', $sqlite ? 'TEXT DEFAULT NULL' : 'VARCHAR(255) DEFAULT NULL'],
+            ['sites_job', 'seq', $sqlite ? 'INTEGER NOT NULL DEFAULT 0' : 'INT UNSIGNED NOT NULL DEFAULT 0'],
+            ['sites_job', 'idem_key', $sqlite ? 'TEXT DEFAULT NULL' : 'VARCHAR(200) DEFAULT NULL'],
+        ];
+        foreach ($columns as [$table, $column, $type]) {
+            try {
+                $db->fetchOne('SELECT ' . $column . ' FROM ' . $table . ' LIMIT 1');
+            } catch (\Throwable) {
+                $db->execute('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $type);
+            }
         }
     }
 
@@ -491,7 +528,7 @@ class Service implements InjectionAwareInterface
         $input = $this->validateCreateInput($data, false);
 
         $active = (int) $this->db()->fetchOne(
-            "SELECT COUNT(*) FROM sites_project WHERE client_id = :cid AND status IN ('preview', 'live', 'suspended')",
+            "SELECT COUNT(*) FROM sites_project WHERE client_id = :cid AND status IN ('preview', 'activating', 'live', 'suspended')",
             ['cid' => $clientId]
         );
         if ($active >= self::MAX_PREVIEWS_PER_CLIENT) {
@@ -579,7 +616,7 @@ class Service implements InjectionAwareInterface
         }
         $row = $this->requireOwnedRow($clientId, $id);
         $status = $this->effectiveStatus($row);
-        if (!in_array($status, ['preview', 'live'], true) || (string) ($row['shopnex_shop_id'] ?? '') === '') {
+        if (!in_array($status, ['preview', 'activating', 'live'], true) || (string) ($row['shopnex_shop_id'] ?? '') === '') {
             throw new InformationException('This site cannot be opened right now.', null, self::ERR_STATE);
         }
 
@@ -848,7 +885,7 @@ class Service implements InjectionAwareInterface
         $params = [];
         $status = (string) ($data['status'] ?? '');
         if ($status !== '') {
-            if (!in_array($status, ['preview', 'live', 'suspended', 'expired', 'deleted'], true)) {
+            if (!in_array($status, ['preview', 'activating', 'live', 'suspended', 'expired', 'deleted'], true)) {
                 throw new InformationException('Unknown status filter.', null, self::ERR_VALIDATION);
             }
             $where[] = 'status = :status';
@@ -868,7 +905,7 @@ class Service implements InjectionAwareInterface
         );
 
         return [
-            'list' => array_map(fn (array $r): array => $this->toApi($r) + ['client_id' => $r['client_id'] !== null ? (int) $r['client_id'] : null], $rows),
+            'list' => array_map(fn (array $r): array => $this->toApi($r) + ['client_id' => $r['client_id'] !== null ? (int) $r['client_id'] : null, 'sync_error' => self::nullIfEmpty($r['sync_error'] ?? null)], $rows),
             'total' => $total,
             'page' => $page,
             'per_page' => $perPage,
@@ -880,7 +917,7 @@ class Service implements InjectionAwareInterface
     {
         $row = $this->requireRow($id);
 
-        return $this->toApi($row) + ['client_id' => $row['client_id'] !== null ? (int) $row['client_id'] : null];
+        return $this->toApi($row) + ['client_id' => $row['client_id'] !== null ? (int) $row['client_id'] : null, 'sync_error' => self::nullIfEmpty($row['sync_error'] ?? null)];
     }
 
     /**
@@ -942,6 +979,7 @@ class Service implements InjectionAwareInterface
         }
         $this->callShopnexNow($row, 'suspend');
         $this->setStatus($id, 'suspended');
+        $this->beginSync($id);
 
         return $this->adminGet($id);
     }
@@ -955,6 +993,7 @@ class Service implements InjectionAwareInterface
         }
         $this->callShopnexNow($row, 'unsuspend');
         $this->setStatus($id, (int) ($row['order_id'] ?? 0) > 0 ? 'live' : 'preview');
+        $this->beginSync($id);
 
         return $this->adminGet($id);
     }
@@ -1160,10 +1199,17 @@ class Service implements InjectionAwareInterface
 
         switch ($kind) {
             case 'suspend':
+                if ((string) $project['status'] === 'deleted') {
+                    return;
+                }
                 $this->setStatus($id, 'suspended');
                 $this->syncOrQueue($project, 'suspend', []);
                 break;
             case 'unsuspend':
+                // Only a suspended site comes back; a deleted one stays deleted (M4)
+                if ((string) $project['status'] !== 'suspended') {
+                    return;
+                }
                 $this->setStatus($id, 'live');
                 $this->syncOrQueue($project, 'unsuspend', []);
                 break;
@@ -1202,7 +1248,7 @@ class Service implements InjectionAwareInterface
             return;
         }
         $linked = (int) ($project['order_id'] ?? 0);
-        if ($linked > 0 && $linked !== $orderId && in_array((string) $project['status'], ['live', 'suspended'], true)) {
+        if ($linked > 0 && $linked !== $orderId && in_array((string) $project['status'], ['activating', 'live', 'suspended'], true)) {
             self::log($this->di, 'Sites project #' . $projectId . ' already has order #' . $linked . '; order #' . $orderId . ' left unlinked.');
 
             return;
@@ -1218,8 +1264,11 @@ class Service implements InjectionAwareInterface
         $domain = is_array($orderCfg) && is_string($orderCfg['sites_domain'] ?? null) && preg_match(self::DOMAIN_REGEX, strtolower($orderCfg['sites_domain'])) === 1
             ? strtolower($orderCfg['sites_domain']) : null;
 
+        // Paid, but not live until ShopNex confirms (H1): the site stays 'activating' and becomes 'live' only from the
+        // ShopNex response.
         $this->db()->execute(
-            "UPDATE sites_project SET status = 'live', order_id = :o, plan = :p, preview_expires_at = NULL, updated_at = :now WHERE id = :id",
+            "UPDATE sites_project SET status = 'activating', order_id = :o, plan = :p, preview_expires_at = NULL,
+                sync_error = NULL, updated_at = :now WHERE id = :id",
             ['o' => $orderId, 'p' => $plan, 'now' => $this->utc(), 'id' => $projectId]
         );
         $this->syncOrQueue($project, 'activate', [
@@ -1237,6 +1286,14 @@ class Service implements InjectionAwareInterface
     /** @return array{expired: int, jobs_done: int, jobs_retry: int, jobs_failed: int} */
     public function runCron(): array
     {
+        if (!$this->schemaChecked) {
+            $this->schemaChecked = true;
+            try {
+                $this->upgradeSchema();
+            } catch (\Throwable $e) {
+                self::log($this->di, 'Sites schema upgrade failed: ' . $e->getMessage());
+            }
+        }
         $expired = $this->db()->execute(
             "UPDATE sites_project SET status = 'expired', updated_at = :now
              WHERE status = 'preview' AND preview_expires_at IS NOT NULL AND preview_expires_at < :now",
@@ -1290,16 +1347,26 @@ class Service implements InjectionAwareInterface
             return 'failed';
         }
 
+        // Reconcile to the desired state (H2): a job from an older sync generation, or one that no longer matches the
+        // project's current status (a suspend queued before a successful unsuspend), is dropped instead of replayed.
+        $action = (string) $job['action'];
+        if (!$this->jobStillWanted($job, $project)) {
+            $this->finishJob($jobId, 'superseded', (int) $job['attempts'], 'Superseded by a newer change');
+
+            return 'done';
+        }
+        $key = (string) ($job['idem_key'] ?? '') !== '' ? (string) $job['idem_key'] : 'job-' . $jobId;
+
         try {
-            $res = $this->performRemote($project, (string) $job['action'], $payload, 'job-' . $jobId);
-            $this->applyShopResponse((int) $project['id'], (string) $job['action'], $res);
+            $res = $this->performRemoteRecovering($project, $action, $payload, $key);
+            $this->applyShopResponse((int) $project['id'], $action, $res);
             $this->finishJob($jobId, 'done', $attempts, null);
 
             return 'done';
         } catch (ShopnexException $e) {
             $final = !$e->isRetryable() || $attempts >= self::MAX_JOB_ATTEMPTS;
             if ($final) {
-                self::log($this->di, 'Sites job #' . $jobId . ' (' . $job['action'] . ') failed for good: ' . $e->getErrorCode());
+                $this->alertSyncFailure((int) $project['id'], $action, $e->getErrorCode() . ': ' . $e->getMessage(), $jobId);
                 $this->finishJob($jobId, 'failed', $attempts, $e->getErrorCode() . ': ' . $e->getMessage());
 
                 return 'failed';
@@ -1338,22 +1405,106 @@ class Service implements InjectionAwareInterface
     private function syncOrQueue(array $project, string $action, array $payload): void
     {
         $id = (int) $project['id'];
+        // A new desired state: older queued state changes for this project can no longer run (H2)
+        $seq = self::STATE_ACTIONS[$action] ?? false ? $this->beginSync($id) : 0;
+        // One key per logical operation, reused by every retry (H3): the server replays its first answer instead of
+        // running the operation twice. Activation is keyed by project and order.
+        $key = $action === 'activate'
+            ? 'activate-' . $id . '-' . (int) ($payload['order_id'] ?? 0)
+            : $action . '-' . $id . '-' . $seq . '-' . bin2hex(random_bytes(4));
         if ((string) ($project['shopnex_shop_id'] ?? '') === '' || !$this->isConfigured()) {
             self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued: ShopNex site or settings missing.');
-            $this->enqueueJob($id, $action, $payload, 'Not configured');
+            $this->enqueueJob($id, $action, $payload, 'Not configured', $seq, $key);
 
             return;
         }
         try {
-            $res = $this->performRemote($project, $action, $payload, $action . '-' . $id . '-' . bin2hex(random_bytes(6)));
+            $res = $this->performRemoteRecovering($project, $action, $payload, $key);
             $this->applyShopResponse($id, $action, $res);
         } catch (ShopnexException $e) {
             self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued after ShopNex error: ' . $e->getErrorCode());
-            $this->enqueueJob($id, $action, $payload, $e->getErrorCode() . ': ' . $e->getMessage());
+            $this->enqueueJob($id, $action, $payload, $e->getErrorCode() . ': ' . $e->getMessage(), $seq, $key);
         } catch (\InvalidArgumentException $e) {
             self::log($this->di, 'Sites ' . $action . ' for project #' . $id . ' queued: ' . $e->getMessage());
-            $this->enqueueJob($id, $action, $payload, $e->getMessage());
+            $this->enqueueJob($id, $action, $payload, $e->getMessage(), $seq, $key);
         }
+    }
+
+    /**
+     * Starts a new sync generation for the project: bumps its sequence and supersedes every pending state-change job
+     * queued before. Returns the new sequence.
+     */
+    private function beginSync(int $projectId): int
+    {
+        $this->db()->execute('UPDATE sites_project SET sync_seq = sync_seq + 1 WHERE id = :id', ['id' => $projectId]);
+        $seq = (int) $this->db()->fetchOne('SELECT sync_seq FROM sites_project WHERE id = :id', ['id' => $projectId]);
+        $this->db()->execute(
+            "UPDATE sites_job SET status = 'superseded', last_error = 'Superseded by a newer change', updated_at = :now
+             WHERE project_id = :p AND status IN ('pending', 'failed') AND action IN ('activate', 'suspend', 'unsuspend', 'terminate') AND seq < :s",
+            ['now' => $this->utc(), 'p' => $projectId, 's' => $seq]
+        );
+
+        return $seq;
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     * @param array<string, mixed> $project
+     */
+    private function jobStillWanted(array $job, array $project): bool
+    {
+        $action = (string) $job['action'];
+        $status = (string) $project['status'];
+        if (!isset(self::STATE_ACTIONS[$action])) {
+            // A plan change still matters while the site exists
+            return $status !== 'deleted';
+        }
+        if ((int) ($job['seq'] ?? 0) < (int) ($project['sync_seq'] ?? 0)) {
+            return false;
+        }
+
+        return match ($action) {
+            'activate' => $status === 'activating' || $status === 'live',
+            'suspend' => $status === 'suspended',
+            'unsuspend' => $status === 'live' || $status === 'preview',
+            'terminate' => $status === 'deleted',
+            default => false,
+        };
+    }
+
+    /**
+     * performRemote, plus one recovery for an old ShopNex that answers a repeated activation with "domain already added"
+     * (409) after the first try committed: the shop's current state is read and accepted when it is already active.
+     *
+     * @param array<string, mixed> $project
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     */
+    private function performRemoteRecovering(array $project, string $action, array $payload, string $key): array
+    {
+        try {
+            return $this->performRemote($project, $action, $payload, $key);
+        } catch (ShopnexException $e) {
+            if ($action !== 'activate' || $e->getErrorCode() !== 'conflict' || stripos($e->getMessage(), 'already added this domain') === false) {
+                throw $e;
+            }
+            $shop = $this->shopnex()->getShop((string) $project['shopnex_shop_id']);
+            if (($shop['status'] ?? '') !== 'active') {
+                throw $e;
+            }
+
+            return $shop;
+        }
+    }
+
+    /** A sync that will not be retried any more: logged as an error and shown on the project in the admin list (H1) */
+    private function alertSyncFailure(int $projectId, string $action, string $error, ?int $jobId): void
+    {
+        self::log($this->di, 'Sites ' . $action . ' for project #' . $projectId . ($jobId !== null ? ' (job #' . $jobId . ')' : '') . ' FAILED FOR GOOD, needs staff: ' . $error);
+        $this->db()->execute(
+            'UPDATE sites_project SET sync_error = :e, updated_at = :now WHERE id = :id',
+            ['e' => mb_substr($action . ': ' . $error, 0, 250), 'now' => $this->utc(), 'id' => $projectId]
+        );
     }
 
     /**
@@ -1387,24 +1538,31 @@ class Service implements InjectionAwareInterface
     private function applyShopResponse(int $projectId, string $action, array $res): void
     {
         if ($action !== 'activate') {
+            $this->db()->execute('UPDATE sites_project SET sync_error = NULL WHERE id = :id', ['id' => $projectId]);
+
             return;
         }
         $liveUrl = isset($res['live_url']) && is_string($res['live_url']) ? mb_substr($res['live_url'], 0, 255) : null;
         $slug = isset($res['slug']) && is_string($res['slug']) ? mb_substr($res['slug'], 0, 64) : null;
+        // ShopNex confirmed: only now is the site live (H1). A project that moved on meanwhile (suspended, deleted) keeps
+        // its newer status.
         $this->db()->execute(
-            'UPDATE sites_project SET live_url = COALESCE(:l, live_url), slug = COALESCE(:s, slug), updated_at = :now WHERE id = :id',
+            "UPDATE sites_project SET live_url = COALESCE(:l, live_url), slug = COALESCE(:s, slug), sync_error = NULL,
+                status = CASE WHEN status = 'activating' THEN 'live' ELSE status END, updated_at = :now WHERE id = :id",
             ['l' => $liveUrl, 's' => $slug, 'now' => $this->utc(), 'id' => $projectId]
         );
     }
 
     /** @param array<string, mixed> $payload */
-    private function enqueueJob(int $projectId, string $action, array $payload, string $error): void
+    private function enqueueJob(int $projectId, string $action, array $payload, string $error, int $seq = 0, ?string $key = null): void
     {
         $now = $this->utc();
         $this->db()->execute(
-            "INSERT INTO sites_job (project_id, action, payload, status, attempts, last_error, next_attempt_at, created_at, updated_at)
-             VALUES (:p, :a, :pl, 'pending', 0, :e, :next, :now, :now)",
+            "INSERT INTO sites_job (project_id, action, payload, status, attempts, last_error, next_attempt_at, created_at, updated_at, seq, idem_key)
+             VALUES (:p, :a, :pl, 'pending', 0, :e, :next, :now, :now, :seq, :key)",
             [
+                'seq' => $seq,
+                'key' => $key,
                 'p' => $projectId,
                 'a' => $action,
                 'pl' => (string) json_encode($payload, JSON_UNESCAPED_SLASHES),
