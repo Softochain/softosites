@@ -6,6 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./schema": "./src/customers.schema.ts",
+    "./phone": "./src/phone.ts",
     "./contract": "./src/customers.contract.ts",
     "./router": "./src/customers.router.ts",
     "./module": "./src/customers.module.ts"

@@ -70,7 +70,10 @@ function fromAccount(error: AccountError) {
     case 'TOO_MANY_REQUESTS':
       return defined('TOO_MANY_REQUESTS', error.message)
     case 'INVALID_EMAIL':
+    case 'INVALID_PHONE':
       return badRequest(error)
+    case 'SMS_OFF':
+      return defined('CUSTOMER_LOGIN_UNAVAILABLE', 'Sign-in is not available right now')
   }
 }
 

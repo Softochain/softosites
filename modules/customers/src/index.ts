@@ -9,3 +9,6 @@ export {
   type SendLoginCode,
 } from './accounts'
 export { type Customer, type NewCustomer } from './customers.schema'
+export * as phoneLoginService from './phone-login'
+export { setOtpSender, type OtpMessage, type OtpSender } from './phone-login'
+export { bdMobile, bdMobileE164, isBdMobile, isPlaceholderEmail, placeholderEmail } from './phone'
