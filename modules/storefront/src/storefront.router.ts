@@ -5,7 +5,7 @@ import { carrierService, cartService, checkoutService } from '@shopnex/cart'
 import { publicationService } from '@shopnex/channels'
 import { collectionService, productService } from '@shopnex/catalog'
 import { menuService, pageService } from '@shopnex/content'
-import { accountService } from '@shopnex/customers'
+import { accountService, phoneLoginService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
 import { languageService } from '@shopnex/languages'
 import { accountMailer, sendLoginCode } from '@shopnex/email'
@@ -305,6 +305,16 @@ export const storefrontRouter = storefront.router({
       )
       // A first sign-in opened the account
       if (created) await accountMailer(context.shop.id, db, languageOf(context)).welcome(customer)
+      return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
+    }),
+    requestPhoneCode: storefront.customer.requestPhoneCode.handler(async ({ input, context }) => {
+      await phoneLoginService.requestPhoneCode(context.shop.id, input.phone, db, { ip: clientIp(context.headers) })
+      return { success: true as const }
+    }),
+    signInWithPhone: storefront.customer.signInWithPhone.handler(async ({ input, context }) => {
+      const { token, customer } = await phoneLoginService.verifyPhoneCode(context.shop.id, input.phone, input.code, db, {
+        ip: clientIp(context.headers),
+      })
       return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
     }),
     register: storefront.customer.register.handler(async ({ input, context }) => {

@@ -305,6 +305,21 @@ export const storefrontContract = {
       .errors({ INVALID_CODE, TOO_MANY_REQUESTS })
       .output(z.object({ token: z.string(), customer: Customer })),
     /**
+     * SoftoChain: texts a sign-in code to a Bangladeshi mobile number (01XXXXXXXXX). CUSTOMER_LOGIN_UNAVAILABLE until
+     * the shop has an SMS gateway plugged in.
+     */
+    requestPhoneCode: oc
+      .route({ method: 'POST', path: '/storefront/customer/phone-code' })
+      .input(z.object({ phone: z.string().trim().min(10).max(20) }))
+      .errors({ TOO_MANY_REQUESTS, CUSTOMER_LOGIN_UNAVAILABLE })
+      .output(z.object({ success: z.literal(true) })),
+    /** SoftoChain: checks the texted code. A first sign-in creates the customer by phone. */
+    signInWithPhone: oc
+      .route({ method: 'POST', path: '/storefront/customer/phone-sign-in' })
+      .input(z.object({ phone: z.string().trim().min(10).max(20), code: z.string().trim().min(4).max(12) }))
+      .errors({ INVALID_CODE, TOO_MANY_REQUESTS })
+      .output(z.object({ token: z.string(), customer: Customer })),
+    /**
      * Registers with a password. The answer is the same whether or not the address has an account: a new address gets
      * a confirmation link (the password applies once it is opened), an existing account gets a password reset link.
      */
