@@ -1,13 +1,15 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { UnsubscribePage } from '@/screens/unsubscribe/unsubscribe-page'
-import { getUnsubscribe, oneClickUnsubscribe } from '@/screens/unsubscribe/functions'
+import { getUnsubscribe } from '@/screens/unsubscribe/functions'
 
 export const Route = createFileRoute('/unsubscribe/$token')({
   // RFC 8058 one-click: mail apps (Gmail, Outlook) POST "List-Unsubscribe=One-Click" here from their own button.
   // Opening the link (GET) still only shows the page with its confirm button, so link scanners unsubscribe no one.
   server: {
     handlers: {
-      POST: ({ params }: { params: { token: string } }) => oneClickUnsubscribe(params.token),
+      // Loaded on the server only, so the database code never reaches the browser bundle
+      POST: async ({ params }: { params: { token: string } }) =>
+        (await import('@/screens/unsubscribe/one-click.server')).oneClickUnsubscribe(params.token),
     },
   },
   loader: ({ params }) => getUnsubscribe({ data: params.token }),

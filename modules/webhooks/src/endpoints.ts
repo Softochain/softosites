@@ -103,7 +103,7 @@ export async function sendTest(shopId: string, id: string, tokenId: string | und
         shopId,
         endpointId: id,
         topic: WEBHOOK_TEST_TOPIC,
-        body: envelope(shopId, WEBHOOK_TEST_TOPIC, { message: 'Test webhook from ShopNex', endpointId: id }),
+        body: envelope(shopId, WEBHOOK_TEST_TOPIC, { message: `Test webhook from ${process.env.PLATFORM_NAME?.trim() || 'SoftoSites'}`, endpointId: id }),
       })
       .returning(),
   )

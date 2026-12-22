@@ -70,6 +70,7 @@ import { Route as AdminSettingsStaffRouteImport } from './routes/admin/settings/
 import { Route as AdminSettingsStorageRouteImport } from './routes/admin/settings/storage'
 import { Route as AdminSettingsStorefrontKeysRouteImport } from './routes/admin/settings/storefront-keys'
 import { Route as AdminSettingsTaxesRouteImport } from './routes/admin/settings/taxes'
+import { Route as AdminSettingsMarketingRouteImport } from './routes/admin/settings/marketing'
 import { Route as AdminSettingsWebhooksRouteImport } from './routes/admin/settings/webhooks'
 import { Route as AdminVisitorsIndexRouteImport } from './routes/admin/visitors/index'
 import { Route as AdminVisitorsHistoryRouteImport } from './routes/admin/visitors/history'
@@ -396,6 +397,11 @@ const AdminSettingsTaxesRoute = AdminSettingsTaxesRouteImport.update({
   path: '/taxes',
   getParentRoute: () => AdminSettingsRouteRoute,
 } as any)
+const AdminSettingsMarketingRoute = AdminSettingsMarketingRouteImport.update({
+  id: '/marketing',
+  path: '/marketing',
+  getParentRoute: () => AdminSettingsRouteRoute,
+} as any)
 const AdminSettingsWebhooksRoute = AdminSettingsWebhooksRouteImport.update({
   id: '/webhooks',
   path: '/webhooks',
@@ -529,6 +535,7 @@ export interface FileRoutesByFullPath {
   '/admin/settings/storage': typeof AdminSettingsStorageRoute
   '/admin/settings/storefront-keys': typeof AdminSettingsStorefrontKeysRoute
   '/admin/settings/taxes': typeof AdminSettingsTaxesRoute
+  '/admin/settings/marketing': typeof AdminSettingsMarketingRoute
   '/admin/settings/webhooks': typeof AdminSettingsWebhooksRoute
   '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
   '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
@@ -603,6 +610,7 @@ export interface FileRoutesByTo {
   '/admin/settings/storage': typeof AdminSettingsStorageRoute
   '/admin/settings/storefront-keys': typeof AdminSettingsStorefrontKeysRoute
   '/admin/settings/taxes': typeof AdminSettingsTaxesRoute
+  '/admin/settings/marketing': typeof AdminSettingsMarketingRoute
   '/admin/settings/webhooks': typeof AdminSettingsWebhooksRoute
   '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
   '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
@@ -680,6 +688,7 @@ export interface FileRoutesById {
   '/admin/settings/storage': typeof AdminSettingsStorageRoute
   '/admin/settings/storefront-keys': typeof AdminSettingsStorefrontKeysRoute
   '/admin/settings/taxes': typeof AdminSettingsTaxesRoute
+  '/admin/settings/marketing': typeof AdminSettingsMarketingRoute
   '/admin/settings/webhooks': typeof AdminSettingsWebhooksRoute
   '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
   '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
@@ -758,6 +767,7 @@ export interface FileRouteTypes {
     | '/admin/settings/storage'
     | '/admin/settings/storefront-keys'
     | '/admin/settings/taxes'
+    | '/admin/settings/marketing'
     | '/admin/settings/webhooks'
     | '/admin/visitors/history'
     | '/admin/visitors/settings'
@@ -832,6 +842,7 @@ export interface FileRouteTypes {
     | '/admin/settings/storage'
     | '/admin/settings/storefront-keys'
     | '/admin/settings/taxes'
+    | '/admin/settings/marketing'
     | '/admin/settings/webhooks'
     | '/admin/visitors/history'
     | '/admin/visitors/settings'
@@ -908,6 +919,7 @@ export interface FileRouteTypes {
     | '/admin/settings/storage'
     | '/admin/settings/storefront-keys'
     | '/admin/settings/taxes'
+    | '/admin/settings/marketing'
     | '/admin/settings/webhooks'
     | '/admin/visitors/history'
     | '/admin/visitors/settings'
@@ -1363,6 +1375,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSettingsTaxesRouteImport
       parentRoute: typeof AdminSettingsRouteRoute
     }
+    '/admin/settings/marketing': {
+      id: '/admin/settings/marketing'
+      path: '/marketing'
+      fullPath: '/admin/settings/marketing'
+      preLoaderRoute: typeof AdminSettingsMarketingRouteImport
+      parentRoute: typeof AdminSettingsRouteRoute
+    }
     '/admin/settings/webhooks': {
       id: '/admin/settings/webhooks'
       path: '/webhooks'
@@ -1642,6 +1661,7 @@ interface AdminSettingsRouteRouteChildren {
   AdminSettingsStorageRoute: typeof AdminSettingsStorageRoute
   AdminSettingsStorefrontKeysRoute: typeof AdminSettingsStorefrontKeysRoute
   AdminSettingsTaxesRoute: typeof AdminSettingsTaxesRoute
+  AdminSettingsMarketingRoute: typeof AdminSettingsMarketingRoute
   AdminSettingsWebhooksRoute: typeof AdminSettingsWebhooksRoute
 }
 
@@ -1665,6 +1685,7 @@ const AdminSettingsRouteRouteChildren: AdminSettingsRouteRouteChildren = {
   AdminSettingsStorageRoute: AdminSettingsStorageRoute,
   AdminSettingsStorefrontKeysRoute: AdminSettingsStorefrontKeysRoute,
   AdminSettingsTaxesRoute: AdminSettingsTaxesRoute,
+  AdminSettingsMarketingRoute: AdminSettingsMarketingRoute,
   AdminSettingsWebhooksRoute: AdminSettingsWebhooksRoute,
 }
 

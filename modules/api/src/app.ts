@@ -17,6 +17,7 @@ import { assertRpcConfigured } from '@shopnex/rpc'
 import { softochainRoutes } from '@shopnex/softochain/routes'
 import { landingRoutes } from '@shopnex/landing/routes'
 import { visitorsRoutes } from '@shopnex/visitors/routes'
+import { marketingRoutes } from '@shopnex/marketing/routes'
 import { log } from './log'
 
 const BASE = '/api'
@@ -62,10 +63,10 @@ const apiReference = new OpenAPIReferencePlugin({
   schemaConverters: [new ZodToJsonSchemaConverter()],
   specPath: '/openapi.json',
   docsPath: '/docs',
-  docsTitle: 'ShopNex API',
+  docsTitle: `${process.env.PLATFORM_NAME?.trim() || 'SoftoSites'} API`,
   specGenerateOptions: {
     info: {
-      title: 'ShopNex API',
+      title: `${process.env.PLATFORM_NAME?.trim() || 'SoftoSites'} API`,
       version: '1.0.0',
       description: [
         '**Storefront** endpoints are public. Send your publishable key (`pk_…`, created in the admin) in the',
@@ -157,6 +158,8 @@ app.on(['GET', 'POST'], '/auth/*', (c) => auth.handler(c.req.raw))
 
 // --- SoftoChain: /api/softochain (FOSSBilling provisioning), /api/sso/fossbilling, /api/tls/allowed ---
 app.route('/', softochainRoutes)
+// --- SoftoChain marketing: /api/marketing/page, /redirect, /events (storefront tracking and SEO) ---
+app.route('/', marketingRoutes)
 
 // --- SoftoSites landing pages: /api/lp/{slug} (HTML) and /api/lp/{slug}/order (the one-step order form) ---
 app.route('/', landingRoutes)
