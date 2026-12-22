@@ -1,0 +1,38 @@
+{%- comment -%}
+  /blog/{handle}: one post (article.title, .content, .author, .published_at, .image, .tags) and the way back
+  to the blog (the content is sanitized HTML from ShopNex)
+{%- endcomment -%}
+<section class="ks-section ks-py-lg">
+  <article class="container ks-narrow">
+    <nav aria-label="{{ 'general.breadcrumb' | t }}" class="small mb-4">
+      <a href="/">{{ 'general.home' | t }}</a> <span class="text-body-secondary">/</span>
+      <a href="{{ blog.root_url }}">{{ 'blog.title' | t }}</a>
+      {%- if article.category %}
+        <span class="text-body-secondary">/</span> <a href="{{ article.category.url }}">{{ article.category.title }}</a>
+      {%- endif %}
+    </nav>
+    {%- if article.category %}
+      <span class="ks-eyebrow">{{ article.category.title }}</span>
+    {%- endif %}
+    <h1 class="mb-2">{{ article.title }}</h1>
+    <p class="text-body-secondary mb-4">
+      <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+      {%- if article.author != blank %} · {{ 'blog.by_author' | t: author: article.author }}{% endif %}
+    </p>
+    {%- if article.image %}
+      <img src="{{ article.image | image_url: width: 1400 }}" alt="{{ article.image.alt | default: article.title }}" class="img-fluid rounded mb-4 w-100">
+    {%- endif %}
+    <div class="ks-rte">{{ article.content }}</div>
+    {%- if article.tags.size > 0 %}
+      <footer class="border-top pt-4 mt-5">
+        <h2 class="h6">{{ 'blog.tags' | t }}</h2>
+        <div class="d-flex flex-wrap gap-2">
+          {%- for tag in article.tag_links %}
+            <a href="{{ tag.url }}" class="btn btn-sm btn-outline-secondary">{{ tag.title }}</a>
+          {%- endfor %}
+        </div>
+      </footer>
+    {%- endif %}
+    <p class="mt-5 mb-0"><a href="{{ blog.root_url }}" class="btn btn-outline-primary">{{ 'blog.back_to_blog' | t }}</a></p>
+  </article>
+</section>

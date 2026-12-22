@@ -6,6 +6,7 @@ import type { Collection, Product, Shop } from '@shopnex/storefront-sdk'
 import { moneyAmount } from '@shopnex/storefront-sdk/money'
 import { publicOrigin } from './shopnex'
 import type { ThemePage } from './theme'
+import { BLOG_PATH, articleData, articlePath, categoryPath } from './blog'
 
 const attr = (value: string) => value.replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;')
 
@@ -25,6 +26,9 @@ export function canonicalUrl(page: ThemePage, url: URL): string | null {
       return null
     case 'product':
       return `${origin}/products/${encodeURIComponent(page.product.handle)}`
+    case 'article':
+      return `${origin}${articlePath(page.article.handle)}`
+    case 'blog':
     case 'collection': {
       const after = url.searchParams.get('after')
       return `${origin}${url.pathname}${after ? `?after=${encodeURIComponent(after)}` : ''}`
@@ -146,7 +150,7 @@ export function seoTags(
       `<meta name="robots" content="noindex">`,
     canonical && `<link rel="canonical" href="${attr(canonical)}">`,
     canonical && `<meta property="og:url" content="${attr(canonical)}">`,
-    `<meta property="og:type" content="${page.template === 'product' ? 'product' : 'website'}">`,
+    `<meta property="og:type" content="${page.template === 'product' ? 'product' : page.template === 'article' ? 'article' : 'website'}">`,
     `<meta name="twitter:card" content="summary_large_image">`,
     !!options.language && `<meta property="og:locale" content="${attr(ogLocale(options.language))}">`,
     !!twitterSite && `<meta name="twitter:site" content="${attr(`@${twitterSite.replace(/^@/, '')}`)}">`,
@@ -174,6 +178,32 @@ export function seoTags(
   }
   if (page.template === 'collection' && page.search === null && inCollection) {
     tags.push(jsonLd(breadcrumbData([home, inCollection])))
+  }
+  if (page.template === 'article' && canonical) {
+    const { article } = page
+    const blog = { name: 'Blog', url: `${origin}${BLOG_PATH}` }
+    const category = article.category && {
+      name: article.category.title,
+      url: `${origin}${categoryPath(article.category.handle)}`,
+    }
+    tags.push(
+      `<meta property="article:published_time" content="${attr(article.publishedAt)}">`,
+      `<meta property="article:modified_time" content="${attr(article.updatedAt)}">`,
+      ...article.tags.map((t) => `<meta property="article:tag" content="${attr(t)}">`),
+      jsonLd(articleData(article, { canonical, origin, shopName: shop?.name ?? '', logo: organization.logo })),
+      jsonLd(breadcrumbData([home, blog, ...(category ? [category] : []), { name: article.title, url: canonical }])),
+    )
+  }
+  if (page.template === 'blog' && page.category) {
+    tags.push(
+      jsonLd(
+        breadcrumbData([
+          home,
+          { name: 'Blog', url: `${origin}${BLOG_PATH}` },
+          { name: page.category.title, url: `${origin}${categoryPath(page.category.handle)}` },
+        ]),
+      ),
+    )
   }
   if (page.template === 'index' && shop) {
     // Google's site name in search results

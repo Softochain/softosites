@@ -1,0 +1,7 @@
+---
+import { loadBlog } from '../../../core/blog'
+import { loadTheme, render } from '../../../core/theme'
+
+const [theme, blog] = await Promise.all([loadTheme(Astro.url), loadBlog(Astro.url, { category: Astro.params.handle! })])
+return render(theme, Astro.url, blog ?? { template: '404' })
+---

@@ -53,6 +53,7 @@ import { previewScriptUrl } from './preview-script'
 import { navigationTags, optimizeImages, stickyAddToCartTags } from './html-perf'
 import { cacheHeaders } from './page-cache'
 import { seoTags } from './seo'
+import { ArticleDrop, blogObject, type ArticlePage, type BlogPage } from './blog'
 import { appHeaderTags } from './app-scripts'
 import { localizationObject } from './localization'
 import { messagesFor, scriptMessages, translateKey } from './locales'
@@ -66,7 +67,7 @@ const escapeAttribute = (value: string) => value.replace(/[&"<>]/g, (c) => `&#${
 
 export const THEMES_DIR = resolve(process.env.SHOPNEX_THEMES_DIR ?? 'themes')
 
-export const TEMPLATES = ['index', 'collection', 'product', 'page', '404'] as const
+export const TEMPLATES = ['index', 'collection', 'product', 'page', 'blog', 'article', '404'] as const
 export type TemplateName = (typeof TEMPLATES)[number]
 
 export interface Theme {
@@ -226,6 +227,9 @@ export type ThemePage =
     }
   | { template: 'product'; product: Product }
   | { template: 'page'; page: Page }
+  /** /blog, /blog/category/{handle}, /blog/tag/{tag}, and one post at /blog/{handle} (core/blog) */
+  | BlogPage
+  | ArticlePage
   | { template: '404' }
   /**
    * A page the storefront builds itself (customer account), shown in the theme's layout. `build` makes its title and
@@ -327,6 +331,39 @@ function templateObjects(
           image: null,
         },
       ]
+    case 'blog': {
+      const blogTitle = say('blog.title') ?? 'Blog'
+      const blog = blogObject(page, blogTitle)
+      const paged = url.searchParams.has('after')
+      const paginate = {
+        next:
+          page.pageInfo.hasNextPage && page.pageInfo.endCursor
+            ? { url: `${url.pathname}?after=${encodeURIComponent(page.pageInfo.endCursor)}` }
+            : null,
+        /** Back to the first page (paging is forward-only) */
+        first: paged ? { url: url.pathname } : null,
+      }
+      const { category, tag } = page
+      return [
+        { blog, paginate },
+        {
+          title: category ? (category.seo.title ?? category.title) : tag ? `${blogTitle}: ${tag}` : blogTitle,
+          description: category ? (category.seo.description ?? category.description) || null : null,
+          image: null,
+        },
+      ]
+    }
+    case 'article': {
+      const { article } = page
+      return [
+        { article: new ArticleDrop(article), blog: blogObject(page, say('blog.title') ?? 'Blog') },
+        {
+          title: article.seo.title ?? article.title,
+          description: (article.seo.description ?? article.excerpt) || null,
+          image: article.image?.url ?? null,
+        },
+      ]
+    }
     default:
       return [{}, { title: null, description: null, image: null }]
   }

@@ -1,4 +1,18 @@
 {
+  "blog": {
+    "all_posts": "All posts",
+    "back_to_blog": "Back to the blog",
+    "by_author": "By {{ author }}",
+    "categories": "Categories",
+    "newest_posts": "Newest posts",
+    "no_posts": "No posts here yet.",
+    "older_posts": "Older posts",
+    "read_more": "Read more",
+    "rss_feed": "RSS feed",
+    "tagged": "Tagged “{{ tag }}”",
+    "tags": "Tags",
+    "title": "Blog"
+  },
   "cart": {
     "add_promo_code": "Add promo code",
     "go_to_checkout": "Go to checkout",

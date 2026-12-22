@@ -1,0 +1,38 @@
+{%- comment -%}
+  /blog/{handle}: one post (article.title, .content, .author, .published_at, .image, .tags) and the way back
+  to the blog (the content is sanitized HTML from ShopNex)
+{%- endcomment -%}
+<section class="section-sm">
+  <div class="container">
+    <article class="mx-auto max-w-3xl">
+      <p class="mb-4 text-sm text-text-light">
+        <a href="{{ blog.root_url }}" class="hover:text-text-dark">{{ 'blog.title' | t }}</a>
+        {%- if article.category %} / <a href="{{ article.category.url }}" class="hover:text-text-dark">{{ article.category.title }}</a>{% endif %}
+      </p>
+      <h1 class="mb-4">{{ article.title }}</h1>
+      <p class="mb-8 text-text-light">
+        <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+        {%- if article.author != blank %} · {{ 'blog.by_author' | t: author: article.author }}{% endif %}
+      </p>
+      {%- if article.image %}
+        <img
+          src="{{ article.image | image_url: width: 1400 }}"
+          alt="{{ article.image.alt | default: article.title }}"
+          class="mb-8 aspect-[3/2] w-full rounded-md border border-border object-cover"
+        />
+      {%- endif %}
+      <div class="content">{{ article.content }}</div>
+      {%- if article.tags.size > 0 %}
+        <div class="mt-10 border-t border-border pt-6">
+          <h2 class="h6 mb-3">{{ 'blog.tags' | t }}</h2>
+          <ul class="flex flex-wrap gap-2">
+            {%- for tag in article.tag_links %}
+              <li><a href="{{ tag.url }}" class="block rounded-md border border-border px-3 py-1 text-sm text-text-light hover:text-text-dark">{{ tag.title }}</a></li>
+            {%- endfor %}
+          </ul>
+        </div>
+      {%- endif %}
+      <p class="mt-10"><a href="{{ blog.root_url }}" class="btn btn-outline-primary">{{ 'blog.back_to_blog' | t }}</a></p>
+    </article>
+  </div>
+</section>

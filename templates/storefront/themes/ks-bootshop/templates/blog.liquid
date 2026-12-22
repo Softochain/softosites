@@ -1,0 +1,68 @@
+{%- comment -%}
+  /blog, /blog/category/{handle} and /blog/tag/{tag}: header with the categories, the posts newest first and
+  paging (blog.articles, blog.categories, paginate)
+{%- endcomment -%}
+<section class="ks-section ks-py-md border-bottom ks-bg-light">
+  <div class="container">
+    <nav aria-label="{{ 'general.breadcrumb' | t }}" class="small mb-2">
+      <a href="/">{{ 'general.home' | t }}</a> <span class="text-body-secondary">/</span>
+      {%- if blog.current_category or blog.current_tag %}
+        <a href="{{ blog.root_url }}">{{ 'blog.title' | t }}</a> <span class="text-body-secondary">/</span>
+      {%- endif %}
+      {% if blog.current_tag %}{{ 'blog.tagged' | t: tag: blog.current_tag }}{% else %}{{ blog.title }}{% endif %}
+    </nav>
+    <h1 class="mb-0">{% if blog.current_tag %}{{ 'blog.tagged' | t: tag: blog.current_tag }}{% else %}{{ blog.title }}{% endif %}</h1>
+    {%- if blog.description != blank %}
+      <p class="lead mt-2 mb-0 ks-narrow-left">{{ blog.description }}</p>
+    {%- endif %}
+    {%- if blog.categories.size > 0 %}
+      <nav aria-label="{{ 'blog.categories' | t }}" class="d-flex flex-wrap gap-2 mt-3">
+        <a href="{{ blog.root_url }}" class="btn btn-sm {% if blog.current_category or blog.current_tag %}btn-outline-secondary{% else %}btn-primary{% endif %}">{{ 'blog.all_posts' | t }}</a>
+        {%- for c in blog.categories %}
+          <a href="{{ c.url }}" class="btn btn-sm {% if c.active %}btn-primary{% else %}btn-outline-secondary{% endif %}">{{ c.title }}</a>
+        {%- endfor %}
+      </nav>
+    {%- endif %}
+  </div>
+</section>
+<section class="ks-section ks-py-md">
+  <div class="container">
+    {%- if blog.articles.size == 0 %}
+      <p class="text-body-secondary">{{ 'blog.no_posts' | t }}</p>
+    {%- else %}
+      <div class="ks-grid" style="--ks-columns: 3">
+        {%- for article in blog.articles %}
+          <article class="ks-card">
+            {%- if article.image %}
+              <a href="{{ article.url }}" class="ks-card-media" style="aspect-ratio: 3 / 2">
+                <img src="{{ article.image | image_url: width: 800 }}" alt="{{ article.image.alt | default: article.title }}" loading="lazy">
+              </a>
+            {%- endif %}
+            <div class="ks-card-body">
+              {%- if article.category %}
+                <a href="{{ article.category.url }}" class="ks-eyebrow text-decoration-none">{{ article.category.title }}</a>
+              {%- endif %}
+              <h2 class="ks-card-title"><a href="{{ article.url }}">{{ article.title }}</a></h2>
+              <p class="small text-body-secondary mb-2">
+                <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+              </p>
+              {%- if article.excerpt != blank %}
+                <p class="mb-3">{{ article.excerpt }}</p>
+              {%- endif %}
+              <a href="{{ article.url }}" class="btn btn-outline-primary btn-sm">{{ 'blog.read_more' | t }}</a>
+            </div>
+          </article>
+        {%- endfor %}
+      </div>
+    {%- endif %}
+
+    {%- if paginate.next or paginate.first %}
+      <nav class="d-flex justify-content-center gap-3 mt-5" aria-label="{{ 'general.pagination' | t }}">
+        {%- if paginate.first %}<a class="btn btn-outline-primary" href="{{ paginate.first.url }}">{{ 'blog.newest_posts' | t }}</a>{% endif %}
+        {%- if paginate.next %}<a class="btn btn-primary" href="{{ paginate.next.url }}">{{ 'blog.older_posts' | t }}</a>{% endif %}
+      </nav>
+    {%- endif %}
+
+    <p class="small mt-5 mb-0"><a href="{{ blog.rss_url }}">{{ 'blog.rss_feed' | t }}</a></p>
+  </div>
+</section>

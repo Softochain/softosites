@@ -1,0 +1,34 @@
+{%- comment -%}
+  /blog/{handle}: one post (article.title, .content, .author, .published_at, .image, .tags) and the way back
+  to the journal (the content is sanitized HTML from ShopNex)
+{%- endcomment -%}
+<main class="mx-auto max-w-[760px] px-6 pt-10 sm:pt-16">
+  <article>
+    <div class="eti mb-[18px] text-acc" style="letter-spacing:0.18em">
+      <a href="{{ blog.root_url }}" class="transition hover:text-ink">{{ 'blog.title' | t }}</a>
+      {%- if article.category %} · <a href="{{ article.category.url }}" class="transition hover:text-ink">{{ article.category.title }}</a>{% endif %}
+    </div>
+    <h1 class="font-sf m-0 mb-4 text-[clamp(28px,4vw,42px)] leading-[1.12] tracking-[-0.01em]">{{ article.title }}</h1>
+    <p class="m-0 mb-8 text-[13.5px] text-muted">
+      <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+      {%- if article.author != blank %} · {{ 'blog.by_author' | t: author: article.author }}{% endif %}
+    </p>
+    {%- if article.image %}
+      <div class="hatch relative mb-8 aspect-[3/2] w-full overflow-hidden border border-line">
+        <img src="{{ article.image | image_url: width: 1400 }}" alt="{{ article.image.alt | default: article.title }}" class="absolute inset-0 h-full w-full object-cover" />
+      </div>
+    {%- endif %}
+    <div class="rte">{{ article.content }}</div>
+    {%- if article.tags.size > 0 %}
+      <footer class="mt-10 border-t border-line pt-6">
+        <div class="eti mb-[11px] text-muted">{{ 'blog.tags' | t }}</div>
+        <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
+          {%- for tag in article.tag_links %}
+            <li><a href="{{ tag.url }}" class="inline-block border border-line px-2.5 py-1 text-[12.5px] transition hover:text-acc">{{ tag.title }}</a></li>
+          {%- endfor %}
+        </ul>
+      </footer>
+    {%- endif %}
+    <p class="m-0 pt-10"><a href="{{ blog.root_url }}" class="btn-keeper inline-block px-5 py-3">{{ 'blog.back_to_blog' | t }}</a></p>
+  </article>
+</main>
