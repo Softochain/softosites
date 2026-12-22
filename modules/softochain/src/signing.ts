@@ -8,8 +8,9 @@ export function canonicalString(input: { timestamp: string; nonce: string; metho
   return [input.timestamp, input.nonce, input.method.toUpperCase(), input.path, sha256Hex(input.body)].join('\n')
 }
 
-export function sign(secret: string, input: Parameters<typeof canonicalString>[0]) {
-  return createHmac('sha256', secret).update(canonicalString(input)).digest('hex')
+/** `key` is the derived API key (keys.ts) or, for modules from before L2, the raw shared secret */
+export function sign(key: string | Buffer, input: Parameters<typeof canonicalString>[0]) {
+  return createHmac('sha256', key).update(canonicalString(input)).digest('hex')
 }
 
 /** Constant-time comparison of two hex signatures (different lengths are simply not equal) */

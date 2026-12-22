@@ -1,6 +1,12 @@
 // Settings read from the environment. Nothing here has a real default for a secret: without SOFTOCHAIN_SHARED_SECRET
 // the signed routes answer 503 instead of accepting anything.
 export const sharedSecret = () => process.env.SOFTOCHAIN_SHARED_SECRET?.trim() || null
+/** Rotation (L2): the secret that replaces SOFTOCHAIN_SHARED_SECRET. Signatures made with either are accepted. */
+export const nextSharedSecret = () => process.env.SOFTOCHAIN_SHARED_SECRET_NEXT?.trim() || null
+/** The secrets a signature may be made with, current first. Empty when none is set (the signed routes answer 503). */
+export const sharedSecrets = () => [...new Set([sharedSecret(), nextSharedSecret()].filter((s): s is string => !!s))]
+/** Whether a signature made with the raw secret (modules from before L2) is still accepted. Off with `off`. */
+export const legacySignatures = () => process.env.SOFTOCHAIN_LEGACY_SIGNATURES?.trim().toLowerCase() !== 'off'
 
 /** Seconds a signed request's timestamp may differ from ours */
 export const TIMESTAMP_WINDOW_SECONDS = 300
