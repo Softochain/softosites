@@ -56,12 +56,17 @@ class Plugin {
 	}
 
 	/**
-	 * Text domain. mu-plugins resolve languages from their own folder.
+	 * Text domain. Normal installs get translations from WordPress.org automatically (WordPress 4.6+
+	 * loads them just in time), so nothing is needed there. Only host-preinstalled copies outside
+	 * wp-content/plugins (mu-plugins) load the .mo files bundled in their own languages folder.
 	 *
 	 * @return void
 	 */
 	public function load_textdomain() {
-		load_plugin_textdomain( 'softochain-ai-builder', false, dirname( plugin_basename( SOFTOCHAIN_AIB_FILE ) ) . '/languages' );
+		$plugins_dir = wp_normalize_path( WP_PLUGIN_DIR );
+		if ( 0 === strpos( wp_normalize_path( SOFTOCHAIN_AIB_FILE ), trailingslashit( $plugins_dir ) ) ) {
+			return;
+		}
 		if ( ! is_textdomain_loaded( 'softochain-ai-builder' ) ) {
 			$locale = determine_locale();
 			$mo     = SOFTOCHAIN_AIB_DIR . 'languages/softochain-ai-builder-' . $locale . '.mo';
@@ -107,6 +112,5 @@ class Plugin {
 			add_option( Settings::OPTION, Settings::defaults(), '', false );
 		}
 		update_option( 'softochain_aib_version', SOFTOCHAIN_AIB_VERSION, false );
-		set_transient( 'softochain_aib_redirect', 1, 60 );
 	}
 }

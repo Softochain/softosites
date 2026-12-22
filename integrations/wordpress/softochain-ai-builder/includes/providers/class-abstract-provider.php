@@ -42,6 +42,15 @@ abstract class Abstract_Provider implements Provider {
 	}
 
 	/**
+	 * May this provider call a loopback address (local model server)? Off by default.
+	 *
+	 * @return bool
+	 */
+	protected function allows_local() {
+		return false;
+	}
+
+	/**
 	 * POST JSON with retries on network errors, 429 and 5xx.
 	 *
 	 * @param string $url     URL.
@@ -53,8 +62,11 @@ abstract class Abstract_Provider implements Provider {
 		$max      = (int) apply_filters( 'softochain_aib_http_attempts', 3 );
 		$timeout  = (int) apply_filters( 'softochain_aib_http_timeout', 90 );
 		$last_err = null;
+		// Private and loopback addresses are blocked (SSRF protection) unless the provider has an explicit
+		// admin opt-in for a local model server; see OpenAI_Compatible_Provider::allows_local().
+		$send = $this->allows_local() ? 'wp_remote_post' : 'wp_safe_remote_post';
 		for ( $attempt = 1; $attempt <= max( 1, $max ); $attempt++ ) {
-			$res = wp_safe_remote_post(
+			$res = $send(
 				$url,
 				array(
 					'timeout'     => $timeout,

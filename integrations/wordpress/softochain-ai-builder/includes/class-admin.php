@@ -24,7 +24,6 @@ class Admin {
 	public static function init() {
 		add_action( 'admin_menu', array( __CLASS__, 'menu' ) );
 		add_action( 'admin_enqueue_scripts', array( __CLASS__, 'assets' ) );
-		add_action( 'admin_init', array( __CLASS__, 'maybe_redirect' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'notice' ) );
 	}
 
@@ -79,19 +78,6 @@ class Admin {
 	private static function is_ours() {
 		$page = isset( $_GET['page'] ) ? sanitize_key( wp_unslash( $_GET['page'] ) ) : ''; // phpcs:ignore WordPress.Security.NonceVerification.Recommended
 		return 0 === strpos( $page, self::SLUG );
-	}
-
-	/**
-	 * Redirect once after activation.
-	 *
-	 * @return void
-	 */
-	public static function maybe_redirect() {
-		if ( get_transient( 'softochain_aib_redirect' ) && current_user_can( 'manage_options' ) && ! wp_doing_ajax() && ! isset( $_GET['activate-multi'] ) ) { // phpcs:ignore WordPress.Security.NonceVerification.Recommended
-			delete_transient( 'softochain_aib_redirect' );
-			wp_safe_redirect( admin_url( 'admin.php?page=' . self::SLUG ) );
-			exit;
-		}
 	}
 
 	/**
@@ -197,10 +183,10 @@ class Admin {
 				'connectIntro'    => __( 'Let a local AI agent (Claude, Codex, Cursor, Antigravity or any MCP client) build and manage this site through permission-checked abilities. It connects through the official WordPress MCP Adapter.', 'softochain-ai-builder' ),
 				'adapterMissing'  => __( 'not installed', 'softochain-ai-builder' ),
 				'adapterInactive' => __( 'installed, not active', 'softochain-ai-builder' ),
-				'adapterInstall'  => __( 'Install and activate', 'softochain-ai-builder' ),
+				'adapterInstall'  => __( 'How to install', 'softochain-ai-builder' ),
 				'adapterActivate' => __( 'Activate', 'softochain-ai-builder' ),
 				'createPw'        => __( 'Create an Application Password', 'softochain-ai-builder' ),
-				'pwOnce'          => __( 'Copy this password now. It is shown only once.', 'softochain-ai-builder' ),
+				'pwOnce'          => __( "Copy this password now. It is shown only once. It only works for this site's SoftoChain MCP endpoint.", 'softochain-ai-builder' ),
 				'revoke'          => __( 'Revoke', 'softochain-ai-builder' ),
 				'snippets'        => __( 'Config for your agent', 'softochain-ai-builder' ),
 				'testConn'        => __( 'Test connection', 'softochain-ai-builder' ),
