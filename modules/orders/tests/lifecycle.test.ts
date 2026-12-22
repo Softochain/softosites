@@ -382,3 +382,44 @@ describe('custom fields on an order', () => {
     )
   })
 })
+
+const { orderEvent } = await import('../src/orders.hooks')
+describe('marking an order delivered (SoftoChain)', () => {
+  const seen: string[] = []
+  orderEvent.on('test.lifecycle', async (_conn, { event, load }) => {
+    const order = await load()
+    seen.push(`${event}:${order?.id}`)
+  })
+  beforeEach(() => void (seen.length = 0))
+
+  test('stamps the latest shipment delivered and tells listeners (the delivered email) once', async () => {
+    const o = await fx.place()
+    await orderService.fulfill(SHOP, o.id, db, { trackingNumber: 'PTH-1' })
+    seen.length = 0
+    await orderService.markDelivered(SHOP, o.id, db)
+    const [f] = await db.select().from(fulfillments).where(eq(fulfillments.orderId, o.id))
+    assert.ok(f?.deliveredAt instanceof Date)
+    assert.deepEqual(seen, [`order.delivered:${o.id}`])
+    // A second click changes nothing and sends nothing
+    await orderService.markDelivered(SHOP, o.id, db)
+    assert.deepEqual(seen, [`order.delivered:${o.id}`])
+  })
+
+  test('an order not shipped yet, a cancelled one and an unknown one are refused', async () => {
+    const o = await fx.place()
+    await assert.rejects(orderService.markDelivered(SHOP, o.id, db), refused('INVALID_STATUS_TRANSITION'))
+    const c = await fx.place()
+    await orderService.cancel(SHOP, c.id, { reason: 'other', restock: false }, db)
+    await assert.rejects(orderService.markDelivered(SHOP, c.id, db), refused('ORDER_CANCELLED'))
+    await assert.rejects(orderService.markDelivered(SHOP, MISSING, db), refused('ORDER_NOT_FOUND'))
+    assert.deepEqual(seen.filter((s) => s.startsWith('order.delivered')), [])
+  })
+
+  test('a refund tells listeners order.refunded (the refund email)', async () => {
+    const o = await fx.place()
+    await orderService.markAsPaid(SHOP, o.id, db)
+    seen.length = 0
+    await orderService.refund(SHOP, o.id, { amountCents: 1000 }, db)
+    assert.deepEqual(seen, [`order.refunded:${o.id}`])
+  })
+})

@@ -5,15 +5,16 @@ import { withStorefrontUrl } from '@shopnex/tenancy'
 import { and, desc, eq, inArray } from 'drizzle-orm'
 import { all, type Conn } from '@shopnex/db'
 import { getSettings as getAbandonedSettings, updateSettings as updateAbandonedSettings } from './abandoned-settings'
-import { DEFAULTS } from './defaults'
-import { send } from './email'
+import { defaultsFor, type EmailLocale, localeOf } from './defaults'
+import { canSend, send } from './email'
+import { senderRow } from './sender'
 import { EmailError } from './email.errors'
 import { SafeHtml, checkLiquid, render, type LiquidProblem } from './liquid'
 import { log } from './log'
 import type { OrderEvent } from '@shopnex/orders'
 import { shopMembers } from '@shopnex/tenancy/schema'
 import { type Shop, shops, user } from '@shopnex/core/schema'
-import { emailDeliveries, emailSettings, type EmailTemplate, emailTemplates, type Notification } from './email.schema'
+import { emailDeliveries, type EmailTemplate, emailTemplates, type Notification } from './email.schema'
 import {
   type Fulfillment,
   fulfillments as fulfillmentsTable,
@@ -70,6 +71,43 @@ export const NOTIFICATION_INFO: NotificationInfo[] = [
     notification: 'abandoned_cart',
     title: 'Abandoned cart',
     description: 'Sent to a shopper who gave their email at checkout and did not finish. Off until you turn it on.',
+    audience: 'customer',
+  },
+  {
+    notification: 'payment_received',
+    title: 'Payment received',
+    description:
+      'Sent when you mark a cash on delivery, bank transfer or mobile wallet order as paid: the order is now being prepared.',
+    audience: 'customer',
+  },
+  {
+    notification: 'order_delivered',
+    title: 'Order delivered',
+    description: 'Sent when the order is marked delivered.',
+    audience: 'customer',
+  },
+  {
+    notification: 'order_refunded',
+    title: 'Order refunded',
+    description: 'Sent when you refund an order (all or part). A cancelled order gets the cancellation email instead.',
+    audience: 'customer',
+  },
+  {
+    notification: 'customer_welcome',
+    title: 'Customer account welcome',
+    description: 'Sent when a customer creates an account on the storefront.',
+    audience: 'customer',
+  },
+  {
+    notification: 'customer_verify',
+    title: 'Customer email confirmation',
+    description: 'Sent when a customer registers with a password, to confirm their address. Keep {{ verify_url }} in it.',
+    audience: 'customer',
+  },
+  {
+    notification: 'password_reset',
+    title: 'Customer password reset',
+    description: 'Sent when a customer asks to reset their password. Keep {{ reset_url }} in it.',
     audience: 'customer',
   },
   {
@@ -152,11 +190,29 @@ export function checkoutScope(
   }
 }
 
-export function shopScope(shop: Shop) {
-  return { name: shop.name, url: shop.storefrontUrl, logo_url: shop.logo, currency: shop.currency }
+/** The storefront's account pages, when the shop has customer accounts and a storefront */
+export const accountUrl = (shop: Shop) =>
+  shop.customerAccounts && shop.storefrontUrl ? `${shop.storefrontUrl.replace(/\/$/, '')}/account` : null
+
+export function shopScope(shop: Shop, brand: { accentColor?: string | null } = {}) {
+  return {
+    name: shop.name,
+    url: shop.storefrontUrl,
+    logo_url: shop.logo,
+    currency: shop.currency,
+    accent_color: brand.accentColor ?? null,
+    account_url: accountUrl(shop),
+  }
 }
 
-function orderScope(order: OrderView) {
+/** The shop's accent colour (Settings → Email → Sender) */
+export async function brandOf(shopId: string, conn: Conn) {
+  const row = await senderRow(shopId, conn)
+  return { accentColor: row?.accentColor ?? null }
+}
+
+function orderScope(order: OrderView, shop?: Shop) {
+  const account = shop ? accountUrl(shop) : null
   const name = order.customer?.name ?? addressScope(order.shippingAddress)?.name ?? ''
   const [firstName, ...rest] = name.split(' ')
   const shipping = order.shippingLines[0]
@@ -184,6 +240,8 @@ function orderScope(order: OrderView) {
     payment_instructions: order.paymentInstructions,
     note: order.note,
     admin_url: adminUrl(order.id),
+    // The order on the customer's account page (nil without customer accounts or a storefront)
+    status_url: account && order.id !== 'sample' ? `${account}/orders/${order.id}` : account,
     line_items: order.items.map((i) => ({
       title: i.title,
       variant_title: i.variantTitle,
@@ -227,28 +285,34 @@ function orderScope(order: OrderView) {
 
 /** How long a sign-in code works (also what the email tells the customer); see @shopnex/auth */
 export const LOGIN_CODE_MINUTES = 10
+/** How long a password reset link works, and an email confirmation link (see @shopnex/customers) */
+export const RESET_MINUTES = 60
+export const VERIFY_HOURS = 48
 
-function scopeOf(shop: Shop, order: OrderView) {
+function scopeOf(shop: Shop, order: OrderView, brand: { accentColor?: string | null } = {}) {
   const fulfillment = order.fulfillments.at(-1)
   return {
     // Only login_code uses these; previews show a made-up code
     code: '482913',
     expires_in_minutes: LOGIN_CODE_MINUTES,
-    shop: shopScope(shop),
-    order: orderScope(order),
+    locale: localeOf(order.languageCode ?? shop.language),
+    shop: shopScope(shop, brand),
+    order: orderScope(order, shop),
     fulfillment: fulfillment && {
       tracking_company: fulfillment.trackingCompany,
       tracking_number: fulfillment.trackingNumber,
       tracking_url: fulfillment.trackingUrl,
+      delivered_at: fulfillment.deliveredAt ?? null,
     },
   }
 }
 
 // --- templates ---
 
-export const sourceOf = (notification: Notification, row: EmailTemplate | undefined) => ({
-  subject: row?.subject ?? DEFAULTS[notification].subject,
-  body: row?.body ?? DEFAULTS[notification].body,
+/** The shop's edit, else the built-in text in the email's language */
+export const sourceOf = (notification: Notification, row: EmailTemplate | undefined, locale: EmailLocale = 'en') => ({
+  subject: row?.subject ?? defaultsFor(locale)[notification].subject,
+  body: row?.body ?? defaultsFor(locale)[notification].body,
 })
 
 export async function templateRows(conn: Conn, shopId: string, notifications: Notification[]) {
@@ -270,7 +334,7 @@ export async function renderEmail(
   source: { subject: string; body: string },
   layout: string,
   scope: object,
-  { fallback }: { fallback: boolean },
+  { fallback, locale = 'en' }: { fallback: boolean; locale?: EmailLocale },
 ): Promise<Rendered & { problem: LiquidProblem | null }> {
   let problem: LiquidProblem | null = null
   const attempt = async (template: string, original: string, extra: object, html: boolean) => {
@@ -281,10 +345,15 @@ export async function renderEmail(
     const again = await render(original, { ...scope, ...extra }, { html })
     return again.ok ? again.output : ''
   }
-  const defaults = DEFAULTS[notification]
-  const subject = (await attempt(source.subject, defaults.subject, {}, false)).replace(/\s+/g, ' ').trim()
-  const body = await attempt(source.body, defaults.body, {}, true)
-  const html = await attempt(layout, DEFAULTS.layout.body, { subject, content_for_layout: new SafeHtml(body) }, true)
+  const defaults = defaultsFor(locale)
+  const subject = (await attempt(source.subject, defaults[notification].subject, {}, false)).replace(/\s+/g, ' ').trim()
+  const body = await attempt(source.body, defaults[notification].body, {}, true)
+  const html = await attempt(
+    layout,
+    defaults.layout.body,
+    { locale, subject, content_for_layout: new SafeHtml(body) },
+    true,
+  )
   return { subject, html, problem }
 }
 
@@ -318,9 +387,14 @@ async function notificationsFor(conn: Conn, event: OrderEvent, order: OrderView)
     case 'order.created':
       return manual ? ['order_confirmation', 'staff_order'] : []
     case 'order.paid':
-      return manual ? [] : ['order_confirmation', 'staff_order']
+      // Manual methods were confirmed when placed; now the money is in and the order is being prepared
+      return manual ? ['payment_received'] : ['order_confirmation', 'staff_order']
     case 'order.fulfilled':
       return ['shipping_confirmation']
+    case 'order.delivered':
+      return ['order_delivered']
+    case 'order.refunded':
+      return ['order_refunded']
     case 'order.cancelled':
       // Only a customer who heard about the order hears it was cancelled (not an abandoned app payment)
       return (await wasConfirmed(conn, order.id)) ? ['order_cancelled'] : []
@@ -333,11 +407,7 @@ async function notificationsFor(conn: Conn, event: OrderEvent, order: OrderView)
  * here is logged, so an email problem can't fail the order change.
  */
 export async function notify(conn: Conn, shopId: string, event: OrderEvent, load: () => Promise<OrderView | null>) {
-  const [settings] = await conn
-    .select({ active: emailSettings.active })
-    .from(emailSettings)
-    .where(eq(emailSettings.shopId, shopId))
-  if (!settings?.active) return
+  if (!(await canSend(shopId, conn))) return
   try {
     // A savepoint: a failed insert must not abort the caller's transaction
     await conn.transaction(async (tx) => {
@@ -345,26 +415,27 @@ export async function notify(conn: Conn, shopId: string, event: OrderEvent, load
       if (!order) return
       const notifications = await notificationsFor(tx, event, order)
       if (notifications.length === 0) return
-      const [[row], templates] = await all(tx, [
+      const [[row], templates, brand] = await all(tx, [
         () => tx.select().from(shops).where(eq(shops.id, shopId)),
         () => templateRows(tx, shopId, [...notifications, 'layout']),
+        () => brandOf(shopId, tx),
       ])
       if (!row) return
       const shop = await withStorefrontUrl(row, tx)
-      const scope = scopeOf(shop, order)
-      const layout = sourceOf('layout', templates.get('layout')).body
+      const scope = scopeOf(shop, order, brand)
+      // The customer's language (the one they ordered in); staff mail follows the shop's
+      const layoutFor = (locale: EmailLocale) => sourceOf('layout', templates.get('layout'), locale).body
       for (const notification of notifications) {
         if (notification === 'layout' || templates.get(notification)?.enabled === false) continue
         const to = await recipientsOf(tx, shopId, notification, order)
         if (to.length === 0) continue
+        const locale = notification === 'staff_order' ? localeOf(shop.language) : scope.locale
         const email = await renderEmail(
           notification,
-          sourceOf(notification, templates.get(notification)),
-          layout,
-          scope,
-          {
-            fallback: true,
-          },
+          sourceOf(notification, templates.get(notification), locale),
+          layoutFor(locale),
+          { ...scope, locale },
+          { fallback: true, locale },
         )
         if (email.problem) log.warn({ notification, shopId }, 'template problem: %s', email.problem.message)
         await tx
@@ -387,27 +458,106 @@ export async function notify(conn: Conn, shopId: string, event: OrderEvent, load
   }
 }
 
-/**
- * Emails a customer their sign-in code right away. Not queued: the code would sit in the outbox (visible to
- * staff) and a retry hours later is useless. Throws EMAIL_OFF when the shop doesn't send email.
- */
-export async function sendLoginCode(shopId: string, to: string, code: string, conn: Conn) {
+/** Customer account emails that aren't about an order */
+export type AccountNotification = 'login_code' | 'customer_verify' | 'password_reset' | 'customer_welcome'
+
+export type CustomerVars = {
+  customer?: { first_name?: string | null; name?: string | null; email?: string | null }
+  code?: string
+  verify_url?: string
+  reset_url?: string
+  expires_in_minutes?: number
+  expires_in_hours?: number
+}
+
+async function renderAccountEmail(
+  shopId: string,
+  notification: AccountNotification,
+  vars: CustomerVars,
+  conn: Conn,
+  language?: string | null,
+) {
   const [row] = await conn.select().from(shops).where(eq(shops.id, shopId))
   if (!row) throw new EmailError('EMAIL_FAILED', 'Shop not found')
-  const shop = await withStorefrontUrl(row)
-  const templates = await templateRows(conn, shopId, ['login_code', 'layout'])
-  if (templates.get('login_code')?.enabled === false)
-    throw new EmailError('EMAIL_OFF', 'Customer sign-in is turned off')
-  const scope = { shop: shopScope(shop), code, expires_in_minutes: LOGIN_CODE_MINUTES }
+  const shop = await withStorefrontUrl(row, conn)
+  const [templates, brand] = await all(conn, [
+    () => templateRows(conn, shopId, [notification, 'layout']),
+    () => brandOf(shopId, conn),
+  ])
+  const locale = localeOf(language ?? shop.language)
+  const enabled = templates.get(notification)?.enabled !== false
+  const scope = { shop: shopScope(shop, brand), account_url: accountUrl(shop), locale, ...vars }
   const email = await renderEmail(
-    'login_code',
-    sourceOf('login_code', templates.get('login_code')),
-    sourceOf('layout', templates.get('layout')).body,
+    notification,
+    sourceOf(notification, templates.get(notification), locale),
+    sourceOf('layout', templates.get('layout'), locale).body,
     scope,
-    { fallback: true },
+    { fallback: true, locale },
   )
+  return { email, enabled }
+}
+
+/**
+ * Sends an account email right away: sign-in codes, email confirmation and password reset links. Not queued: the
+ * link would sit in the outbox (visible to staff) and a retry hours later is useless. Throws EMAIL_OFF when the shop
+ * doesn't send email (or turned this one off).
+ */
+export async function sendAccountEmail(
+  shopId: string,
+  notification: Exclude<AccountNotification, 'customer_welcome'>,
+  to: string,
+  vars: CustomerVars,
+  conn: Conn,
+  language?: string | null,
+) {
+  const { email, enabled } = await renderAccountEmail(shopId, notification, vars, conn, language)
+  if (!enabled) throw new EmailError('EMAIL_OFF', 'This email is turned off')
   const { sent } = await send(shopId, { to, subject: email.subject, html: email.html }, conn)
-  if (!sent) throw new EmailError('EMAIL_OFF', 'This shop does not send email, so customers cannot sign in')
+  if (!sent) throw new EmailError('EMAIL_OFF', 'This shop does not send email')
+}
+
+/**
+ * Emails a customer their sign-in code right away. Throws EMAIL_OFF when the shop doesn't send email.
+ */
+export async function sendLoginCode(shopId: string, to: string, code: string, conn: Conn) {
+  try {
+    await sendAccountEmail(shopId, 'login_code', to, { code, expires_in_minutes: LOGIN_CODE_MINUTES }, conn)
+  } catch (error) {
+    if (error instanceof EmailError && error.code === 'EMAIL_OFF') {
+      throw new EmailError('EMAIL_OFF', 'This shop does not send email, so customers cannot sign in')
+    }
+    throw error
+  }
+}
+
+/** Queues the welcome email of a new account (retried like order emails). Never throws. */
+export async function queueWelcome(
+  shopId: string,
+  customer: { email: string; name?: string | null },
+  conn: Conn,
+  language?: string | null,
+) {
+  try {
+    if (!(await canSend(shopId, conn))) return
+    const first = customer.name?.split(' ')[0] || null
+    const { email, enabled } = await renderAccountEmail(
+      shopId,
+      'customer_welcome',
+      { customer: { first_name: first, name: customer.name ?? null, email: customer.email } },
+      conn,
+      language,
+    )
+    if (!enabled) return
+    await conn.insert(emailDeliveries).values({
+      shopId,
+      notification: 'customer_welcome',
+      to: customer.email,
+      subject: email.subject,
+      html: email.html,
+    })
+  } catch (error) {
+    log.error({ err: error, shopId }, 'queueing the welcome email failed')
+  }
 }
 
 // --- Settings → Notifications ---
@@ -430,12 +580,20 @@ export async function list(shopId: string, conn: Conn) {
 
 const infoOf = (notification: Notification) => NOTIFICATION_INFO.find((n) => n.notification === notification)!
 
+/** The language the shop's built-in texts are in */
+async function shopLocale(shopId: string, conn: Conn) {
+  const [row] = await conn.select({ language: shops.language }).from(shops).where(eq(shops.id, shopId))
+  return localeOf(row?.language)
+}
+
 export async function get(shopId: string, notification: Notification, conn: Conn) {
   const row = (await templateRows(conn, shopId, [notification])).get(notification)
+  const locale = await shopLocale(shopId, conn)
   return {
     ...infoOf(notification),
-    ...sourceOf(notification, row),
-    defaults: DEFAULTS[notification],
+    ...sourceOf(notification, row, locale),
+    defaults: defaultsFor(locale)[notification],
+    locale,
     // Abandoned cart emails are switched in their own settings (off until the shop turns them on)
     enabled:
       notification === 'abandoned_cart' ? (await getAbandonedSettings(shopId, conn)).enabled : (row?.enabled ?? true),
@@ -470,9 +628,10 @@ export async function update(
   assertValid(next)
   if (notification === 'abandoned_cart' && input.enabled !== undefined)
     await updateAbandonedSettings(shopId, { enabled: input.enabled }, conn)
+  const defaults = defaultsFor(current.locale)[notification]
   const values = {
-    subject: next.subject === DEFAULTS[notification].subject ? null : next.subject,
-    body: next.body === DEFAULTS[notification].body ? null : next.body,
+    subject: next.subject === defaults.subject ? null : next.subject,
+    body: next.body === defaults.body ? null : next.body,
     // The template row's switch isn't used by abandoned cart emails (see get)
     enabled: notification === 'layout' || notification === 'abandoned_cart' ? true : (input.enabled ?? current.enabled),
     updatedAt: new Date(),
@@ -485,8 +644,10 @@ export async function update(
 }
 
 /** Back to the built-in subject and body; on/off stays */
-export const revert = (shopId: string, notification: Notification, conn: Conn) =>
-  update(shopId, notification, { subject: DEFAULTS[notification].subject, body: DEFAULTS[notification].body }, conn)
+export const revert = async (shopId: string, notification: Notification, conn: Conn) => {
+  const defaults = defaultsFor(await shopLocale(shopId, conn))[notification]
+  return update(shopId, notification, { subject: defaults.subject, body: defaults.body }, conn)
+}
 
 // The shop's latest order (so the preview shows real products), or a made-up one for a new shop
 export async function previewOrder(shop: Shop, conn: Conn): Promise<{ order: OrderView; sample: boolean }> {
@@ -588,6 +749,7 @@ function sampleOrder(shop: Shop): OrderView {
         trackingCompany: 'UPS',
         trackingNumber: '1Z999AA10123456784',
         trackingUrl: null,
+        deliveredAt: null,
         createdAt: now,
       },
     ],
@@ -607,16 +769,20 @@ export async function shopOf(shopId: string, conn: Conn) {
  */
 export async function preview(shopId: string, notification: Notification, input: TemplateInput, conn: Conn) {
   const shop = await shopOf(shopId, conn)
+  const locale = localeOf(shop.language)
   const { order, sample } = await previewOrder(shop, conn)
-  const templates = await templateRows(conn, shopId, ['order_confirmation', 'layout'])
+  const [templates, brand] = await all(conn, [
+    () => templateRows(conn, shopId, ['order_confirmation', 'layout']),
+    () => brandOf(shopId, conn),
+  ])
   const [target, source, layout] =
     notification === 'layout'
       ? ([
           'order_confirmation',
-          sourceOf('order_confirmation', templates.get('order_confirmation')),
+          sourceOf('order_confirmation', templates.get('order_confirmation'), locale),
           input.body,
         ] as const)
-      : ([notification, input, sourceOf('layout', templates.get('layout')).body] as const)
+      : ([notification, input, sourceOf('layout', templates.get('layout'), locale).body] as const)
   // The abandoned cart email previews with the same products as the order, as if they were still in a cart
   const checkout = checkoutScope(
     {
@@ -632,7 +798,20 @@ export async function preview(shopId: string, notification: Notification, input:
     },
     `${appUrl()}/unsubscribe/preview`,
   )
-  const email = await renderEmail(target, source, layout, { ...scopeOf(shop, order), ...checkout }, { fallback: false })
+  // Account emails preview with made-up links (they only work in the real email)
+  const firstName = order.customer?.name?.split(' ')[0] ?? 'Jamie'
+  const account = accountUrl(shop) ?? `${appUrl()}/account`
+  const customer = {
+    customer: { first_name: firstName, name: order.customer?.name ?? 'Jamie Rivera', email: order.email },
+    account_url: account,
+    verify_url: `${account}/verify?token=preview`,
+    reset_url: `${account}/reset?token=preview`,
+    expires_in_hours: VERIFY_HOURS,
+    reminder_number: 1,
+  }
+  const scope = { ...scopeOf(shop, order, brand), ...checkout, ...customer, locale }
+  if (target === 'password_reset') scope.expires_in_minutes = RESET_MINUTES
+  const email = await renderEmail(target, source, layout, scope, { fallback: false, locale })
   return { ...email, sample }
 }
 
@@ -669,4 +848,59 @@ export async function deliveries(shopId: string, conn: Conn, limit = 25) {
     .where(eq(emailDeliveries.shopId, shopId))
     .orderBy(desc(emailDeliveries.createdAt))
     .limit(limit)
+}
+
+async function accountLinkBase(shopId: string, conn: Conn) {
+  const [row] = await conn.select().from(shops).where(eq(shops.id, shopId))
+  if (!row) throw new EmailError('EMAIL_FAILED', 'Shop not found')
+  const base = accountUrl(await withStorefrontUrl(row, conn))
+  // Without a storefront (or with accounts off) there is no page for the link to open
+  if (!base) throw new EmailError('EMAIL_OFF', 'This shop has no storefront account pages')
+  return base
+}
+
+const customerVars = (customer: { email: string; name?: string | null }) => ({
+  customer: { first_name: customer.name?.split(' ')[0] || null, name: customer.name ?? null, email: customer.email },
+})
+
+/**
+ * The emails @shopnex/customers sends for password accounts (customers sits below email, so the storefront router
+ * passes this in). Links open the storefront's /account/verify and /account/reset pages.
+ */
+export function accountMailer(shopId: string, conn: Conn, language?: string | null) {
+  return {
+    async verify(to: string, token: string, customer: { email: string; name?: string | null }) {
+      const base = await accountLinkBase(shopId, conn)
+      await sendAccountEmail(
+        shopId,
+        'customer_verify',
+        to,
+        {
+          ...customerVars(customer),
+          verify_url: `${base}/verify?token=${encodeURIComponent(token)}`,
+          expires_in_hours: VERIFY_HOURS,
+        },
+        conn,
+        language,
+      )
+    },
+    async reset(to: string, token: string, customer: { email: string; name?: string | null }) {
+      const base = await accountLinkBase(shopId, conn)
+      await sendAccountEmail(
+        shopId,
+        'password_reset',
+        to,
+        {
+          ...customerVars(customer),
+          reset_url: `${base}/reset?token=${encodeURIComponent(token)}`,
+          expires_in_minutes: RESET_MINUTES,
+        },
+        conn,
+        language,
+      )
+    },
+    async welcome(customer: { email: string; name?: string | null }) {
+      await queueWelcome(shopId, customer, conn, language)
+    },
+  }
 }

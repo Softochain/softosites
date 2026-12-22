@@ -5,7 +5,14 @@ export {
   LOGIN_CODE_ATTEMPTS,
   LOGIN_CODE_LENGTH,
   LOGIN_CODE_TTL_S,
+  MAX_ADDRESSES,
+  PASSWORD_MAX,
+  PASSWORD_MIN,
+  RESET_TTL_MIN,
+  VERIFY_TTL_H,
   type AccountErrorCode,
+  type AccountMailer,
+  type AddressInput,
   type SendLoginCode,
 } from './accounts'
-export { type Customer, type NewCustomer } from './customers.schema'
+export { type Customer, type CustomerAddress, type NewCustomer } from './customers.schema'

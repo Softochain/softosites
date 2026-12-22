@@ -2,11 +2,21 @@
 import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { flattenMessages } from '@shopnex/storefront-sdk/i18n'
+import bn from '../src/core/account-locales/bn.json'
 import de from '../src/core/account-locales/de.json'
 import en from '../src/core/account-locales/en.json'
 import es from '../src/core/account-locales/es.json'
 import fr from '../src/core/account-locales/fr.json'
-import { accountPage, loginCodeForm, loginEmailForm, orderPage } from '../src/core/account-pages'
+import {
+  accountPage,
+  addressesPage,
+  loginCodeForm,
+  loginEmailForm,
+  orderPage,
+  resetForm,
+  sentPage,
+  verifyForm,
+} from '../src/core/account-pages'
 import { accountText } from '../src/core/account-text'
 
 describe('the account texts', () => {
@@ -16,7 +26,7 @@ describe('the account texts', () => {
       String(text)
         .match(/\{\{\s*\w+\s*\}\}/g)
         ?.sort() ?? []
-    for (const [name, locale] of Object.entries({ fr, de, es })) {
+    for (const [name, locale] of Object.entries({ fr, de, es, bn })) {
       const own = flattenMessages(locale)
       assert.deepEqual(Object.keys(own).sort(), Object.keys(source).sort(), name)
       for (const [key, text] of Object.entries(own))
@@ -95,5 +105,84 @@ describe('the account pages', () => {
       'Enregistrer',
     ])
       assert.ok(html.includes(text), text)
+  })
+})
+
+describe('the password account pages', () => {
+  const say = accountText('bn')
+
+  test('read in Bangla', () => {
+    assert.equal(say('customer.login.title'), 'সাইন ইন')
+    assert.equal(say('customer.status.delivered'), 'ডেলিভারি হয়েছে')
+  })
+
+  test('sign-in offers the password, a code, a reset and registration', () => {
+    const html = loginEmailForm({ next: '/account' }, accountText('en'))
+    assert.match(html, /name="step" value="password"/)
+    assert.match(html, /type="password"/)
+    assert.match(html, /href="\/account\/forgot"/)
+    assert.match(html, /href="\/account\/register"/)
+    assert.match(html, /name="step" value="email"/)
+  })
+
+  test('the verification link only shows a button (mail scanners open links)', () => {
+    const html = verifyForm({ token: 'tok"en' }, accountText('en'))
+    assert.match(html, /method="post" action="\/account\/verify"/)
+    assert.match(html, /value="tok&#34;en"/)
+    assert.doesNotMatch(verifyForm({ token: 't', error: 'customer.errors.invalidToken' }, accountText('en')), /<form/)
+  })
+
+  test('an expired reset link offers a new one instead of the form', () => {
+    assert.match(resetForm({ token: 't' }, accountText('en')), /autocomplete="new-password"/)
+    const expired = resetForm({ token: 't', error: 'customer.errors.invalidToken' }, accountText('en'))
+    assert.doesNotMatch(expired, /<form/)
+    assert.match(expired, /href="\/account\/forgot"/)
+  })
+
+  test('“we sent an email” escapes the address', () => {
+    const html = sentPage('customer.code.title', 'customer.forgot.sent', '<x>@y.z', accountText('en'))
+    assert.match(html, /<strong>&#60;x&#62;@y\.z<\/strong>/)
+  })
+
+  test('addresses: the first is the default and others can become it', () => {
+    const a = {
+      id: 'a1',
+      firstName: 'Rahim',
+      lastName: null,
+      company: null,
+      address1: 'House 1, Road 2',
+      address2: null,
+      city: 'Dhaka',
+      province: null,
+      zip: '1207',
+      countryCode: 'BD',
+      phone: null,
+    }
+    const html = addressesPage({ addresses: [a, { ...a, id: 'a2', city: '<Khulna>' }] }, accountText('en'))
+    assert.equal(html.match(/>Default</g)?.length, 1)
+    assert.equal(html.match(/Make default/g)?.length, 1)
+    assert.match(html, /&#60;Khulna&#62;/)
+    assert.match(addressesPage({ addresses: [] }, accountText('en')), /no saved addresses/)
+  })
+
+  test('an order marked delivered says so', () => {
+    const money = { amountMinor: 1000, currencyCode: 'BDT' }
+    const delivered = {
+      id: 'o1',
+      orderNumber: 1001,
+      createdAt: '2026-03-05T10:00:00Z',
+      cancelledAt: null,
+      financialStatus: 'paid',
+      fulfillmentStatus: 'fulfilled',
+      fulfillments: [{ deliveredAt: '2026-03-07T10:00:00Z' }],
+      lines: [],
+      shippingAddress: null,
+      subtotalPrice: money,
+      totalDiscounts: { ...money, amountMinor: 0 },
+      shippingPrice: money,
+      totalTax: { ...money, amountMinor: 0 },
+      totalPrice: money,
+    } as never
+    assert.match(orderPage(delivered, accountText('en'), 'en'), /Delivered/)
   })
 })

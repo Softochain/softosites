@@ -222,7 +222,10 @@ export function OrderDetail({ id }: { id: string }) {
               <CardContent className="space-y-2 text-sm">
                 {o.fulfillments.map((f) => (
                   <div key={f.id}>
-                    <div>Fulfilled {formatDate(f.createdAt)}</div>
+                    <div>
+                      Fulfilled {formatDate(f.createdAt)}
+                      {f.deliveredAt && <> · Delivered {formatDate(f.deliveredAt)}</>}
+                    </div>
                     {(f.trackingNumber || f.trackingCompany) && (
                       <div className="text-muted-foreground">
                         {[f.trackingCompany, f.trackingNumber].filter(Boolean).join(' · ')}
@@ -345,6 +348,7 @@ function refundableCents(order: Order) {
 function OrderActions({ order }: { order: Order }) {
   const run = useOrderAction()
   const markAsPaid = useMutation(orpc.admin.orders.markAsPaid.mutationOptions())
+  const markDelivered = useMutation(orpc.admin.orders.markDelivered.mutationOptions())
   const refundable = refundableCents(order)
   // A cancelled order can still hold money (a payment that arrived late): it is refunded the same way
   if (order.cancelledAt) return refundable > 0 ? <RefundButton order={order} refundable={refundable} /> : null
@@ -365,6 +369,16 @@ function OrderActions({ order }: { order: Order }) {
         </Button>
       )}
       {canFulfill && <FulfillButton order={order} />}
+      {/* Tells the customer (the "Order delivered" email) once the parcel reached them */}
+      {order.fulfillmentStatus === 'fulfilled' && !order.fulfillments.at(-1)?.deliveredAt && (
+        <Button
+          variant="outline"
+          disabled={markDelivered.isPending}
+          onClick={() => run(markDelivered.mutateAsync({ id: order.id }), 'Order marked as delivered')}
+        >
+          Mark as delivered
+        </Button>
+      )}
     </>
   )
 }

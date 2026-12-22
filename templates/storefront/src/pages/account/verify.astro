@@ -1,0 +1,26 @@
+---
+import { safe } from '@shopnex/storefront-sdk'
+import { accountsEnabled, messageFor, startSession } from '../../core/account'
+import { verifyForm } from '../../core/account-pages'
+import { loadTheme, render } from '../../core/theme'
+import { shopnex } from '../../core/shopnex'
+
+const { cookies, url } = Astro
+if (!(await accountsEnabled())) return render(await loadTheme(url), url, { template: '404' })
+Astro.response.headers.set('Referrer-Policy', 'no-referrer')
+const page = async (token: string, error: Parameters<typeof verifyForm>[0]['error'] = null, status = 200) =>
+  render(await loadTheme(url), url, {
+    template: 'account',
+    build: (say) => ({ title: say('customer.verify.title'), html: verifyForm({ token, error }, say) }),
+    status,
+  })
+
+// Opening the link only shows a button: mail scanners open links too, and would spend the token
+if (Astro.request.method !== 'POST') return page(url.searchParams.get('token') ?? '')
+
+const token = String((await Astro.request.formData()).get('token') ?? '')
+const [error, signedIn] = await safe(shopnex.customer.verifyEmail({ token }))
+if (error) return page(token, messageFor(error, 'customer.errors.invalidToken'), 400)
+startSession(cookies, Astro.request, url, signedIn.token)
+return Astro.redirect('/account')
+---

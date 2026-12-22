@@ -69,7 +69,15 @@ function fromAccount(error: AccountError) {
       return defined('INVALID_CODE', error.message)
     case 'TOO_MANY_REQUESTS':
       return defined('TOO_MANY_REQUESTS', error.message)
+    case 'INVALID_CREDENTIALS':
+      return defined('INVALID_CREDENTIALS', error.message)
+    case 'INVALID_TOKEN':
+      return defined('INVALID_TOKEN', error.message)
+    case 'NOT_FOUND':
+      return defined('NOT_FOUND', error.message)
     case 'INVALID_EMAIL':
+    case 'WEAK_PASSWORD':
+    case 'INVALID_ADDRESS':
       return badRequest(error)
   }
 }

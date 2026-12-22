@@ -36,6 +36,7 @@ describe('orders manifest', () => {
       'create',
       'markAsPaid',
       'fulfill',
+      'markDelivered',
     ])
   })
 })

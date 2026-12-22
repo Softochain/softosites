@@ -50,13 +50,19 @@ export const safeNext = (value: string | null | undefined) =>
   value && /^\/account(\/[\w\-./]*)?$/.test(value) ? value : '/account'
 
 /** What a failed customer call tells the shopper: the key of its text (customer.errors.*, see account-text) */
-export function messageFor(error: unknown): AccountErrorKey {
+export function messageFor(
+  error: unknown,
+  /** What a validation error (400) means on this page */
+  invalid: AccountErrorKey = 'customer.errors.invalidEmail',
+): AccountErrorKey {
   if (error instanceof ORPCError) {
     if (error.code === 'INVALID_CODE') return 'customer.errors.invalidCode'
+    if (error.code === 'INVALID_CREDENTIALS') return 'customer.errors.invalidCredentials'
+    if (error.code === 'INVALID_TOKEN') return 'customer.errors.invalidToken'
     // Asking for codes and trying them are limited separately; either way the shopper just waits
     if (error.code === 'TOO_MANY_REQUESTS') return 'customer.errors.tooMany'
     if (error.code === 'CUSTOMER_LOGIN_UNAVAILABLE') return 'customer.errors.unavailable'
-    if (error.status === 400) return 'customer.errors.invalidEmail'
+    if (error.status === 400) return invalid
   }
   return 'customer.errors.generic'
 }

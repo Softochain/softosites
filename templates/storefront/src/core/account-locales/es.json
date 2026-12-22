@@ -4,7 +4,14 @@
       "title": "Iniciar sesión",
       "intro": "Introduce tu correo y te enviaremos un código para iniciar sesión. Sin contraseña, y tu cuenta se crea la primera vez que inicias sesión.",
       "email": "Correo electrónico",
-      "sendCode": "Enviarme un código por correo"
+      "sendCode": "Enviarme un código por correo",
+      "withPassword": "Inicia sesión con tu contraseña",
+      "password": "Contraseña",
+      "signIn": "Iniciar sesión",
+      "forgot": "¿Olvidaste tu contraseña?",
+      "withCode": "O inicia sesión con un código",
+      "noAccount": "¿Eres nuevo?",
+      "create": "Crear una cuenta"
     },
     "code": {
       "title": "Revisa tu correo",
@@ -27,7 +34,13 @@
       "name": "Nombre",
       "phone": "Teléfono",
       "save": "Guardar",
-      "saved": "Tus datos se han guardado."
+      "saved": "Tus datos se han guardado.",
+      "addresses": "Direcciones",
+      "manageAddresses": "Gestionar tus direcciones",
+      "passwordTitle": "Contraseña",
+      "noPassword": "Inicias sesión con códigos por correo. Elige una contraseña para usarla también.",
+      "currentPassword": "Contraseña actual",
+      "passwordSaved": "Se guardó tu contraseña."
     },
     "orders": {
       "order": "Pedido",
@@ -61,14 +74,64 @@
       "unfulfilled": "Aún no enviado",
       "partially_fulfilled": "Enviado parcialmente",
       "fulfilled": "Enviado",
-      "cancelled": "Cancelado"
+      "cancelled": "Cancelado",
+      "delivered": "Entregado"
     },
     "errors": {
       "invalidCode": "Ese código es incorrecto o ha caducado. Compruébalo o pide uno nuevo.",
       "tooMany": "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.",
       "unavailable": "Iniciar sesión no está disponible ahora mismo. Inténtalo más tarde.",
       "invalidEmail": "Introduce una dirección de correo válida.",
-      "generic": "Algo salió mal. Inténtalo de nuevo."
+      "generic": "Algo salió mal. Inténtalo de nuevo.",
+      "invalidCredentials": "Correo o contraseña incorrectos.",
+      "invalidToken": "Este enlace caducó o ya se usó. Pide uno nuevo.",
+      "weakPassword": "Usa al menos 8 caracteres para la contraseña.",
+      "invalidAddress": "Escribe una calle, una ciudad y un código de país de 2 letras."
+    },
+    "register": {
+      "title": "Crear una cuenta",
+      "name": "Nombre",
+      "passwordHint": "Al menos 8 caracteres.",
+      "submit": "Crear cuenta",
+      "haveAccount": "¿Ya tienes una cuenta?",
+      "sent": "Enviamos un correo a {{ email }}. Abre el enlace que contiene para terminar. ¿No llegó nada? Revisa la carpeta de spam o inténtalo de nuevo en unos minutos."
+    },
+    "verify": {
+      "title": "Confirma tu correo",
+      "body": "Confirma tu dirección de correo para terminar de crear tu cuenta.",
+      "submit": "Confirmar mi correo"
+    },
+    "forgot": {
+      "title": "Restablecer la contraseña",
+      "intro": "Escribe tu correo y te enviaremos un enlace para elegir una contraseña nueva.",
+      "submit": "Envíame un enlace",
+      "sent": "Si {{ email }} tiene una cuenta aquí, le enviamos un enlace para restablecer la contraseña. El enlace funciona durante 60 minutos."
+    },
+    "reset": {
+      "title": "Elige una contraseña nueva",
+      "password": "Contraseña nueva",
+      "submit": "Guardar contraseña"
+    },
+    "addresses": {
+      "title": "Tus direcciones",
+      "none": "Aún no tienes direcciones guardadas.",
+      "default": "Predeterminada",
+      "makeDefault": "Usar como predeterminada",
+      "delete": "Eliminar",
+      "add": "Añadir una dirección",
+      "firstName": "Nombre",
+      "lastName": "Apellidos",
+      "company": "Empresa",
+      "address1": "Dirección",
+      "address2": "Piso, puerta, etc.",
+      "city": "Ciudad",
+      "province": "Provincia / región",
+      "zip": "Código postal",
+      "country": "Código de país (p. ej., ES)",
+      "phone": "Teléfono",
+      "setDefault": "Usar como mi dirección predeterminada",
+      "save": "Guardar dirección",
+      "saved": "Se actualizaron tus direcciones."
     }
   }
 }

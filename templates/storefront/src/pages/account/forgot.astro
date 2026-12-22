@@ -1,0 +1,32 @@
+---
+import { isDefinedError, safe } from '@shopnex/storefront-sdk'
+import { accountsEnabled, messageFor } from '../../core/account'
+import { forgotForm, sentPage } from '../../core/account-pages'
+import type { AccountKey, Say } from '../../core/account-text'
+import { loadTheme, render } from '../../core/theme'
+import { shopnex } from '../../core/shopnex'
+
+const { url } = Astro
+if (!(await accountsEnabled())) return render(await loadTheme(url), url, { template: '404' })
+const page = async (title: AccountKey, html: (say: Say) => string, status = 200) =>
+  render(await loadTheme(url), url, {
+    template: 'account',
+    build: (say) => ({ title: say(title), html: html(say) }),
+    status,
+  })
+
+if (Astro.request.method !== 'POST') return page('customer.forgot.title', (say) => forgotForm({}, say))
+
+const email = String((await Astro.request.formData()).get('email') ?? '').trim()
+// The same answer whether or not the address has an account
+const [error] = await safe(shopnex.customer.recover({ email }))
+if (error) {
+  const tooMany = isDefinedError(error) && error.code === 'TOO_MANY_REQUESTS'
+  return page(
+    'customer.forgot.title',
+    (say) => forgotForm({ email, error: messageFor(error) }, say),
+    tooMany ? 429 : 400,
+  )
+}
+return page('customer.code.title', (say) => sentPage('customer.code.title', 'customer.forgot.sent', email, say))
+---

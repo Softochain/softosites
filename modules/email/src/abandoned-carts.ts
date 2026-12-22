@@ -1,14 +1,18 @@
 // Abandoned cart reminders. The email worker calls `queueDue` every pass: it finds checkouts that still have
 // an email and an idle cart, and queues the reminder in the outbox like any other email.
-// A checkout is reminded once: the outbox has a unique row per cart and notification, so a second pass, a second
-// app instance or a retry can't send it twice. A cart that was checked out meanwhile is never picked (its status
-// is no longer `active`), and the worker checks again right before sending.
+// A checkout gets a short sequence (by default 1 h, 24 h and 72 h after it went quiet). The outbox has a unique
+// row per cart, notification and step, so a second pass, a second app instance or a retry can't send a step
+// twice; a step is only queued after the one before it went out. The sequence stops the moment the cart is
+// checked out (its status is no longer `active`): it is never picked again, and the worker checks once more right
+// before sending each step.
 import { withStorefrontUrl } from '@shopnex/tenancy'
 import { and, asc, eq, gt, gte, inArray, lte, sql } from 'drizzle-orm'
 import { all, type Conn } from '@shopnex/db'
 import { isSuppressed, unsubscribeToken } from './abandoned-settings'
+import { localeOf } from './defaults'
 import {
   appUrl,
+  brandOf,
   checkoutScope,
   renderEmail,
   shopScope,
@@ -24,6 +28,8 @@ import {
   emailDeliveries as emailDeliveriesTable,
   emailSettings,
 } from './email.schema'
+import { platformSender } from './sender'
+import { MAX_STEPS } from './abandoned-settings'
 import { cartLines as cartLinesTable, carts as cartsTable } from '@shopnex/cart/schema'
 import { customers } from '@shopnex/customers/schema'
 import { products, productVariants } from '@shopnex/catalog/schema'
@@ -59,35 +65,44 @@ async function linesOf(conn: Conn, cartId: string): Promise<CheckoutLine[]> {
   }))
 }
 
-/** Carts that have waited out their shop's delay, in shops that send abandoned cart emails and haven't been reminded */
-async function dueCarts(conn: Conn) {
+/**
+ * Carts due for reminder `step` (0-based): they waited out that step's delay, the shop sends abandoned cart
+ * emails and has that many steps, the step before went out (not skipped) and this one wasn't queued yet.
+ */
+async function dueCarts(conn: Conn, step: number) {
   const carts = cartsTable
   const cartLines = cartLinesTable
   const emailDeliveries = emailDeliveriesTable
+  const delay = sql`(${settings.stepsMinutes}->>${step}::int)::int`
+  // With the platform sender every shop can send; otherwise only shops with their own SMTP switched on
+  const sends = platformSender()
+    ? sql`true`
+    : sql`exists (select 1 from ${emailSettings} where ${emailSettings.shopId} = ${carts.shopId} and ${emailSettings.active})`
   return conn
     .select({ id: carts.id })
     .from(carts)
     .innerJoin(settings, and(eq(settings.shopId, carts.shopId), eq(settings.enabled, true)))
-    .innerJoin(emailSettings, and(eq(emailSettings.shopId, carts.shopId), eq(emailSettings.active, true)))
     .where(
       and(
+        sends,
+        sql`jsonb_array_length(${settings.stepsMinutes}) > ${step}`,
         eq(carts.status, 'active'),
         sql`${carts.email} is not null`,
         gt(carts.expiresAt, sql`now()`),
-        lte(carts.updatedAt, sql`now() - ${settings.delayMinutes} * interval '1 minute'`),
-        gte(
-          carts.updatedAt,
-          sql`now() - (${settings.delayMinutes} * interval '1 minute' + ${GRACE_MS} * interval '1 millisecond')`,
-        ),
+        lte(carts.updatedAt, sql`now() - ${delay} * interval '1 minute'`),
+        gte(carts.updatedAt, sql`now() - (${delay} * interval '1 minute' + ${GRACE_MS} * interval '1 millisecond')`),
         sql`exists (select 1 from ${cartLines} where ${cartLines.cartId} = ${carts.id})`,
-        sql`not exists (select 1 from ${emailDeliveries} where ${emailDeliveries.cartId} = ${carts.id} and ${emailDeliveries.notification} = 'abandoned_cart')`,
+        sql`not exists (select 1 from ${emailDeliveries} where ${emailDeliveries.cartId} = ${carts.id} and ${emailDeliveries.notification} = 'abandoned_cart' and ${emailDeliveries.step} = ${step})`,
+        step === 0
+          ? sql`true`
+          : sql`exists (select 1 from ${emailDeliveries} where ${emailDeliveries.cartId} = ${carts.id} and ${emailDeliveries.notification} = 'abandoned_cart' and ${emailDeliveries.step} = ${step - 1} and ${emailDeliveries.status} = 'sent')`,
       ),
     )
     .orderBy(asc(carts.updatedAt))
     .limit(BATCH)
 }
 
-async function queueOne(cartId: string, conn: Conn) {
+async function queueOne(cartId: string, step: number, conn: Conn) {
   await conn.transaction(async (tx) => {
     // Another instance may be on the same cart: whoever locks it first queues it
     const [cart] = await tx
@@ -98,7 +113,7 @@ async function queueOne(cartId: string, conn: Conn) {
     if (!cart?.email) return
     const [row] = await tx.select().from(shops).where(eq(shops.id, cart.shopId))
     if (!row) return
-    const base = { shopId: cart.shopId, notification: 'abandoned_cart' as const, cartId: cart.id, to: cart.email }
+    const base = { shopId: cart.shopId, notification: 'abandoned_cart' as const, cartId: cart.id, step, to: cart.email }
 
     // Not sent: recorded as such, so the cart isn't looked at again (and starves nothing behind it)
     const skip = async (reason: string) => {
@@ -112,16 +127,21 @@ async function queueOne(cartId: string, conn: Conn) {
     if (lines.length === 0) return skip('Nothing left in the cart')
     const shop = await withStorefrontUrl(row, tx)
     const cartEmail = cart.email
-    const [templates, [customer]] = await all(tx, [
+    const [templates, [customer], brand] = await all(tx, [
       () => templateRows(tx, cart.shopId, ['abandoned_cart', 'layout']),
       () =>
         tx
           .select({ name: customers.name })
           .from(customers)
           .where(and(eq(customers.shopId, cart.shopId), eq(customers.email, cartEmail))),
+      () => brandOf(cart.shopId, tx),
     ])
+    const locale = localeOf(shop.language)
     const scope = {
-      shop: shopScope(shop),
+      shop: shopScope(shop, brand),
+      locale,
+      // 1, 2 or 3: the default email words each reminder differently
+      reminder_number: step + 1,
       ...checkoutScope(
         { token: cart.token, firstName: customer?.name?.split(' ')[0] ?? null, lines },
         `${appUrl()}/unsubscribe/${unsubscribeToken(cart.shopId, cart.email)}`,
@@ -129,10 +149,10 @@ async function queueOne(cartId: string, conn: Conn) {
     }
     const email = await renderEmail(
       'abandoned_cart',
-      sourceOf('abandoned_cart', templates.get('abandoned_cart')),
-      sourceOf('layout', templates.get('layout')).body,
+      sourceOf('abandoned_cart', templates.get('abandoned_cart'), locale),
+      sourceOf('layout', templates.get('layout'), locale).body,
       scope,
-      { fallback: true },
+      { fallback: true, locale },
     )
     if (email.problem)
       log.warn({ notification: 'abandoned_cart', shopId: cart.shopId }, 'template problem: %s', email.problem.message)
@@ -145,15 +165,19 @@ async function queueOne(cartId: string, conn: Conn) {
 
 /** One pass: queues the reminders that are due. Returns how many carts it handled. */
 export async function queueDue(conn: Conn) {
-  const due = await dueCarts(conn)
-  for (const { id } of due) {
-    try {
-      await queueOne(id, conn)
-    } catch (error) {
-      log.error({ err: error, cartId: id }, 'abandoned cart failed')
+  let handled = 0
+  for (let step = 0; step < MAX_STEPS; step++) {
+    const due = await dueCarts(conn, step)
+    for (const { id } of due) {
+      try {
+        await queueOne(id, step, conn)
+      } catch (error) {
+        log.error({ err: error, cartId: id, step }, 'abandoned cart failed')
+      }
     }
+    handled += due.length
   }
-  return due.length
+  return handled
 }
 
 /**

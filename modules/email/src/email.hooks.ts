@@ -2,6 +2,11 @@
 // an order through the API has it (api/tests/hooks.test.ts checks the listener is there once everything is loaded).
 import { orderEvent } from '@shopnex/orders'
 import { notify } from './notifications'
+import { notifySms } from './sms'
 
-// Queues the emails an order event sends, inside the transaction that changed the order
-orderEvent.on('email.notifications', (conn, { shopId, event, load }) => notify(conn, shopId, event, load))
+// Queues the emails an order event sends, inside the transaction that changed the order; texts the customer too when an
+// SMS gateway is plugged in (off by default)
+orderEvent.on('email.notifications', async (conn, { shopId, event, load }) => {
+  await notify(conn, shopId, event, load)
+  await notifySms(conn, shopId, event, load)
+})

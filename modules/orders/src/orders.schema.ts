@@ -211,6 +211,8 @@ export const fulfillments = pgTable(
     trackingCompany: text('tracking_company'),
     trackingNumber: text('tracking_number'),
     trackingUrl: text('tracking_url'),
+    // SoftoChain: when the parcel reached the customer (staff mark it, or a carrier app reports it)
+    deliveredAt: timestamp('delivered_at'),
     createdAt: timestamp('created_at').notNull().defaultNow(),
   },
   (t) => [index('fulfillments_order_idx').on(t.orderId)],

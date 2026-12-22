@@ -21,7 +21,7 @@ describe('email manifest', () => {
       const schema = (await import(`${srcDir}${file}`)) as Record<string, unknown>
       for (const value of Object.values(schema)) if (is(value, PgTable)) exported.add(value)
     }
-    assert.equal(exported.size, 6)
+    assert.equal(exported.size, 7)
     assert.deepEqual(new Set(Object.values(emailModule.tables)), exported)
   })
 

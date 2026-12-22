@@ -1,0 +1,105 @@
+List-Unsubscribe:
+ <http://localhost:3000/unsubscribe/WyJkZWZhdWx0Iiwic2hvcHBlckBleGFtcGxlLnRlc3QiXQ.sXE6CRRoGzqCdhmJbObDXIwDhhAkgIv6Pkzi-dcJ8i0>
+List-Unsubscribe-Post: List-Unsubscribe=One-Click
+From: Dhaka Threads <orders@dhakathreads.example>
+To: shopper@example.test
+Reply-To: support@dhakathreads.example
+Subject: Last chance: your cart at Dhaka Threads
+Message-ID: <1740ff5e-7edd-6c22-eae6-10f2f9f28ed4@dhakathreads.example>
+Content-Transfer-Encoding: quoted-printable
+Date: Tue, 22 Dec 2026 13:52:25 +0000
+MIME-Version: 1.0
+Content-Type: text/html; charset=utf-8
+
+<!doctype html>
+<html lang=3D"en">
+<head>
+  <meta charset=3D"utf-8">
+  <meta name=3D"viewport" content=3D"width=3Ddevice-width, =
+initial-scale=3D1">
+  <meta name=3D"color-scheme" content=3D"light">
+  <title>Last chance: your cart at Dhaka Threads</title>
+</head>
+<body style=3D"margin:0;padding:0;background:#f4f4f5;font-family:-apple-sys=
+tem,BlinkMacSystemFont,'Segoe UI',Roboto,'Noto Sans Bengali',Helvetica,=
+Arial,sans-serif;color:#18181b;">
+  <table role=3D"presentation" =
+width=3D"100%" cellpadding=3D"0" cellspacing=3D"0" style=3D"background:#f4f=
+4f5;padding:24px 12px;">
+    <tr>
+      <td align=3D"center">
+        <table role=3D"presentation" width=3D"100%" cellpadding=3D"0" =
+cellspacing=3D"0" style=3D"max-width:560px;background:#ffffff;border-radius=
+:8px;text-align:left;border-top:4px solid #0a7d4f;">
+          <tr>
+            <td style=3D"padding:24px 24px;border-bottom:1px solid =
+#e4e4e7;">
+              <img src=3D"logo.svg" alt=3D"Dhaka Threads" =
+height=3D"40" style=3D"display:block;height:40px;width:auto;max-width:100%;=
+">
+            </td>
+          </tr>
+          <tr>
+            <td style=3D"padding:28px 24px;font-size:15px;line-height:1.=
+6;">
+              <h1 style=3D"font-size:22px;margin:0 0 8px;">Last chance=
+ to complete your order</h1>
+<p style=3D"margin:0 0 24px;">Hi, this is our =
+last reminder about your cart at Dhaka Threads. Complete your order before =
+the items sell out.</p>
+
+<table role=3D"presentation" width=3D"100%" =
+cellpadding=3D"0" cellspacing=3D"0" style=3D"border-collapse:collapse;margi=
+n:0 0 16px;">
+ =20
+  <tr>
+    <td style=3D"padding:10px 0;border-bottom:1px=
+ solid #e4e4e7;vertical-align:middle;">
+     =20
+      Linen shirt =C3=97 2
+    </td>
+    <td align=3D"right" style=3D"padding:10px 0;border-bottom:1px=
+ solid #e4e4e7;vertical-align:middle;white-space:nowrap;">BDT=C2=A050.=
+00</td>
+  </tr>
+ =20
+  <tr>
+    <td style=3D"padding:10px =
+0;border-bottom:1px solid #e4e4e7;vertical-align:middle;">
+     =20
+      Linen shirt =C3=97 2
+    </td>
+    <td align=3D"right" =
+style=3D"padding:10px 0;border-bottom:1px solid #e4e4e7;vertical-align:midd=
+le;white-space:nowrap;">BDT=C2=A050.00</td>
+  </tr>
+ =20
+</table>
+
+<p style=3D"margin:0 0 24px;"><a href=3D"http://localhost:3000/checkout/t-m=
+xyrjovx1" style=3D"display:inline-block;background:#0a7d4f;color:#ffffff;te=
+xt-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;">Co=
+mplete your order</a></p>
+
+<p style=3D"margin:0;color:#71717a;font-size:12p=
+x;">
+  You're getting this because you started a checkout at Dhaka Threads.
+  <a href=3D"http://localhost:3000/unsubscribe/WyJkZWZhdWx0Iiwic2hvcHBlckBl=
+eGFtcGxlLnRlc3QiXQ.sXE6CRRoGzqCdhmJbObDXIwDhhAkgIv6Pkzi-dcJ8i0" =
+style=3D"color:#71717a;">Unsubscribe</a>
+</p>
+
+            </td>
+          </tr>
+        </table>
+        <p style=3D"font-size:12px;color:#=
+71717a;margin:16px 0 0;">
+          Dhaka Threads =C2=B7 <a =
+href=3D"https://dhakathreads.example" style=3D"color:#71717a;">dhakathreads=
+.example</a>
+        </p>
+      </td>
+    </tr>
+  </table>
+</body>
+</html>
