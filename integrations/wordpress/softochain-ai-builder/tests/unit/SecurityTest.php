@@ -34,7 +34,7 @@ class SecurityTest extends Base {
 	}
 	public function test_daily_limit_enforced() {
 		Settings::update( array( 'daily_limit' => 2 ) );
-		delete_option( 'softochain_aib_usage' );
+		SoftoChain\AIBuilder\Usage_Limiter::clear_all();
 		$this->assertNotWPError( SoftoChain\AIBuilder\Plan_Generator::generate( $this->brief() ) );
 		$this->assertNotWPError( SoftoChain\AIBuilder\Plan_Generator::generate( $this->brief() ) );
 		$r = SoftoChain\AIBuilder\Plan_Generator::generate( $this->brief() );

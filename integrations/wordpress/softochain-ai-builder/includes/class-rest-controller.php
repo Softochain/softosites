@@ -44,6 +44,8 @@ class Rest_Controller {
 		$r( '/plan/generate', \WP_REST_Server::CREATABLE, array( __CLASS__, 'generate' ), $admin );
 		$r( '/plan/validate', \WP_REST_Server::CREATABLE, array( __CLASS__, 'validate' ), $admin );
 		$r( '/site/build', \WP_REST_Server::CREATABLE, array( __CLASS__, 'build' ), $admin );
+		$r( '/jobs', \WP_REST_Server::CREATABLE, array( __CLASS__, 'job_create' ), $admin );
+		$r( '/jobs/(?P<id>[a-z0-9]{16})', \WP_REST_Server::READABLE, array( __CLASS__, 'job_get' ), $admin );
 		$r( '/usage', \WP_REST_Server::READABLE, array( __CLASS__, 'usage' ), $admin );
 		$r( '/history', \WP_REST_Server::READABLE, array( __CLASS__, 'history' ), $admin );
 		$r( '/history/preview', \WP_REST_Server::READABLE, array( __CLASS__, 'history_preview' ), $admin );
@@ -180,6 +182,35 @@ class Rest_Controller {
 	}
 
 	/**
+	 * Queue a generate or build job that runs in the background.
+	 *
+	 * @param \WP_REST_Request $req Request: kind (generate|build) and input (same body as the synchronous call).
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function job_create( \WP_REST_Request $req ) {
+		$body = $req->get_json_params();
+		$body = is_array( $body ) ? $body : array();
+		$res  = Jobs::create( isset( $body['kind'] ) ? (string) $body['kind'] : '', isset( $body['input'] ) && is_array( $body['input'] ) ? $body['input'] : array() );
+		if ( is_wp_error( $res ) ) {
+			return $res;
+		}
+		$resp = rest_ensure_response( $res );
+		$resp->set_status( 202 );
+		return $resp;
+	}
+
+	/**
+	 * Job state.
+	 *
+	 * @param \WP_REST_Request $req Request.
+	 * @return \WP_REST_Response|\WP_Error
+	 */
+	public static function job_get( \WP_REST_Request $req ) {
+		$res = Jobs::get( (string) $req['id'] );
+		return is_wp_error( $res ) ? $res : rest_ensure_response( $res );
+	}
+
+	/**
 	 * Usage.
 	 *
 	 * @return \WP_REST_Response
@@ -256,6 +287,7 @@ class Rest_Controller {
 				array(
 					'max_entries' => (int) $req->get_param( 'max_entries' ),
 					'max_mb'      => (int) $req->get_param( 'max_mb' ),
+					'max_days'    => null === $req->get_param( 'max_days' ) ? (int) ( History::settings()['max_days'] ?? 90 ) : (int) $req->get_param( 'max_days' ),
 				),
 				false
 			);

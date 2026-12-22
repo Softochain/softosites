@@ -88,10 +88,10 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 					$kids[] = $this->widget(
 						'heading',
 						array(
-							'title'        => $k['text'],
-							'header_size'  => 'h' . (int) $k['level'],
-							'align'        => 'center',
-							'title_color'  => $fg,
+							'title'       => $k['text'],
+							'header_size' => 'h' . (int) $k['level'],
+							'align'       => 'center',
+							'title_color' => $fg,
 						)
 					);
 					break;
@@ -136,14 +136,27 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 					foreach ( $k['items'] as $c ) {
 						$cards[] = $this->box(
 							array(
-								'content_width'    => 'full',
-								'flex_direction'   => 'column',
+								'content_width'         => 'full',
+								'flex_direction'        => 'column',
 								'background_background' => 'classic',
-								'background_color' => '#ffffff',
-								'padding'          => array( 'unit' => 'px', 'top' => '24', 'right' => '24', 'bottom' => '24', 'left' => '24', 'isLinked' => true ),
+								'background_color'      => '#ffffff',
+								'padding'               => array(
+									'unit'     => 'px',
+									'top'      => '24',
+									'right'    => '24',
+									'bottom'   => '24',
+									'left'     => '24',
+									'isLinked' => true,
+								),
 							),
 							array(
-								$this->widget( 'heading', array( 'title' => $c['title'], 'header_size' => 'h3' ) ),
+								$this->widget(
+									'heading',
+									array(
+										'title'       => $c['title'],
+										'header_size' => 'h3',
+									)
+								),
 								$this->widget( 'text-editor', array( 'editor' => '<p>' . esc_html( $c['text'] ) . '</p>' ) ),
 							)
 						);
@@ -153,7 +166,13 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 							'content_width'  => 'full',
 							'flex_direction' => 'row',
 							'flex_wrap'      => 'wrap',
-							'flex_gap'       => array( 'unit' => 'px', 'size' => 24, 'column' => '24', 'row' => '24', 'isLinked' => true ),
+							'flex_gap'       => array(
+								'unit'     => 'px',
+								'size'     => 24,
+								'column'   => '24',
+								'row'      => '24',
+								'isLinked' => true,
+							),
 						),
 						$cards
 					);
@@ -163,7 +182,14 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 		$settings = array(
 			'content_width'  => 'boxed',
 			'flex_direction' => 'column',
-			'padding'        => array( 'unit' => 'px', 'top' => '64', 'right' => '24', 'bottom' => '64', 'left' => '24', 'isLinked' => false ),
+			'padding'        => array(
+				'unit'     => 'px',
+				'top'      => '64',
+				'right'    => '24',
+				'bottom'   => '64',
+				'left'     => '24',
+				'isLinked' => false,
+			),
 		);
 		if ( '' !== $bgc ) {
 			$settings['background_background'] = 'classic';

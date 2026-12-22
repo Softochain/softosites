@@ -206,6 +206,7 @@ class Admin {
 				'retention'       => __( 'Retention', 'softochain-ai-builder' ),
 				'keepSteps'       => __( 'Keep up to this many steps:', 'softochain-ai-builder' ),
 				'diskLimit'       => __( 'Disk limit (MB):', 'softochain-ai-builder' ),
+				'keepDays'        => __( 'Delete steps older than (days, 0 = never):', 'softochain-ai-builder' ),
 				'addonsTitle'     => __( 'Add-ons', 'softochain-ai-builder' ),
 				'addonsText'      => __( 'This plugin builds with Gutenberg. Other builders are provided by add-ons through the softochain_aib_builders filter.', 'softochain-ai-builder' ),
 				'available'       => __( 'Available', 'softochain-ai-builder' ),

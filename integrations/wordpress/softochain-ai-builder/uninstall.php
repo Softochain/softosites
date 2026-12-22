@@ -12,13 +12,15 @@ foreach ( array( 'softochain_aib_settings', 'softochain_aib_usage', 'softochain_
 	delete_option( $softochain_aib_option );
 }
 delete_transient( 'softochain_aib_redirect' );
+global $wpdb;
+$wpdb->query( $wpdb->prepare( "DELETE FROM {$wpdb->options} WHERE option_name LIKE %s", $wpdb->esc_like( 'softochain_aib_usage_' ) . '%' ) ); // phpcs:ignore WordPress.DB.DirectDatabaseQuery
 
 // The history folders hold copies of earlier content (and database snapshots) for Undo: remove them with the plugin.
 // Only folders the plugin itself names are deleted: the old uploads folder, the random-suffix uploads folder and
 // the private store recorded in the storage option.
-$softochain_aib_up      = wp_upload_dir( null, false );
-$softochain_aib_dirs    = array( trailingslashit( $softochain_aib_up['basedir'] ) . 'softochain-ai-builder' );
-$softochain_aib_suffix  = get_option( 'softochain_aib_history_suffix' );
+$softochain_aib_up     = wp_upload_dir( null, false );
+$softochain_aib_dirs   = array( trailingslashit( $softochain_aib_up['basedir'] ) . 'softochain-ai-builder' );
+$softochain_aib_suffix = get_option( 'softochain_aib_history_suffix' );
 if ( is_string( $softochain_aib_suffix ) && preg_match( '/^[a-z0-9]{8,64}$/', $softochain_aib_suffix ) ) {
 	$softochain_aib_dirs[] = trailingslashit( $softochain_aib_up['basedir'] ) . 'softochain-ai-builder-' . $softochain_aib_suffix;
 }

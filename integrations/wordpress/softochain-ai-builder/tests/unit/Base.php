@@ -5,6 +5,7 @@ abstract class Base extends TestCase {
 	private $saved = array();
 	protected function set_up() {
 		parent::set_up();
+		SoftoChain\AIBuilder\Usage_Limiter::clear_all();
 		foreach ( array( 'softochain_aib_settings', 'softochain_aib_usage' ) as $o ) {
 			$this->saved[ $o ] = get_option( $o, null );
 		}
@@ -12,6 +13,7 @@ abstract class Base extends TestCase {
 		wp_set_current_user( $admin[0]->ID );
 	}
 	protected function tear_down() {
+		SoftoChain\AIBuilder\Usage_Limiter::clear_all();
 		foreach ( $this->saved as $o => $v ) {
 			null === $v ? delete_option( $o ) : update_option( $o, $v );
 		}
