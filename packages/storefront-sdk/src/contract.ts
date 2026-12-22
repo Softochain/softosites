@@ -410,6 +410,9 @@ export const storefrontContract = {
           city: z.string().trim().max(100).optional(),
           zip: z.string().trim().max(20).optional(),
           address1: z.string().trim().max(200).optional(),
+          /** SoftoChain: the Bangladeshi district and thana picked (countryCode BD), for shipping zones */
+          districtId: z.string().max(20).optional(),
+          thanaId: z.string().max(60).optional(),
           /** A gift card code: the cost then shows what it pays and what is left to pay */
           giftCardCode: z.string().trim().max(40).optional(),
         }),
@@ -437,7 +440,11 @@ export const storefrontContract = {
       .input(
         z.object({
           cartId: z.string(),
-          email: z.email(),
+          /**
+           * SoftoChain: optional when shipping to Bangladesh (the phone, a BD mobile 01XXXXXXXXX, is then required);
+           * required elsewhere
+           */
+          email: z.email().optional(),
           name: z.string().min(1).max(200).optional(),
           phone: z.string().trim().max(40).optional(),
           shippingAddress: MailingAddressInput.optional(),
@@ -454,6 +461,8 @@ export const storefrontContract = {
           note: z.string().trim().max(1000).optional(),
           /** Pays what it can of the order; the payment method takes the rest. A code that can't be used refuses the order. */
           giftCardCode: z.string().trim().max(40).optional(),
+          /** SoftoChain: place it even though the same contact ordered the same items minutes ago */
+          allowDuplicate: z.boolean().optional(),
         }),
       )
       .errors({ ...cartErrors, EMPTY_CART })

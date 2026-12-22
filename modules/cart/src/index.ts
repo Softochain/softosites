@@ -7,6 +7,9 @@ export type { CheckoutInput } from './checkout'
 export { CartError, type CartErrorCode, type CartErrorData } from './cart.errors'
 export * as checkoutSettings from './checkout-settings'
 export * as carrierService from './carrier-services'
+// SoftoChain: Bangladesh shipping zones (landing-page order forms quote with zoneService.quote)
+export * as zoneService from './shipping-zones'
+export type { BuyerContact } from './checkout'
 export type { ShippingRateInput } from './checkout-settings'
 export {
   CART_STATUSES,
@@ -15,4 +18,5 @@ export {
   type CartStatus,
   type CarrierService,
   type ShippingRate,
+  type ShippingZone,
 } from './cart.schema'

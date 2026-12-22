@@ -84,6 +84,8 @@ export const productVariants = pgTable(
     inventoryQuantity: integer('inventory_quantity'),
     // Optional per-variant image (URL, usually one of the product's images)
     imageUrl: text('image_url'),
+    // SoftoChain: parcel weight for weight-tiered shipping zones (NULL = unknown, the zone's flat price applies)
+    weightGrams: integer('weight_grams'),
     position: integer('position').notNull().default(0),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),

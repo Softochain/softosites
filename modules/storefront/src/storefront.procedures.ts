@@ -59,6 +59,11 @@ function fromCart(error: CartError) {
     case 'PICKUP_POINT_REQUIRED':
     case 'CHECKOUT_FIELD_REQUIRED':
     case 'GIFT_CARD_NOT_APPLICABLE':
+    case 'CONTACT_REQUIRED':
+    case 'INVALID_PHONE':
+    case 'INVALID_EMAIL':
+    case 'INVALID_ADDRESS':
+    case 'DUPLICATE_ORDER':
       return badRequest(error)
   }
 }

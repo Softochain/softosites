@@ -118,6 +118,7 @@ describe('what the buyer can choose', () => {
     assert.deepEqual(await checkoutService.options(SHOP, 1000, db), {
       fields: { phone: 'optional', company: 'optional', address2: 'optional' },
       liveRates: false,
+      shippingNote: null,
       shippingRates: [],
       paymentMethods: [],
     })

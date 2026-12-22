@@ -10,7 +10,10 @@ import {
   carrierServiceOutput,
   shippingRateInput,
   shippingRateOutput,
+  shippingZoneInput,
+  shippingZoneOutput,
 } from './cart.contract'
+import * as zoneService from './shipping-zones'
 import * as carrierService from './carrier-services'
 import * as checkoutSettings from './checkout-settings'
 
@@ -47,6 +50,48 @@ export const shippingRates = {
     .handler(async ({ input, context }) =>
       found(await checkoutSettings.deleteShippingRate(context.shop.id, input.id, db)),
     ),
+}
+
+// SoftoChain: Settings → Shipping → Bangladesh zones (inside Dhaka, sub-areas, outside Dhaka, district overrides)
+const zoneErrors = async <T>(run: () => Promise<T>) => {
+  try {
+    return await run()
+  } catch (error) {
+    if (error instanceof zoneService.ZoneError) throw new ORPCError('BAD_REQUEST', { message: error.message })
+    throw error
+  }
+}
+
+export const shippingZones = {
+  list: shopManager
+    .route({ method: 'GET', path: '/admin/shipping-zones' })
+    .output(z.array(shippingZoneOutput))
+    .handler(({ context }) => zoneService.list(context.shop.id, {}, db)),
+  create: shopManager
+    .route({ method: 'POST', path: '/admin/shipping-zones' })
+    .output(shippingZoneOutput)
+    .input(shippingZoneInput)
+    .handler(({ input, context }) => zoneErrors(() => zoneService.create(context.shop.id, input, db))),
+  /** Adds the usual inside Dhaka / sub-area / outside Dhaka zones when the shop has none */
+  createDefaults: shopManager
+    .route({ method: 'POST', path: '/admin/shipping-zones/defaults' })
+    .output(z.array(shippingZoneOutput))
+    .handler(({ context }) => zoneService.createDefaults(context.shop.id, db)),
+  update: shopManager
+    .route({ method: 'PATCH', path: '/admin/shipping-zones/{id}' })
+    .output(shippingZoneOutput)
+    .input(id.extend(shippingZoneInput.partial().shape))
+    .handler(async ({ input: { id, ...patch }, context }) =>
+      found(await zoneErrors(() => zoneService.update(context.shop.id, id, patch, db))),
+    ),
+  delete: shopManager
+    .route({ method: 'DELETE', path: '/admin/shipping-zones/{id}' })
+    .output(z.object({ deleted: z.boolean() }))
+    .input(id)
+    .handler(async ({ input, context }) => {
+      if (!(await zoneService.remove(context.shop.id, input.id, db))) throw new ORPCError('NOT_FOUND')
+      return { deleted: true }
+    }),
 }
 
 // What staff and apps see of a service

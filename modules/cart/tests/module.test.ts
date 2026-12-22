@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict'
 import { readdirSync } from 'node:fs'
 import { describe, test } from 'node:test'
-import { fileURLToPath } from 'node:url'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { is } from 'drizzle-orm'
 import { PgTable } from 'drizzle-orm/pg-core'
 
@@ -18,16 +18,21 @@ describe('cart manifest', () => {
   test('tables lists every table the schema files export', async () => {
     const exported = new Set<unknown>()
     for (const file of readdirSync(srcDir).filter((f) => f.endsWith('.schema.ts'))) {
-      const schema = (await import(`${srcDir}${file}`)) as Record<string, unknown>
+      const schema = (await import(pathToFileURL(`${srcDir}${file}`).href)) as Record<string, unknown>
       for (const value of Object.values(schema)) if (is(value, PgTable)) exported.add(value)
     }
-    assert.equal(exported.size, 4)
+    assert.equal(exported.size, 5)
     assert.deepEqual(new Set(Object.values(cartModule.tables)), exported)
   })
 
   test('the name is the folder, and the route groups are the ones it was mounted with', () => {
     assert.equal(cartModule.name, 'cart')
-    assert.deepEqual(Object.keys(cartModule.router).sort(), ['carrierServices', 'carrierServicesApp', 'shippingRates'])
+    assert.deepEqual(Object.keys(cartModule.router).sort(), [
+      'carrierServices',
+      'carrierServicesApp',
+      'shippingRates',
+      'shippingZones',
+    ])
   })
 
   test('loading the module makes it listen to appUninstalled', () => {

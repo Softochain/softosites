@@ -304,6 +304,18 @@ export const MailingAddressInput = z.object({
   countryCode: z.string().regex(/^[A-Z]{2}$/, 'Use a 2-letter country code'),
   zip: z.string().trim().max(20).optional(),
   phone: z.string().trim().max(40).optional(),
+  /**
+   * SoftoChain: a Bangladeshi address picked from the bundled dataset (@shopnex/cart/bd). The ids are checked and the
+   * province, city and zip are filled from them; shipping zones price by district and thana.
+   */
+  bd: z
+    .object({
+      divisionId: z.string().max(20),
+      districtId: z.string().max(20),
+      thanaId: z.string().max(60).nullable().optional(),
+      area: z.string().trim().max(100).nullable().optional(),
+    })
+    .optional(),
 })
 
 // ── customer accounts ─────────────────────────────────────────────────────────
@@ -476,6 +488,11 @@ export const CheckoutOptions = z.object({
    * without a required one (CHECKOUT_FIELD_REQUIRED); hidden only means a checkout shouldn't ask for it.
    */
   fields: z.object({ phone: CheckoutFieldRule, company: CheckoutFieldRule, address2: CheckoutFieldRule }),
+  /** SoftoChain: for a BD address with a shipping zone, its delivery estimate and the spend left for free shipping */
+  shippingNote: z
+    .object({ estimate: z.string().nullable(), freeShippingGap: Money.nullable() })
+    .nullable()
+    .optional(),
 })
 
 // ── types ─────────────────────────────────────────────────────────────────────

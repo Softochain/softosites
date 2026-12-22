@@ -43,6 +43,8 @@ export type CustomerAddress = {
   zip: string | null
   countryCode: string
   phone: string | null
+  /** SoftoChain: the Bangladesh address picked from the bundled dataset (province = division, city = district) */
+  bd?: { divisionId: string; districtId: string; thanaId: string | null; area: string | null }
 }
 
 export type Customer = typeof customers.$inferSelect

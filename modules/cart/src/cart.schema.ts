@@ -1,6 +1,7 @@
 // What a buyer is putting in, and what a shop offers at checkout. Carts point at orders, customers, channels and variants; shipping rates
 // and carrier services point at nothing but the shop and the app.
 // email_deliveries (in @shopnex/email) points at carts, so email sits above this module.
+import { sql } from 'drizzle-orm'
 import { boolean, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { apps, shops } from '@shopnex/core/schema'
 import { orders } from '@shopnex/orders/schema'
@@ -8,6 +9,7 @@ import { customers } from '@shopnex/customers/schema'
 import { productVariants } from '@shopnex/catalog/schema'
 import { channels } from '@shopnex/channels/schema'
 import { type CustomFieldValues } from '@shopnex/custom-fields/schema'
+import type { WeightTier } from './bd/zones'
 
 export const CART_STATUSES = ['active', 'completed'] as const
 export type CartStatus = (typeof CART_STATUSES)[number]
@@ -37,11 +39,21 @@ export const carts = pgTable(
     language: text('language'),
     // Values for the shop's order custom fields, set by the theme (a pickup point, a gift message); copied to the order at checkout
     customFields: jsonb('custom_fields').$type<CustomFieldValues>().notNull().default({}),
+    // SoftoChain: hash of the buyer's contact and the lines, set when the cart becomes an order, to catch the same
+    // order placed twice in a row (double taps, a reload, a second tab)
+    checkoutFingerprint: text('checkout_fingerprint'),
+    completedAt: timestamp('completed_at'),
     expiresAt: timestamp('expires_at').notNull(),
     createdAt: timestamp('created_at').notNull().defaultNow(),
     updatedAt: timestamp('updated_at').notNull().defaultNow(),
   },
-  (t) => [index('carts_shop_idx').on(t.shopId), index('carts_status_updated_idx').on(t.status, t.updatedAt)],
+  (t) => [
+    index('carts_shop_idx').on(t.shopId),
+    index('carts_status_updated_idx').on(t.status, t.updatedAt),
+    index('carts_shop_fingerprint_idx')
+      .on(t.shopId, t.checkoutFingerprint, t.completedAt)
+      .where(sql`${t.checkoutFingerprint} is not null`),
+  ],
 )
 
 export const cartLines = pgTable(
@@ -109,5 +121,35 @@ export const carrierServices = pgTable(
   (t) => [uniqueIndex('carrier_services_shop_app_idx').on(t.shopId, t.appId)],
 )
 
+// SoftoChain: Bangladesh shipping zones (inside Dhaka, sub-areas, outside Dhaka, per-district overrides). A zone covers
+// thanas and districts, or is the fallback for every other BD address; it prices by weight tiers with a free-shipping
+// threshold and says how long delivery takes. Matching and pricing live in ./bd/zones.ts.
+export const shippingZones = pgTable(
+  'shipping_zones',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    name: text('name').notNull(),
+    districtIds: jsonb('district_ids').$type<string[]>().notNull().default([]),
+    thanaIds: jsonb('thana_ids').$type<string[]>().notNull().default([]),
+    fallback: boolean('fallback').notNull().default(false),
+    priceCents: integer('price_cents').notNull(),
+    weightTiers: jsonb('weight_tiers').$type<WeightTier[]>().notNull().default([]),
+    extraPerKgCents: integer('extra_per_kg_cents').notNull().default(0),
+    freeAboveCents: integer('free_above_cents'),
+    minDays: integer('min_days'),
+    maxDays: integer('max_days'),
+    estimateText: text('estimate_text'),
+    active: boolean('active').notNull().default(true),
+    position: integer('position').notNull().default(0),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('shipping_zones_shop_idx').on(t.shopId, t.position)],
+)
+
+export type ShippingZone = typeof shippingZones.$inferSelect
 export type ShippingRate = typeof shippingRates.$inferSelect
 export type CarrierService = typeof carrierServices.$inferSelect

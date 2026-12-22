@@ -399,6 +399,7 @@ export const storefrontRouter = storefront.router({
             city: input.city,
             zip: input.zip,
             address1: input.address1,
+            bd: input.districtId || input.thanaId ? { districtId: input.districtId, thanaId: input.thanaId } : null,
           }
         : undefined
       const [options, cost] = await Promise.all([
@@ -432,6 +433,13 @@ export const storefrontRouter = storefront.router({
         })),
         paymentMethods: options.paymentMethods,
         fields: options.fields,
+        shippingNote: options.shippingNote && {
+          estimate: options.shippingNote.estimate,
+          freeShippingGap:
+            options.shippingNote.freeShippingGapCents == null
+              ? null
+              : money(options.shippingNote.freeShippingGapCents, cart.currency),
+        },
       }
     }),
     pickupPoints: storefront.checkout.pickupPoints.handler(async ({ input, context }) => {
