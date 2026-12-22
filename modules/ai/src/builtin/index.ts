@@ -9,6 +9,10 @@ import type { AiRunRequest, AiRunResponse } from '@shopnex/marketplace-sdk/ai'
 import { AiError } from '../ai.errors'
 import { aiSettings } from '../ai.schema'
 import type { Settings } from './prompts'
+import { platformAi } from '../platform/gateway'
+
+/** What a shop sees as its provider when SoftoSites AI answers (kept here so ./platform loads only on use) */
+export const PLATFORM_NAME = 'SoftoSites AI'
 
 export { GenerationError } from './prompts'
 
@@ -92,10 +96,17 @@ export async function turnOff(shopId: string, conn: Conn) {
   return getSettings(shopId, conn)
 }
 
-/** The shop's built-in provider, ready to run; null when it's off */
+/**
+ * The shop's built-in provider, ready to run; null when it's off. A shop that never set up a key of its own gets
+ * SoftoSites AI (the platform's key pool) when this server has one; a shop that turned its own AI off gets nothing.
+ */
 export async function active(shopId: string, conn: Conn) {
   const row = await settingsRow(shopId, conn)
-  if (!row?.enabled) return null
+  if (!row) {
+    if (!platformAi().configured) return null
+    return { name: PLATFORM_NAME, run: async (request: AiRunRequest) => (await import('./platform')).run(request) }
+  }
+  if (!row.enabled) return null
   const settings: Settings = { provider: row.provider, model: row.model, brandVoice: row.brandVoice }
   return {
     name: PROVIDERS[row.provider].name,

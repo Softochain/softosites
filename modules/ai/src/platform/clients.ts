@@ -1,0 +1,131 @@
+// The two platform providers, called over plain HTTPS (no SDK): Gemini's generateContent and Groq's OpenAI-compatible
+// chat completions. Both are asked for JSON; the caller checks it against the capability's schema. A failure comes back
+// as a ProviderError the pool can act on. Error text from a provider is cut short and never contains our key (the key
+// goes in a header, not the URL).
+import type { FailureKind, PlatformProvider } from './pool'
+
+export type FetchLike = (url: string, init: RequestInit) => Promise<Response>
+
+export interface ChatRequest {
+  system: string
+  text: string
+  maxTokens: number
+  /** Ask for a JSON object */
+  json: boolean
+}
+
+export interface ChatResult {
+  text: string
+  model: string
+  inputTokens?: number
+  outputTokens?: number
+}
+
+export class ProviderError extends Error {
+  constructor(
+    readonly provider: PlatformProvider,
+    readonly status: number,
+    /** null: not worth trying another key (a bad request fails the same everywhere) */
+    readonly kind: FailureKind | null,
+    message: string,
+    readonly retryAfterMs?: number,
+  ) {
+    super(message)
+  }
+}
+
+const TIMEOUT_MS = 55_000
+
+const retryAfter = (res: Response) => {
+  const value = res.headers.get('retry-after')
+  if (!value) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds)) return seconds * 1000
+  const at = Date.parse(value)
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined
+}
+
+/** Sorts an HTTP failure into what the pool does with the key */
+export function classify(status: number, body: string): FailureKind | null {
+  if (status === 429) {
+    // Gemini: RESOURCE_EXHAUSTED with a per-day quota; Groq: "tokens per day" / "requests per day"
+    return /per.?day|daily|quota|insufficient|billing|exceeded your current/i.test(body) ? 'quota_exhausted' : 'rate_limited'
+  }
+  if (status === 401 || status === 403) return 'auth'
+  if (status === 408) return 'timeout'
+  if (status >= 500) return 'server_error'
+  return null
+}
+
+async function send(provider: PlatformProvider, fetchFn: FetchLike, url: string, init: RequestInit) {
+  let res: Response
+  try {
+    res = await fetchFn(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) })
+  } catch (error) {
+    const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')
+    throw new ProviderError(provider, 0, timedOut ? 'timeout' : 'server_error', timedOut ? 'timed out' : 'network error')
+  }
+  const body = await res.text()
+  if (!res.ok) {
+    throw new ProviderError(provider, res.status, classify(res.status, body), `${provider} ${String(res.status)}: ${body.slice(0, 200)}`, retryAfter(res))
+  }
+  try {
+    return JSON.parse(body) as Record<string, unknown>
+  } catch {
+    throw new ProviderError(provider, res.status, 'server_error', `${provider} answered something other than JSON`)
+  }
+}
+
+export async function gemini(fetchFn: FetchLike, key: string, model: string, req: ChatRequest): Promise<ChatResult> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
+  const data = (await send('gemini', fetchFn, url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: req.system }] },
+      contents: [{ role: 'user', parts: [{ text: req.text }] }],
+      generationConfig: {
+        maxOutputTokens: req.maxTokens,
+        ...(req.json && { responseMimeType: 'application/json' }),
+      },
+    }),
+  })) as {
+    candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]
+    usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }
+    modelVersion?: string
+  }
+  const candidate = data.candidates?.[0]
+  const text = candidate?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
+  if (!text) throw new ProviderError('gemini', 200, null, `gemini returned no text (${candidate?.finishReason ?? 'no candidate'})`)
+  return {
+    text,
+    model: data.modelVersion ?? model,
+    inputTokens: data.usageMetadata?.promptTokenCount,
+    outputTokens: data.usageMetadata?.candidatesTokenCount,
+  }
+}
+
+export async function groq(fetchFn: FetchLike, key: string, model: string, req: ChatRequest): Promise<ChatResult> {
+  const data = (await send('groq', fetchFn, 'https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
+    body: JSON.stringify({
+      model,
+      max_tokens: req.maxTokens,
+      messages: [
+        { role: 'system', content: req.system },
+        { role: 'user', content: req.text },
+      ],
+      ...(req.json && { response_format: { type: 'json_object' } }),
+    }),
+  })) as {
+    choices?: { message?: { content?: string } }[]
+    usage?: { prompt_tokens?: number; completion_tokens?: number }
+    model?: string
+  }
+  const text = data.choices?.[0]?.message?.content ?? ''
+  if (!text) throw new ProviderError('groq', 200, null, 'groq returned no text')
+  return { text, model: data.model ?? model, inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens }
+}
+
+export const CLIENTS: Record<PlatformProvider, typeof gemini> = { gemini, groq }

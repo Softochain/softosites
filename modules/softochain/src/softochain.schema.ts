@@ -75,6 +75,9 @@ export const softochainUsage = pgTable(
     day: text('day').notNull(),
     aiBuilds: integer('ai_builds').notNull().default(0),
     aiEdits: integer('ai_edits').notNull().default(0),
+    /** Tokens the shop's AI runs used that day, for cost per shop */
+    aiInputTokens: integer('ai_input_tokens').notNull().default(0),
+    aiOutputTokens: integer('ai_output_tokens').notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.shopId, t.day] })],
 )
