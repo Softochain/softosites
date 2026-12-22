@@ -1,10 +1,11 @@
 // The shop lifecycle (A1), project-number slugs (A2) and the operations behind the provisioning API (A5). Every
 // function takes `conn` (the shared handle or a transaction) so a caller can run several in one transaction.
 import { randomUUID } from 'node:crypto'
-import { and, asc, desc, eq, gte, lt } from 'drizzle-orm'
+import { and, asc, desc, eq, gte, isNull, lt } from 'drizzle-orm'
+import { session } from '@shopnex/auth/schema'
 import { channelService } from '@shopnex/channels'
 import { seedDefaultMenu } from '@shopnex/content'
-import { shops, type Shop } from '@shopnex/core/schema'
+import { apiTokens, shops, type Shop } from '@shopnex/core/schema'
 import { db, type Conn } from '@shopnex/db'
 import { isSubdomainSlug, subdomainUrl, ROOT_DOMAIN, withStorefrontUrl } from '@shopnex/tenancy'
 import { shopDomains } from '@shopnex/tenancy/schema'
@@ -273,7 +274,10 @@ export async function unsuspend(shopId: string, now = new Date()): Promise<ShopV
   })
 }
 
-/** Soft delete: the storefront goes away, the data stays PURGE_AFTER_DAYS days */
+/**
+ * Soft delete: the storefront goes away, the data stays PURGE_AFTER_DAYS days. The admin and the token API refuse the shop
+ * (status-gate.ts); as well, its API tokens are revoked and the staff sessions working in it are signed out (H4).
+ */
 export async function terminate(shopId: string, now = new Date()): Promise<ShopView> {
   return db.transaction(async (tx) => {
     const { shop, sc } = await load(tx, shopId)
@@ -283,8 +287,20 @@ export async function terminate(shopId: string, now = new Date()): Promise<ShopV
       terminatedAt: now,
       purgeAfter: new Date(now.getTime() + PURGE_AFTER_DAYS * DAY),
     })
+    await revokeAccess(tx, shopId, now)
     return toView(tx, shop, next, now)
   })
+}
+
+/** Revokes every live API token of the shop and ends the staff sessions whose active shop it is */
+export async function revokeAccess(conn: Conn, shopId: string, now = new Date()) {
+  const tokens = await conn
+    .update(apiTokens)
+    .set({ revokedAt: now })
+    .where(and(eq(apiTokens.shopId, shopId), isNull(apiTokens.revokedAt)))
+    .returning({ id: apiTokens.id })
+  const sessions = await conn.delete(session).where(eq(session.activeOrganizationId, shopId)).returning({ id: session.id })
+  return { tokens: tokens.length, sessions: sessions.length }
 }
 
 export async function changePlan(shopId: string, planInput: string, now = new Date()): Promise<ShopView> {

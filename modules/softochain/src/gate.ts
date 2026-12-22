@@ -8,6 +8,7 @@ import { shopLimit, storefrontGate, type StorefrontRefusal } from '@shopnex/tena
 import { shopDomains, shopInvitations, shopMembers } from '@shopnex/tenancy/schema'
 import { SoftochainError } from './errors'
 import { registerFeatureGate } from './features'
+import { registerStatusGate } from './status-gate'
 import { LIMIT_LABEL, exceeds, limitsOf, type LimitedResource } from './plans'
 import { softochainShops } from './softochain.schema'
 
@@ -71,4 +72,6 @@ export function registerHooks() {
   shopLimit.on('softochain', (conn, payload) => assertWithinLimit(conn, payload))
   // Shop routes of a feature that is off answer 403 (admin) or 404 (storefront)
   registerFeatureGate(db)
+  // H4: suspended and ended shops are read-only in the admin and the token API, deleted ones are refused (403)
+  registerStatusGate(db)
 }

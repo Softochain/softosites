@@ -17,3 +17,6 @@ export const PURGE_AFTER_DAYS = 30
 export const serverIp = () => process.env.SOFTOCHAIN_SERVER_IP?.trim() || null
 /** Optional: Caddy sends ?token= with its on-demand TLS check */
 export const tlsAskToken = () => process.env.TLS_ASK_TOKEN?.trim() || null
+
+/** Where a customer pays or renews (FOSSBilling client area), named in the read-only and suspended messages */
+export const billingUrl = () => process.env.SOFTOCHAIN_BILLING_URL?.trim() || 'https://billing.softochain.com'
