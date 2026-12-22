@@ -76,7 +76,13 @@ class Admin {
 				$slug = isset( $_POST['slug'] ) ? sanitize_key( wp_unslash( $_POST['slug'] ) ) : '';
 				$m    = Generator::manifest( $slug );
 				if ( $m ) {
-					\SoftoChain\AIBuilder\Tools::run( 'set-generated-plugin', array( 'slug' => $slug, 'enabled' => empty( $m['enabled'] ) ) );
+					\SoftoChain\AIBuilder\Tools::run(
+						'set-generated-plugin',
+						array(
+							'slug'    => $slug,
+							'enabled' => empty( $m['enabled'] ),
+						)
+					);
 					$msg = __( 'Updated.', 'softochain-ai-builder-pro' );
 				}
 				break;
@@ -90,7 +96,15 @@ class Admin {
 				$msg = __( 'Safety guard re-installed.', 'softochain-ai-builder-pro' );
 				break;
 		}
-		wp_safe_redirect( add_query_arg( array( 'page' => self::SLUG, 'msg' => rawurlencode( $msg ) ), admin_url( 'admin.php' ) ) );
+		wp_safe_redirect(
+			add_query_arg(
+				array(
+					'page' => self::SLUG,
+					'msg'  => rawurlencode( $msg ),
+				),
+				admin_url( 'admin.php' )
+			)
+		);
 		exit;
 	}
 

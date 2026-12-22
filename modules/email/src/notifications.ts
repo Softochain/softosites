@@ -360,7 +360,8 @@ export async function renderEmail(
 // --- queueing (called by orders and payments, inside their transaction) ---
 
 const recipientsOf = async (conn: Conn, shopId: string, notification: Notification, order: OrderView) => {
-  if (notification !== 'staff_order') return order.email ? [order.email] : []
+  // Buyers who gave only a phone (landing pages) have a placeholder address on the reserved .invalid domain: nothing to send
+  if (notification !== 'staff_order') return order.email && !order.email.endsWith('.invalid') ? [order.email] : []
   const owners = await conn
     .select({ email: user.email })
     .from(shopMembers)

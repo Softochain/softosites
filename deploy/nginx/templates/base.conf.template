@@ -30,10 +30,14 @@ server {
     ssl_certificate_key @@CERT_DIR@@/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 50m;
+    add_header X-Cache-Status $upstream_cache_status always;
 
     # The tls/domains list is for the host's sync script (it talks to the container on loopback). Never public.
     location ^~ /api/tls/ { return 404; }
 
+    # The provisioning API is called only by FOSSBilling on this same server (M6). A second layer behind the HMAC
+    # signature: only these addresses may reach it (PROVISION_ALLOW_IPS in nginx.env); everyone else gets 403.
+@@PROVISION_ALLOW@@
     location ~ ^/(admin|_serverFn|api|checkout|assets|fonts)(/|$) {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
@@ -42,9 +46,12 @@ server {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
     }
+    # The storefront's purge endpoint is for ShopNex inside the container only
+    location ^~ /shopnex/cache/ { return 404; }
     location / {
         proxy_pass http://@@STOREFRONT_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
+        include @@CACHE_SNIPPET@@;
     }
 }
 
@@ -58,6 +65,7 @@ server {
     ssl_certificate_key @@CERT_DIR@@/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
     client_max_body_size 50m;
+    add_header X-Cache-Status $upstream_cache_status always;
 
     # The admin lives on the main host (same rule as deploy/Caddyfile.shops): no admin page on a shop's address.
     location ~ ^/(admin|site-admin)(/|$) {
@@ -76,8 +84,11 @@ server {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
     }
+    # The storefront's purge endpoint is for ShopNex inside the container only
+    location ^~ /shopnex/cache/ { return 404; }
     location / {
         proxy_pass http://@@STOREFRONT_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
+        include @@CACHE_SNIPPET@@;
     }
 }

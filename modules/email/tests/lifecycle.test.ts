@@ -80,7 +80,7 @@ describe('order emails, sent through SMTP', () => {
   test('payment received, shipped with its tracking number, delivered, refunded: one email each, in that order', async () => {
     const o = await fx.order()
     await event('order.paid', o)
-    const shipment = { id: 'f1', status: 'success', trackingCompany: 'Pathao', trackingNumber: 'PTH-778899', trackingUrl: 'https://track.example.test/PTH-778899', deliveredAt: null, createdAt: new Date(), items: [] }
+    const shipment = { id: 'f1', status: 'success', trackingCompany: 'Pathao', trackingNumber: 'PTH-778899', trackingUrl: 'https://track.example.test/PTH-778899', deliveredAt: null, createdAt: new Date(), items: [] } as unknown as View['fulfillments'][number]
     await event('order.fulfilled', o, { fulfillmentStatus: 'fulfilled', fulfillments: [shipment] } as Partial<View>)
     await event('order.delivered', o, { fulfillments: [{ ...shipment, deliveredAt: new Date() }] } as Partial<View>)
     await event('order.refunded', o, { financialStatus: 'refunded' } as Partial<View>)

@@ -15,6 +15,8 @@ import { router } from './router'
 import { createContext } from './orpc'
 import { assertRpcConfigured } from '@shopnex/rpc'
 import { softochainRoutes } from '@shopnex/softochain/routes'
+import { landingRoutes } from '@shopnex/landing/routes'
+import { visitorsRoutes } from '@shopnex/visitors/routes'
 import { log } from './log'
 
 const BASE = '/api'
@@ -111,7 +113,10 @@ const httpLog = createLogger('http')
 const requestLogger = logger((line) => {
   httpLog.info('%s', hideSecrets(line))
 })
-app.use((c, next) => (c.req.path === `${BASE}/v1/health` ? next() : requestLogger(c, next)))
+// Nor the visitor tracker's hits: one per page view on every storefront
+app.use((c, next) =>
+  c.req.path === `${BASE}/v1/health` || c.req.path === `${BASE}/visitors/hit` ? next() : requestLogger(c, next),
+)
 
 // --- uploaded files on the local disk (other storage providers serve their own URLs) ---
 // Before secureHeaders, whose same-origin resource policy would keep storefronts on other origins from
@@ -136,6 +141,10 @@ app.get('/files/:shopId/:name', async (c) => {
   })
 })
 
+// --- first-party visitor analytics: /api/visitors/hit (tracker beacons), /api/visitors/t.js (the tracker) ---
+// Before secureHeaders: the tracker script is loaded by storefront pages, which may be on another origin
+app.route('/', visitorsRoutes)
+
 app.use(secureHeaders())
 // Public REST API is callable from other origins (storefront, 3rd parties)
 app.use('/v1/*', cors())
@@ -149,13 +158,20 @@ app.on(['GET', 'POST'], '/auth/*', (c) => auth.handler(c.req.raw))
 // --- SoftoChain: /api/softochain (FOSSBilling provisioning), /api/sso/fossbilling, /api/tls/allowed ---
 app.route('/', softochainRoutes)
 
+// --- SoftoSites landing pages: /api/lp/{slug} (HTML) and /api/lp/{slug}/order (the one-step order form) ---
+app.route('/', landingRoutes)
+
 // --- oRPC: typed RPC for the TanStack admin ---
 app.use('/rpc/*', async (c, next) => {
   const { matched, response } = await rpcHandler.handle(c.req.raw, {
     prefix: `${BASE}/rpc`,
     context: createContext(c.req.raw.headers),
   })
-  if (matched) return c.newResponse(response.body, response)
+  if (matched) {
+    // a live stream (Admin → Visitors): nginx must pass each event on at once instead of buffering the response
+    if (response.headers.get('content-type')?.startsWith('text/event-stream')) response.headers.set('x-accel-buffering', 'no')
+    return c.newResponse(response.body, response)
+  }
   await next()
 })
 

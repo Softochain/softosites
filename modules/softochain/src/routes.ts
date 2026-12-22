@@ -10,7 +10,8 @@ import { Hono, type Context } from 'hono'
 import { db } from '@shopnex/db'
 import { createLogger } from '@shopnex/log'
 import { isDomainError } from '@shopnex/kit'
-import { NONCE_TTL_SECONDS, IDEMPOTENCY_LEASE_SECONDS, IDEMPOTENCY_TTL_SECONDS, TIMESTAMP_WINDOW_SECONDS, sharedSecret, tlsAskToken } from './config'
+import { NONCE_TTL_SECONDS, IDEMPOTENCY_LEASE_SECONDS, IDEMPOTENCY_TTL_SECONDS, TIMESTAMP_WINDOW_SECONDS, sharedSecrets, tlsAskToken } from './config'
+import { KEY_VERSION, verificationKeys } from './keys'
 import { attachDomain, detachDomain, domainStatus } from './domains'
 import { FieldError, SoftochainError, WIRE_CODE, type SoftochainErrorCode } from './errors'
 import { setPlatformFeature } from './features'
@@ -42,17 +43,24 @@ const STATUS_OF: Record<SoftochainErrorCode, number> = { VALIDATION_FAILED: 400,
 
 // ── signing: signature first (so strangers cannot fill the nonce table), then the nonce, then the body ─────────────
 async function verifySignature(c: Context, body: string): Promise<Response | null> {
-  const secret = sharedSecret()
-  if (!secret) return failure(c, 503, 'unavailable', 'The provisioning API is not configured')
+  if (!sharedSecrets().length) return failure(c, 503, 'unavailable', 'The provisioning API is not configured')
   const timestamp = c.req.header('x-sc-timestamp') ?? ''
   const nonce = c.req.header('x-sc-nonce') ?? ''
   const signature = c.req.header('x-sc-signature') ?? ''
   if (!/^\d{9,12}$/.test(timestamp) || !/^[0-9a-f]{32}$/.test(nonce) || !/^[0-9a-f]{64}$/.test(signature)) {
     return failure(c, 401, 'bad_signature')
   }
+  // L2: a module that says key version 2 signs with the derived API key; one that says nothing is an older module that
+  // signs with the raw secret (accepted only while legacy signatures are on). Current and next secret both count.
+  const version = c.req.header('x-sc-key-version')
+  if (version !== undefined && version !== KEY_VERSION) return failure(c, 401, 'bad_signature')
   const url = new URL(c.req.url)
-  const expected = sign(secret, { timestamp, nonce, method: c.req.method, path: url.pathname + url.search, body })
-  if (!safeEqualHex(expected, signature)) return failure(c, 401, 'bad_signature')
+  const keys = verificationKeys('api', { derivedOnly: version === KEY_VERSION }).filter((k) => k.legacy === (version === undefined))
+  const canonical = { timestamp, nonce, method: c.req.method, path: url.pathname + url.search, body }
+  let matched = false
+  for (const { key } of keys) if (safeEqualHex(sign(key, canonical), signature)) matched = true
+  if (!matched) return failure(c, 401, 'bad_signature')
+  if (version === undefined) log.warn('softochain api: request signed with the raw shared secret (update the FOSSBilling module, then set SOFTOCHAIN_LEGACY_SIGNATURES=off)')
   if (Math.abs(Date.now() / 1000 - Number(timestamp)) > TIMESTAMP_WINDOW_SECONDS) return failure(c, 401, 'stale_timestamp')
   const now = new Date()
   await db.delete(softochainNonces).where(lt(softochainNonces.expiresAt, now))
@@ -151,11 +159,19 @@ api.get('/softochain/health', (c) => c.json({ ok: true, version: API_VERSION }))
 
 api.post('/softochain/shops', (c) => respond(c, 201, () => lifecycle.createPreview(bodyOf(c) as unknown as lifecycle.CreatePreviewInput)))
 api.get('/softochain/shops/:id', (c) => respond(c, 200, () => lifecycle.getView(db, c.req.param('id'))))
+// Reconcile a create whose answer was lost (M3): the shop made for this FOSSBilling project number, or 404
+api.get('/softochain/shops/by-project/:no', (c) =>
+  respond(c, 200, () => {
+    const raw = c.req.param('no')
+    return lifecycle.getViewByProjectNo(db, /^\d{1,10}$/.test(raw) ? Number(raw) : -1)
+  }),
+)
 api.post('/softochain/shops/:id/claim', (c) => respond(c, 200, () => lifecycle.claim(c.req.param('id'), bodyOf(c).owner as never)))
 api.post('/softochain/shops/:id/activate', (c) => respond(c, 200, () => lifecycle.activate(c.req.param('id'), bodyOf(c) as unknown as lifecycle.ActivateInput)))
 api.post('/softochain/shops/:id/suspend', (c) => respond(c, 200, () => lifecycle.suspend(c.req.param('id'))))
 api.post('/softochain/shops/:id/unsuspend', (c) => respond(c, 200, () => lifecycle.unsuspend(c.req.param('id'))))
 api.post('/softochain/shops/:id/terminate', (c) => respond(c, 200, () => lifecycle.terminate(c.req.param('id'))))
+api.post('/softochain/shops/:id/restore', (c) => respond(c, 200, () => lifecycle.restore(c.req.param('id'))))
 api.post('/softochain/shops/:id/plan', (c) => respond(c, 200, () => lifecycle.changePlan(c.req.param('id'), String(bodyOf(c).plan ?? ''))))
 api.post('/softochain/shops/:id/extend-preview', (c) => respond(c, 200, () => lifecycle.extendPreview(c.req.param('id'), bodyOf(c).hours as number)))
 // Platform override of a feature (ecommerce on or off for this shop, null = back to the owner); data is never touched
@@ -209,11 +225,11 @@ const closedPage = () =>
   )
 
 api.get('/sso/fossbilling', async (c) => {
-  const secret = sharedSecret()
+  const keys = verificationKeys('sso')
   const token = c.req.query('token')
-  if (!secret || !token) return closedPage()
+  if (!keys.length || !token) return closedPage()
   try {
-    const { location, cookie } = await ssoLogin(secret, token, c.req.query('next') ?? null)
+    const { location, cookie } = await ssoLogin(keys, token, c.req.query('next') ?? null)
     return new Response(null, { status: 302, headers: { location, 'set-cookie': cookie, 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } })
   } catch (error) {
     if (!(error instanceof SsoError)) log.error({ err: error }, 'softochain sso failed')

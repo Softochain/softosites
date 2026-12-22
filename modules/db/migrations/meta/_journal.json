@@ -467,8 +467,29 @@
     {
       "idx": 66,
       "version": "7",
-      "when": 1797944751366,
-      "tag": "0066_customer_emails",
+      "when": 1797938256940,
+      "tag": "0066_softochain_indexes",
+      "breakpoints": true
+    },
+    {
+      "idx": 67,
+      "version": "7",
+      "when": 1797939176296,
+      "tag": "0067_visitors",
+      "breakpoints": true
+    },
+    {
+      "idx": 68,
+      "version": "7",
+      "when": 1797947462671,
+      "tag": "0068_landing_pages",
+      "breakpoints": true
+    },
+    {
+      "idx": 69,
+      "version": "7",
+      "when": 1797949056535,
+      "tag": "0069_customer_emails",
       "breakpoints": true
     }
   ]

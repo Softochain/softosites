@@ -18,7 +18,7 @@ defined( 'ABSPATH' ) || exit;
 class Guard {
 
 	const FILE    = '0-softochain-aib-guard.php';
-	const VERSION = '1.1.0';
+	const VERSION = '1.2.0';
 	const KEY_OPT = 'softochain_aibp_recovery_key';
 
 	/**
@@ -107,13 +107,14 @@ class Guard {
 	}
 
 	/**
-	 * Recovery URL (shown to the owner; keep it private).
+	 * Recovery URL (shown to the owner; keep it private). The key sits after the "#", which browsers never send
+	 * to the server, so it does not reach access logs; the page posts it in the request body.
 	 *
 	 * @return string
 	 */
 	public static function recovery_url() {
 		$key = (string) get_option( self::KEY_OPT, '' );
-		return '' === $key ? '' : add_query_arg( 'scaib_recover', $key, home_url( '/' ) );
+		return '' === $key ? '' : add_query_arg( 'scaib_recover', '1', home_url( '/' ) ) . '#' . $key;
 	}
 
 	/**

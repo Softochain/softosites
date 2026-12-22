@@ -209,6 +209,7 @@ final class ServiceEventsTest extends SitesTestCase
     public function testSchemaUpgradeAddsTheNewColumnsToAnOldInstall(): void
     {
         $this->db->execute('DROP TABLE sites_job');
+        $this->db->execute('DELETE FROM sites_meta');
         $this->db->execute('CREATE TABLE sites_job (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, action TEXT NOT NULL, payload TEXT, status TEXT NOT NULL DEFAULT \'pending\', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, next_attempt_at TEXT, created_at TEXT, updated_at TEXT)');
 
         self::assertTrue($this->service->update());
@@ -350,7 +351,7 @@ final class ServiceEventsTest extends SitesTestCase
         [, $orderId] = $this->paidProject();
         $this->db->execute('DROP TABLE sites_project');
 
-        foreach (['onAfterAdminOrderActivate', 'onAfterAdminOrderSuspend', 'onAfterAdminOrderUnsuspend', 'onAfterAdminOrderCancel'] as $hook) {
+        foreach (['onAfterAdminOrderActivate', 'onAfterAdminOrderSuspend', 'onAfterAdminOrderUnsuspend', 'onAfterAdminOrderCancel', 'onAfterAdminOrderDelete', 'onAfterAdminOrderUncancel', 'onAfterAdminOrderRenew'] as $hook) {
             $this->fireOrderEvent($hook, $orderId);
         }
         Service::onBeforeAdminCronRun(new \Box_Event($this->di, []));
@@ -407,5 +408,56 @@ final class ServiceEventsTest extends SitesTestCase
         $this->now += 90 * 86400;
         $this->service->runCron();
         self::assertSame('live', $this->project($id)['status']);
+    }
+
+    public function testM7CronPrunesOldJobsUsageAndCountersAndHidesLongExpiredPreviews(): void
+    {
+        $now = $this->now;
+        $at = fn (int $days): string => gmdate('Y-m-d H:i:s', $now + $days * 86400);
+        $insertJob = function (string $status, int $daysAgo) use ($at): int {
+            $this->db->execute(
+                "INSERT INTO sites_job (project_id, action, status, attempts, next_attempt_at, created_at, updated_at) VALUES (1, 'activate', :s, 1, :t, :t, :t)",
+                ['s' => $status, 't' => $at(-$daysAgo)]
+            );
+
+            return (int) $this->db->lastInsertId();
+        };
+        $oldDone = $insertJob('done', 31);
+        $oldSuperseded = $insertJob('superseded', 40);
+        $recentDone = $insertJob('done', 5);
+        $failed60 = $insertJob('failed', 60);
+        $failed100 = $insertJob('failed', 100);
+        $pendingOld = $insertJob('pending', 200);
+
+        $this->db->execute("INSERT INTO sites_usage (project_id, day, ai_builds, ai_edits) VALUES (1, :old, 1, 1), (1, :new, 1, 1)", [
+            'old' => gmdate('Y-m-d', $now - 401 * 86400),
+            'new' => gmdate('Y-m-d', $now - 10 * 86400),
+        ]);
+        $this->db->execute("INSERT INTO sites_rate (bucket, period, hits) VALUES ('guest:x', :old, 3), ('guest:x', :today, 1)", [
+            'old' => gmdate('Y-m-d', $now - 3 * 86400),
+            'today' => gmdate('Y-m-d', $now),
+        ]);
+
+        $old = $this->create();
+        $young = $this->create();
+        $this->db->execute("UPDATE sites_project SET status = 'expired', preview_expires_at = :t WHERE id = :id", ['t' => $at(-15), 'id' => $old['id']]);
+        $this->db->execute("UPDATE sites_project SET status = 'expired', preview_expires_at = :t WHERE id = :id", ['t' => $at(-13), 'id' => $young['id']]);
+
+        $stats = $this->service->runCron();
+        self::assertSame(6, $stats['pruned']);
+
+        $jobs = array_map('intval', array_column($this->db->fetchAll('SELECT id FROM sites_job ORDER BY id'), 'id'));
+        foreach ([$oldDone, $oldSuperseded, $failed100] as $gone) {
+            self::assertNotContains($gone, $jobs);
+        }
+        foreach ([$recentDone, $failed60, $pendingOld] as $kept) {
+            self::assertContains($kept, $jobs);
+        }
+        self::assertSame(1, (int) $this->db->fetchOne('SELECT COUNT(*) FROM sites_usage WHERE project_id = 1'));
+        self::assertSame(1, (int) $this->db->fetchOne("SELECT COUNT(*) FROM sites_rate WHERE bucket = 'guest:x'"));
+        self::assertSame('deleted', $this->project((int) $old['id'])['status']);
+        self::assertSame('expired', $this->project((int) $young['id'])['status']);
+
+        self::assertSame(0, $this->service->runCron()['pruned'], 'a second run finds nothing');
     }
 }

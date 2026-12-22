@@ -15,7 +15,8 @@ Every request carries:
 |---|---|
 | `X-SC-Timestamp` | Unix seconds (UTC). ShopNex rejects if `abs(now - ts) > 300` |
 | `X-SC-Nonce` | 32 hex chars, random per request. ShopNex remembers nonces for 10 minutes and rejects repeats (replay) |
-| `X-SC-Signature` | lowercase hex of `HMAC_SHA256(secret, canonical)` |
+| `X-SC-Key-Version` | `2`: the signature uses the derived API key below (L2, 2026-12-22) |
+| `X-SC-Signature` | lowercase hex of `HMAC_SHA256(api_key, canonical)` |
 | `Content-Type` | `application/json` (for requests with a body) |
 | `Idempotency-Key` | Required on every `POST`/`DELETE`; a repeat with the same key returns the first response (24 h) |
 
@@ -28,9 +29,25 @@ canonical = timestamp + "\n" + nonce + "\n" + METHOD + "\n" + path + "\n" + sha2
   `sha256_hex("")` is `e3b0c442...b855`).
 - Compare signatures in constant time. Return `401 {"error":{"code":"bad_signature"}}` with no detail on failure.
 
+### Derived keys and secret rotation (L2, 2026-12-22)
+
+The shared secret is never used as an HMAC key directly. Each purpose gets its own key:
+
+```
+key(purpose) = HKDF_SHA256(ikm = secret, salt = "softochain-key-derivation", info = "softochain/<purpose>/v1", length = 32)
+api_key = key("api")   sso_key = key("sso")
+```
+(PHP `hash_hkdf('sha256', $secret, 32, 'softochain/api/v1', 'softochain-key-derivation')`, Node `hkdfSync`.)
+
+- `X-SC-Key-Version: 2` → ShopNex checks only derived API keys. Any other value → `bad_signature`.
+- No `X-SC-Key-Version` header (a module older than L2) → ShopNex checks the raw secret, logs a warning for each such
+  request, and refuses it once `SOFTOCHAIN_LEGACY_SIGNATURES=off`. Turn that on after every FOSSBilling install sends v2.
+- Rotation: set the new secret as `SOFTOCHAIN_SHARED_SECRET_NEXT` in ShopNex (both secrets are accepted), then put the
+  new secret in the FOSSBilling settings, then move it to `SOFTOCHAIN_SHARED_SECRET` and remove `_NEXT`.
+
 ### Test vector
 
-A ShopNex implementation must reproduce this exactly (checked with Node `crypto` and PHP `hash_hmac`):
+A ShopNex implementation must reproduce this exactly (checked with Node `crypto` and PHP `hash_hmac`/`hash_hkdf`):
 
 ```
 secret     = test-secret
@@ -40,7 +57,9 @@ method     = POST
 path       = /api/softochain/shops
 body       = {"a":1}
 sha256(body)= 015abd7f5cc57a2dd94b7590f04ad8084273905ee33ec5cebeae62276a97f862
-signature  = 014c74e9620b3a3f182da8bf99deca9f7310b0ba8d267a47cc462ecf30b43406
+api_key    = d4487b28b08366787d22b89e9e02b67f91568b7f4040aaf3a65c67a6f0b680e5
+signature  = 3255389adabc9bebff9ba4ac4bcc8d1f39d70836dbb16d3f37cadf8e53acfa72   (v2, X-SC-Key-Version: 2)
+legacy     = 014c74e9620b3a3f182da8bf99deca9f7310b0ba8d267a47cc462ecf30b43406   (raw secret, no version header)
 ```
 
 The module sends a POST with no fields as the body `{}`, and a GET/DELETE with no body as the empty string.
@@ -118,6 +137,10 @@ ecommerce routes answer `404`.
 repeat with the same key returns the first response).
 
 ### GET `/shops/{shop_id}` → shop object
+### GET `/shops/by-project/{project_no}` → shop object, or `404 not_found` when no shop has this project number
+Added 2026-12-22 (M3). FOSSBilling uses it to reconcile a create whose answer it never got (timeout, lost response): ten
+minutes later it looks the number up and deletes the shop when it is still a preview (`DELETE /shops/{shop_id}`); a shop in
+any other status is left alone and reported to staff. It also links a paid project that has no shop id to its shop.
 ### POST `/shops/{shop_id}/claim` — attach a guest shop to an owner
 Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 
@@ -130,6 +153,7 @@ Body `{ "owner": { "ref", "email", "name" } }` → shop object.
 ### POST `/shops/{shop_id}/suspend` → shop object (status `suspended`; storefront shows the friendly "renew" page, data kept)
 ### POST `/shops/{shop_id}/unsuspend` → shop object (status `active`)
 ### POST `/shops/{shop_id}/terminate` → shop object (status `deleted`; data purged after 30 days by ShopNex)
+### POST `/shops/{shop_id}/restore` → shop object — undo a termination (FOSSBilling order uncancelled). Status becomes `active` if the shop was ever activated, else `trial` (or `expired` once the trial is over); the purge is cancelled. A shop that is not `deleted` is returned unchanged; a purged shop is `404 not_found`. Tokens revoked at termination stay revoked.
 ### POST `/shops/{shop_id}/plan` — change plan
 `{ "plan": "store_pro" }` → shop object.
 ### POST `/shops/{shop_id}/extend-preview`
@@ -169,11 +193,13 @@ Every AI run in the shop counts (H5, 2026-12-22): it is reserved before the mode
 The module signs a one-time token locally; ShopNex verifies it at `GET /api/sso/fossbilling?token=<token>&next=<path>`.
 
 ```
-token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(secret, base64url(payload_json)))
+token   = base64url(payload_json) + "." + base64url(HMAC_SHA256(sso_key, base64url(payload_json)))
 payload = { "shop_id": "shp_..", "ref": "fb_client_17", "email": "a@b.com", "name": "..", "role": "owner", "iat": 1760000000, "exp": 1760000060, "jti": "<32 hex>" }
 ```
 `exp - iat = 60`. ShopNex stores `jti` until `exp` and refuses a second use. `next` must be a relative path under
-`/builder/<slug>` or `/admin`. The same shared secret is used (a separate `SOFTOCHAIN_SSO_SECRET` may replace it later).
+`/builder/<slug>` or `/admin`. `sso_key` is the derived SSO key from §1, so a
+signed API request can never be replayed as an SSO token or the other way round. A token signed with the raw secret
+(older module) is accepted with a warning until `SOFTOCHAIN_LEGACY_SIGNATURES=off`.
 
 Identity (C1, 2026-12-22): ShopNex binds each FOSSBilling client `ref` to exactly one user (`softochain_identities`) the
 first time it sees the ref, and from then on signs in only that user. It never picks an existing user by email: an
@@ -206,6 +232,8 @@ session client id and uses its own stored `shopnex_shop_id`.
 - `GET /api/tls/domains?token=<TLS_ASK_TOKEN>` (or header `x-sync-token`) -> `{"domains":[{"domain":"rongbazar.com","shop_id":"shp_…","status":"live|suspended"}]}`,
   sorted, `Cache-Control: no-store`. `503` when `TLS_ASK_TOKEN` is not set (no token, no list), `401` on a wrong token. It is meant
   for loopback (`127.0.0.1:3001`); nginx answers `404` for `/api/tls/` and `/api/softochain/` on shop and customer hosts.
+  On the platform host, `/api/softochain/` is open only to `PROVISION_ALLOW_IPS` (loopback and the server's own IP; `403`
+  otherwise), a second layer behind the HMAC signature.
 - `GET /api/tls/allowed?domain=` (Caddy on-demand TLS) still exists for the optional Caddy setup.
 - The A record to show customers is the server's public IP (`SOFTOCHAIN_SERVER_IP`, 156.67.26.202 for the existing server); the
   TXT record is unchanged (section 4, domains).

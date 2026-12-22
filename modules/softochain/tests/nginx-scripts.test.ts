@@ -19,6 +19,7 @@ const run = (script: string, args: string[], env: Record<string, string> = {}) =
     env: {
       ...process.env,
       CONF_DIR: px(dirs.conf), CERT_ROOT: px(dirs.certs), ACME_WEBROOT: px(dirs.web), PROXY_SNIPPET: px(join(dirs.conf, '..', 'proxy.inc')),
+      CACHE_SNIPPET: px(join(dirs.conf, '..', 'cache.inc')), CACHE_DIR: px(join(root, 'cache')),
       NGINX_TEST_CMD: px(join(dirs.bin, 'fake-nginx-t')), RELOAD_CMD: px(join(dirs.bin, 'fake-reload')), CERTBOT_BIN: px(join(dirs.bin, 'fake-certbot')),
       LOCK_FILE: px(join(root, 'lock')), STATE_DIR: px(dirs.state), TEMPLATE_DIR: px(dirs.tpl), FAKE_LOG: px(join(dirs.log, 'calls.log')), FAKE_CONF_DIR: px(dirs.conf),
       FAKE_CERT_ROOT: px(dirs.certs), ACME_EMAIL: 'ops@example.test', ROOT_HOST: 'apps.example.test', ACME_CLIENT: 'certbot', DRY_RUN: '0',
@@ -53,13 +54,16 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     clearCalls()
     const r = run('softosites-domain-add.sh', ['Shop.Example.com'])
     assert.equal(r.code, 0, r.err)
-    assert.deepEqual(confs(), ['softosites-shop.example.com.conf'])
+    assert.deepEqual(confs(), ['softosites-00-cache.conf', 'softosites-shop.example.com.conf'])
     const text = readFileSync(join(dirs.conf, 'softosites-shop.example.com.conf'), 'utf8')
     assert.match(text, /server_name shop\.example\.com;/)
     assert.match(text, /location = \/site-admin \{\s+return 302 \/admin;/)
     assert.match(text, /proxy_pass http:\/\/127\.0\.0\.1:3001;/)
     assert.match(text, /proxy_pass http:\/\/127\.0\.0\.1:4321;/)
     assert.match(text, /\/api\/softochain\/ \{ return 404; \}/)
+    assert.match(text, /location \^~ \/shopnex\/cache\/ \{ return 404; \}/)
+    assert.match(readFileSync(join(dirs.conf, 'softosites-00-cache.conf'), 'utf8'), /keys_zone=softosites_pages:/)
+    assert.match(readFileSync(join(dirs.conf, '..', 'cache.inc'), 'utf8'), /proxy_cache softosites_pages;/)
     assert.ok(!text.includes('X-Robots-Tag'))
     assert.ok(!/@@/.test(text))
     const c = calls()
@@ -90,7 +94,7 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
       const r = run('softosites-domain-add.sh', [bad])
       assert.equal(r.code, 2, `"${bad}" -> ${r.code} ${r.err}`)
     }
-    assert.deepEqual(confs(), ['softosites-shop.example.com.conf'])
+    assert.deepEqual(confs(), ['softosites-00-cache.conf', 'softosites-shop.example.com.conf'])
   })
   test('a failing nginx -t rolls the previous block back; a new domain leaves no file', () => {
     // existing domain, broken template -> previous content restored
@@ -156,13 +160,48 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     mkdirSync(join(dirs.certs, 'apps.example.test'), { recursive: true })
     writeFileSync(join(dirs.certs, 'apps.example.test', 'fullchain.pem'), 'c')
     writeFileSync(join(dirs.certs, 'apps.example.test', 'privkey.pem'), 'k')
-    const r = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test' })
+    const r = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test', PROVISION_ALLOW_IPS: '127.0.0.1 ::1 192.0.2.10' })
     assert.equal(r.code, 0, r.err)
     const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
     assert.match(text, /server_name apps\.example\.test;/)
     assert.match(text, /server_name \*\.apps\.example\.test;/)
     assert.match(text, /return 308 https:\/\/apps\.example\.test\/admin;/)
     assert.ok(!/@@/.test(text))
+  })
+  test('install-base: the provisioning API on the app host is limited to PROVISION_ALLOW_IPS (M6)', () => {
+    const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
+    const appHost = text.slice(text.indexOf('server_name apps.example.test;'), text.indexOf('server_name *.apps.example.test;', text.indexOf('listen 443')))
+    const block = /location \^~ \/api\/softochain\/ \{([^}]*)\}/.exec(appHost)
+    assert.ok(block, 'the app host has its own /api/softochain/ location')
+    const lines = block[1]!.split('\n').map((l) => l.trim()).filter(Boolean)
+    assert.deepEqual(lines, [
+      'allow 127.0.0.1;',
+      'allow ::1;',
+      'allow 192.0.2.10;',
+      'deny all;',
+      'proxy_pass http://127.0.0.1:3001;',
+      `include ${px(join(dirs.conf, '..', 'proxy.inc'))};`,
+    ])
+    // The prefix location must come before the generic /api regex (nginx prefers ^~ anyway; keep it readable)
+    assert.ok(appHost.indexOf('location ^~ /api/softochain/') < appHost.indexOf('location ~ ^/(admin|_serverFn|api'))
+    // Shop subdomains still answer 404, not the allow-list
+    const shopHost = text.slice(text.indexOf('server_name *.apps.example.test;', text.indexOf('listen 443')))
+    assert.match(shopHost, /location \^~ \/api\/softochain\/ \{ return 404; \}/)
+  })
+  test('install-base refuses a missing or unsafe PROVISION_ALLOW_IPS and changes nothing (M6)', () => {
+    const before = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
+    for (const bad of ['', '0.0.0.0/0', '::/0', 'all', '10.0.0.256', '127.0.0.1;deny', 'example.com', '1.2.3.4/33']) {
+      clearCalls()
+      const r = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test', PROVISION_ALLOW_IPS: bad })
+      assert.notEqual(r.code, 0, `refused: ${JSON.stringify(bad)}`)
+      assert.match(r.err, /PROVISION_ALLOW_IPS/)
+      assert.deepEqual(calls(), [], 'no nginx test or reload')
+    }
+    assert.equal(readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8'), before)
+    const ok = run('softosites-install-base.sh', [], { APP_HOST: 'apps.example.test', PROVISION_ALLOW_IPS: '127.0.0.1 10.1.0.0/16 2001:db8::1/128' })
+    assert.equal(ok.code, 0, ok.err)
+    const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
+    assert.match(text, /allow 10\.1\.0\.0\/16;\s+allow 2001:db8::1\/128;\s+deny all;/)
   })
   test('sync: installs listed domains, removes the stale one, marks suspended; dry-run changes nothing', () => {
     const list = join(root, 'list.json')

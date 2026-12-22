@@ -281,7 +281,7 @@ class Snapshot {
 				$lines[] = $line;
 			}
 			$off += 500;
-		} while ( $rows && 500 === count( $rows ) );
+		} while ( $rows && 500 === count( $rows ) ); // phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops
 		$data = implode( "\n", $lines );
 		$blob = self::put_blob( $data );
 		if ( '' === $blob && '' !== (string) History::current_id() ) {
@@ -668,7 +668,7 @@ class Snapshot {
 					}
 				}
 				$off += 500;
-			} while ( $rows && 500 === count( $rows ) );
+			} while ( $rows && 500 === count( $rows ) ); // phpcs:ignore Squiz.PHP.DisallowSizeFunctionsInLoops
 		} else {
 			$current = (int) $wpdb->get_var( "SELECT COUNT(*) FROM $q" ); // phpcs:ignore WordPress.DB
 		}

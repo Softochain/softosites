@@ -4,6 +4,9 @@
 # Everything that touches the system can be redirected by environment so the scripts can be tested without nginx:
 #   CONF_DIR            where nginx reads conf files          (default /etc/nginx/conf.d)
 #   PROXY_SNIPPET       shared proxy headers include          (default /etc/nginx/softosites-proxy.inc)
+#   CACHE_SNIPPET       storefront microcache include         (default /etc/nginx/softosites-storefront-cache.inc)
+#   CACHE_DIR           microcache files                      (default /var/cache/nginx/softosites)
+#   CACHE_MAX_SIZE      microcache size on disk               (default 1g)
 #   NGINX_TEST_CMD      config test command                   (default "nginx -t")
 #   RELOAD_CMD          reload command                        (default "systemctl reload nginx")
 #   ADMIN_UPSTREAM      host:port of the admin container      (default 127.0.0.1:3001)
@@ -22,6 +25,9 @@ SOS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TEMPLATE_DIR="${TEMPLATE_DIR:-$SOS_DIR/templates}"
 CONF_DIR="${CONF_DIR:-/etc/nginx/conf.d}"
 PROXY_SNIPPET="${PROXY_SNIPPET:-/etc/nginx/softosites-proxy.inc}"
+CACHE_SNIPPET="${CACHE_SNIPPET:-/etc/nginx/softosites-storefront-cache.inc}"
+CACHE_DIR="${CACHE_DIR:-/var/cache/nginx/softosites}"
+CACHE_MAX_SIZE="${CACHE_MAX_SIZE:-1g}"
 NGINX_TEST_CMD="${NGINX_TEST_CMD:-nginx -t}"
 RELOAD_CMD="${RELOAD_CMD:-systemctl reload nginx}"
 ADMIN_UPSTREAM="${ADMIN_UPSTREAM:-127.0.0.1:3001}"
@@ -63,7 +69,8 @@ conf_path() { printf '%s/softosites-%s.conf' "$CONF_DIR" "$1"; }
 cert_dir() { printf '%s/%s' "$CERT_ROOT" "$1"; }
 cert_exists() { [ -s "$(cert_dir "$1")/fullchain.pem" ] && [ -s "$(cert_dir "$1")/privkey.pem" ]; }
 
-# render <template> KEY=VALUE...   (tokens are @@KEY@@; values were validated, none contains a newline or '|')
+# render <template> KEY=VALUE...   (tokens are @@KEY@@; values were validated before; only install-base passes a
+# multi-line value, the generated /api/softochain/ location)
 render() {
   local tpl="$1"; shift
   local out kv
@@ -92,6 +99,22 @@ ensure_proxy_snippet() {
   if is_dry; then say_dry "write $PROXY_SNIPPET"; return 0; fi
   mkdir -p "$(dirname "$PROXY_SNIPPET")"
   printf '%s\n' "$want" >"$PROXY_SNIPPET"
+}
+
+# The storefront microcache: its http-level part (cache zone, maps) in conf.d and the include for `location /`.
+# Written before any server block that uses them; rewritten only when their content changed.
+ensure_cache_files() {
+  local want conf="$CONF_DIR/softosites-00-cache.conf"
+  [[ "$CACHE_DIR" =~ ^/[A-Za-z0-9/._-]+$ ]] || die "CACHE_DIR must be an absolute path of letters, digits, / . _ -"
+  [[ "$CACHE_MAX_SIZE" =~ ^[0-9]+[kmg]?$ ]] || die "CACHE_MAX_SIZE must look like 1g or 500m"
+  want="$(render "$TEMPLATE_DIR/storefront-cache.inc.template")"
+  if ! [ -f "$CACHE_SNIPPET" ] || [ "$(cat "$CACHE_SNIPPET")" != "$want" ]; then
+    if is_dry; then say_dry "write $CACHE_SNIPPET"; else mkdir -p "$(dirname "$CACHE_SNIPPET")"; printf '%s\n' "$want" >"$CACHE_SNIPPET"; fi
+  fi
+  want="$(render "$TEMPLATE_DIR/cache.conf.template" "CACHE_DIR=$CACHE_DIR" "CACHE_MAX_SIZE=$CACHE_MAX_SIZE")"
+  if ! [ -f "$conf" ] || [ "$(cat "$conf")" != "$want" ]; then
+    if is_dry; then say_dry "write $conf"; else mkdir -p "$CONF_DIR" "$CACHE_DIR" 2>/dev/null || true; printf '%s\n' "$want" >"$conf"; fi
+  fi
 }
 
 # install_conf <path> <file with new content>

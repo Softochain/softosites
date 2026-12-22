@@ -30,6 +30,7 @@ import {
   withLiveCollections,
 } from './storefront.mappers'
 import { defined, storefront } from './storefront.procedures'
+import { purgeStorefront } from '@shopnex/rpc'
 import {
   translateCollection,
   translateCollections,
@@ -450,15 +451,20 @@ export const storefrontRouter = storefront.router({
       )
       return { points }
     }),
-    complete: storefront.checkout.complete.handler(({ input: { cartId, shippingAddress, ...buyer }, context }) =>
-      checkoutService.complete(
-        context.shop.id,
-        cartId,
-        { ...buyer, shippingAddress: shippingAddress && checkoutService.toMailingAddress(shippingAddress) },
-        // The hosted confirmation page shows the payment's outcome
-        { returnUrl: `${appUrl()}/checkout/${cartId}`, visitorIp: clientIp(context.headers) },
-        db,
-      ),
+    complete: storefront.checkout.complete.handler(
+      async ({ input: { cartId, shippingAddress, ...buyer }, context }) => {
+        const result = await checkoutService.complete(
+          context.shop.id,
+          cartId,
+          { ...buyer, shippingAddress: shippingAddress && checkoutService.toMailingAddress(shippingAddress) },
+          // The hosted confirmation page shows the payment's outcome
+          { returnUrl: `${appUrl()}/checkout/${cartId}`, visitorIp: clientIp(context.headers) },
+          db,
+        )
+        // Stock changed: product pages show availability, so the shop's cached storefront pages go
+        purgeStorefront(context.shop.id)
+        return result
+      },
     ),
   },
 })

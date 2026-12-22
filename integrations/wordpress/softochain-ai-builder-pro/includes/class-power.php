@@ -120,14 +120,14 @@ class Power {
 		$s   = wp_parse_args(
 			$raw,
 			array(
-				'enabled'      => false,
-				'db_cap_mb'    => 100,
-				'wp_cli_path'  => 'wp',
-				'timeout'      => 60,
-				'users'        => array(),
-				'enabled_by'   => 0,
-				'enabled_at'   => 0,
-				'format'       => 0,
+				'enabled'     => false,
+				'db_cap_mb'   => 100,
+				'wp_cli_path' => 'wp',
+				'timeout'     => 60,
+				'users'       => array(),
+				'enabled_by'  => 0,
+				'enabled_at'  => 0,
+				'format'      => 0,
 			)
 		);
 		// Off by default: a stored "on" from before the typed confirmation existed does not count.
@@ -237,7 +237,7 @@ class Power {
 	 * @return void
 	 */
 	public static function audit( $tool, array $in, $ok, $error = '' ) {
-		$main    = '';
+		$main = '';
 		foreach ( array( 'code', 'command', 'sql', 'path' ) as $k ) {
 			if ( isset( $in[ $k ] ) && is_scalar( $in[ $k ] ) ) {
 				$main = (string) $in[ $k ];
@@ -291,7 +291,7 @@ class Power {
 		if ( ! self::enabled() ) {
 			return $tools; // Not even listed to agents while Power Mode is off or blocked.
 		}
-		$def = static function ( $label, $desc, $props, $required, $cb, $readonly = false, $destructive = false ) {
+		$def                        = static function ( $label, $desc, $props, $required, $cb, $readonly = false, $destructive = false ) {
 			return array(
 				'label'       => $label,
 				'description' => $desc,
@@ -318,7 +318,7 @@ class Power {
 				},
 			);
 		};
-		$tools['power-run-php']      = $def(
+		$tools['power-run-php']     = $def(
 			'Run PHP (Power Mode)',
 			'Run PHP code inside WordPress (no opening tag). The database is saved first and new files are tracked, so the step can be undone. Returns the output and the return value.',
 			array(
@@ -334,7 +334,7 @@ class Power {
 			false,
 			true
 		);
-		$tools['power-run-wp-cli']   = $def(
+		$tools['power-run-wp-cli']  = $def(
 			'Run a WP-CLI command (Power Mode)',
 			'Run a WP-CLI command, for example "option get blogname" or "plugin list --format=json". The database is saved first and new files are tracked.',
 			array(
@@ -349,7 +349,7 @@ class Power {
 			false,
 			true
 		);
-		$tools['power-db-query']     = $def(
+		$tools['power-db-query']    = $def(
 			'Run an SQL statement (Power Mode)',
 			'Run ONE SQL statement on this site\'s database. SELECT/SHOW return rows. Anything that changes a table saves that table first so Undo can put it back.',
 			array( 'sql' => $str ),
@@ -358,9 +358,9 @@ class Power {
 			false,
 			true
 		);
-		$tools['power-read-file']    = $def( 'Read a file (Power Mode)', 'Read a text file inside the WordPress folders (max 512 KB).', array( 'path' => $str ), array( 'path' ), array( __CLASS__, 'read_file' ), true );
-		$tools['power-list-dir']     = $def( 'List a folder (Power Mode)', 'List files and folders in a directory inside the WordPress folders.', array( 'path' => $str ), array(), array( __CLASS__, 'list_dir' ), true );
-		$tools['power-write-file']   = $def(
+		$tools['power-read-file']   = $def( 'Read a file (Power Mode)', 'Read a text file inside the WordPress folders (max 512 KB).', array( 'path' => $str ), array( 'path' ), array( __CLASS__, 'read_file' ), true );
+		$tools['power-list-dir']    = $def( 'List a folder (Power Mode)', 'List files and folders in a directory inside the WordPress folders.', array( 'path' => $str ), array(), array( __CLASS__, 'list_dir' ), true );
+		$tools['power-write-file']  = $def(
 			'Write a file (Power Mode)',
 			'Create or replace a file. The old content is saved first. PHP files are syntax-checked before they are written, and a safety guard rolls back a file that crashes the site.',
 			array(
@@ -373,7 +373,7 @@ class Power {
 			false,
 			true
 		);
-		$tools['power-delete-file']  = $def( 'Delete a file (Power Mode)', 'Delete a file. A copy is saved first so Undo can bring it back.', array( 'path' => $str ), array( 'path' ), array( __CLASS__, 'delete_file' ), false, true );
+		$tools['power-delete-file'] = $def( 'Delete a file (Power Mode)', 'Delete a file. A copy is saved first so Undo can bring it back.', array( 'path' => $str ), array( 'path' ), array( __CLASS__, 'delete_file' ), false, true );
 		return $tools;
 	}
 
@@ -616,7 +616,15 @@ class Power {
 			return $ctx;
 		}
 		$cmd  = array_merge( $bin, array( '--path=' . Snapshot::norm( ABSPATH ), '--no-color' ), $args );
-		$proc = proc_open( $cmd, array( 1 => array( 'pipe', 'w' ), 2 => array( 'pipe', 'w' ) ), $pipes, ABSPATH ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
+		$proc = proc_open(
+			$cmd,
+			array(
+				1 => array( 'pipe', 'w' ),
+				2 => array( 'pipe', 'w' ),
+			),
+			$pipes,
+			ABSPATH
+		); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions
 		if ( ! is_resource( $proc ) ) {
 			return new \WP_Error( 'softochain_aibp_cli', __( 'Could not start WP-CLI. Check the WP-CLI path on the Power Mode screen.', 'softochain-ai-builder-pro' ), array( 'status' => 501 ) );
 		}

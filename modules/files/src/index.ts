@@ -1,6 +1,6 @@
 export * as fileService from './files'
 export * as storageService from './backends'
-export { MAX_FILE_SIZE, type FileWithUrl } from './files'
+export { MAX_FILE_SIZE, type FileWithUrl, type StoredObject } from './files'
 export type { S3Input, TestStep } from './backends'
 export { FilesError, type FilesErrorCode } from './files.errors'
 export { readResizedFile, snapWidth } from './resize'

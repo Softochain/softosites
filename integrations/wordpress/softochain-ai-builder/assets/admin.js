@@ -286,7 +286,7 @@
 				h( 'p', {}, T.connectIntro ),
 				adapter, status,
 				h( 'h3', {}, '1. Endpoint' ), copyBox( d.endpoints.direct ),
-				h( 'p', { class: 'description' }, 'Generic adapter endpoint: ' + d.endpoints.default ),
+				h( 'p', { class: 'description' }, 'Alternative: the generic MCP Adapter endpoint (not the SoftoChain server): ' + d.endpoints.default ),
 				h( 'h3', {}, '2. ' + T.createPw ), h( 'p', {}, [ label, ' ', create ] ), pwBox, list,
 				h( 'h3', {}, '3. ' + T.snippets ), snipBox,
 				h( 'h3', {}, '4. ' + T.testConn ), test, testOut,
@@ -327,13 +327,14 @@
 			} );
 			var maxE = h( 'input', { type: 'number', min: 5, value: d.settings.max_entries } );
 			var maxM = h( 'input', { type: 'number', min: 10, value: d.settings.max_mb } );
+			var maxD = h( 'input', { type: 'number', min: 0, max: 3650, value: d.settings.max_days } );
 			mount( [ h( 'div', { class: 'scaib-card' }, [
 				h( 'h2', {}, T.historyTitle ), h( 'p', {}, T.historyIntro ), msg,
 				h( 'p', {}, h( 'button', { type: 'button', class: 'button button-primary', disabled: d.open === 0, onclick: function () { act( 'history/undo', {} ); } }, T.undoLast + ' (' + d.open + ')' ) ),
 				preview,
 				h( 'table', { class: 'widefat striped' }, [ h( 'thead', {}, h( 'tr', {}, [ T.colTime, T.colAction, T.colWho, T.colStatus, T.colChanges, '' ].map( function ( x ) { return h( 'th', {}, x ); } ) ) ), h( 'tbody', {}, rows.length ? rows.reverse() : [ h( 'tr', {}, h( 'td', { colspan: 6 }, T.historyEmpty ) ) ] ) ] ),
 				h( 'h3', {}, T.retention ),
-				h( 'p', {}, [ T.keepSteps + ' ', maxE, ' · ' + T.diskLimit + ' ', maxM, ' ', h( 'button', { type: 'button', class: 'button', onclick: function () { api( 'history/settings', 'POST', { max_entries: parseInt( maxE.value, 10 ), max_mb: parseInt( maxM.value, 10 ) } ).then( function () { history(); } ); } }, T.save ) ] )
+				h( 'p', {}, [ T.keepSteps + ' ', maxE, ' · ' + T.diskLimit + ' ', maxM, ' · ' + T.keepDays + ' ', maxD, ' ', h( 'button', { type: 'button', class: 'button', onclick: function () { api( 'history/settings', 'POST', { max_entries: parseInt( maxE.value, 10 ), max_mb: parseInt( maxM.value, 10 ), max_days: parseInt( maxD.value, 10 ) } ).then( function () { history(); } ); } }, T.save ) ] )
 			] ) ] );
 		}, function ( ex ) { mount( [ notice( 'error', ex.message ) ] ); } );
 	}

@@ -251,10 +251,10 @@ class Tools {
 		if ( ! current_user_can( $tools[ $name ]['cap'] ) ) {
 			return new \WP_Error( 'softochain_aib_forbidden', __( 'You are not allowed to do that.', 'softochain-ai-builder' ), array( 'status' => rest_authorization_required_code() ) );
 		}
-		$input = is_array( $input ) ? $input : array();
-		$tool  = $tools[ $name ];
-		$mode  = ( ! empty( $tool['readonly'] ) || ! empty( $tool['audit_only'] ) ) ? 'read' : 'write';
-		return History::run(
+		$input  = is_array( $input ) ? $input : array();
+		$tool   = $tools[ $name ];
+		$mode   = ( ! empty( $tool['readonly'] ) || ! empty( $tool['audit_only'] ) ) ? 'read' : 'write';
+		$result = History::run(
 			$name,
 			$input,
 			static function () use ( $tool, $input ) {
@@ -262,6 +262,33 @@ class Tools {
 			},
 			$mode
 		);
+		return 'build-site' === $name ? self::rollback_failed_build( $result ) : $result;
+	}
+
+	/**
+	 * A build that fails midway would leave half a site behind as a "partial" step. Undo it right away so the
+	 * site is back to where it was; the error then says so. If the undo itself fails, the partial step stays
+	 * in History for a manual Undo.
+	 *
+	 * @param mixed $result Result of History::run.
+	 * @return mixed
+	 */
+	private static function rollback_failed_build( $result ) {
+		if ( ! is_wp_error( $result ) ) {
+			return $result;
+		}
+		$data = $result->get_error_data();
+		$hid  = is_array( $data ) && ! empty( $data['history_id'] ) ? (string) $data['history_id'] : '';
+		if ( '' === $hid ) {
+			return $result;
+		}
+		$undone = History::undo( $hid );
+		$out    = new \WP_Error(
+			$result->get_error_code(),
+			$result->get_error_message() . ' ' . ( is_wp_error( $undone ) ? __( 'The partly built site could not be rolled back automatically: use Undo in History.', 'softochain-ai-builder' ) : __( 'The partly built site was rolled back, so nothing was changed.', 'softochain-ai-builder' ) ),
+			array_merge( is_array( $data ) ? $data : array(), array( 'rolled_back' => ! is_wp_error( $undone ) ) )
+		);
+		return $out;
 	}
 
 	/**

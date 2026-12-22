@@ -35,6 +35,22 @@ final class ShopnexSim
 
     private int $seq = 0;
 
+    /** Runs before a create is handled, with its project number (lets a test plant a shop ShopNex already has) @var (\Closure(int): void)|null */
+    public ?\Closure $beforeCreate = null;
+
+    /** Plants a shop under a project number, as one this side lost track of */
+    public function plant(int $projectNo, string $status = 'trial'): string
+    {
+        $id = 'shp_' . (++$this->seq);
+        $this->shops[$id] = [
+            'shop_id' => $id, 'slug' => 'p' . $projectNo, 'project_no' => $projectNo, 'kind' => 'store', 'name' => 'Planted', 'status' => $status,
+            'plan' => $status === 'active' ? 'store' : 'none', 'preview_url' => null, 'live_url' => null, 'trial_ends_at' => null, 'domains' => [],
+            'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now()),
+        ];
+
+        return $id;
+    }
+
     private function now(): int
     {
         return $this->clock !== null ? ($this->clock)() : time();
@@ -56,8 +72,9 @@ final class ShopnexSim
         $cleanPath = (string) $parts['path'];
 
         $canonical = ($h['x-sc-timestamp'] ?? '') . "\n" . ($h['x-sc-nonce'] ?? '') . "\n" . strtoupper($method) . "\n" . $path . "\n" . hash('sha256', $body);
-        $expected = hash_hmac('sha256', $canonical, $this->secret);
-        if (!hash_equals($expected, $h['x-sc-signature'] ?? '')) {
+        // L2: the module signs with the key derived for the API and says so in X-SC-Key-Version
+        $expected = hash_hmac('sha256', $canonical, hash_hkdf('sha256', $this->secret, 32, 'softochain/api/v1', 'softochain-key-derivation'));
+        if (($h['x-sc-key-version'] ?? '') !== '2' || !hash_equals($expected, $h['x-sc-signature'] ?? '')) {
             return $this->json(401, ['error' => ['code' => 'bad_signature', 'message' => 'bad signature']]);
         }
         if (abs($this->now() - (int) ($h['x-sc-timestamp'] ?? 0)) > 300) {
@@ -106,16 +123,28 @@ final class ShopnexSim
         if ($method === 'GET' && $rel === '/health') {
             return $this->json(200, ['ok' => true, 'version' => 'sim-1']);
         }
+        if ($method === 'GET' && preg_match('#^/shops/by-project/(\d+)$#', $rel, $pm) === 1) {
+            foreach ($this->shops as $s) {
+                if (($s['project_no'] ?? null) === (int) $pm[1]) {
+                    return $this->json(200, $s);
+                }
+            }
+
+            return $this->json(404, ['error' => ['code' => 'not_found', 'message' => 'no shop']]);
+        }
         if ($method === 'POST' && $rel === '/shops') {
             $no = (int) $b['project_no'];
+            if ($this->beforeCreate !== null) {
+                ($this->beforeCreate)($no);
+            }
             foreach ($this->shops as $s) {
-                if ($s['slug'] === 'p' . $no) {
+                if (($s['project_no'] ?? null) === $no || $s['slug'] === 'p' . $no) {
                     return $this->json(409, ['error' => ['code' => 'conflict', 'message' => 'exists']]);
                 }
             }
             $id = 'shp_' . (++$this->seq);
             $this->shops[$id] = [
-                'shop_id' => $id, 'slug' => 'p' . $no, 'kind' => $b['kind'], 'category' => $b['category'] ?? 'ecommerce', 'features' => ['ecommerce' => ['enabled' => ($b['category'] ?? 'ecommerce') === 'ecommerce', 'source' => 'category', 'locked' => false]], 'name' => $b['name'], 'status' => 'trial', 'plan' => 'none',
+                'shop_id' => $id, 'slug' => 'p' . $no, 'project_no' => $no, 'kind' => $b['kind'], 'category' => $b['category'] ?? 'ecommerce', 'features' => ['ecommerce' => ['enabled' => ($b['category'] ?? 'ecommerce') === 'ecommerce', 'source' => 'category', 'locked' => false]], 'name' => $b['name'], 'status' => 'trial', 'plan' => 'none',
                 'preview_url' => 'https://p' . $no . '.sites.test', 'live_url' => null,
                 'trial_ends_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now() + ((int) $b['trial_hours']) * 3600),
                 'domains' => [], 'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now()), 'owner' => $b['owner'] ?? null,
@@ -177,6 +206,11 @@ final class ShopnexSim
                         break;
                     case 'terminate':
                         $shop['status'] = 'deleted';
+                        break;
+                    case 'restore':
+                        if ($shop['status'] === 'deleted') {
+                            $shop['status'] = ($shop['plan'] ?? 'none') !== 'none' ? 'active' : 'trial';
+                        }
                         break;
                     case 'plan':
                         $shop['plan'] = $b['plan'];

@@ -1,5 +1,5 @@
 {
-  "id": "a2f341f0-f6e9-418a-b7a3-a878a6489ef1",
+  "id": "d8afb29e-295b-462c-aab5-d79339c4d523",
   "prevId": "9b3f21ef-9c0d-405f-b149-826671bdef07",
   "version": "7",
   "dialect": "postgresql",
@@ -4335,139 +4335,6 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.customer_tokens": {
-      "name": "customer_tokens",
-      "schema": "",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true,
-          "default": "gen_random_uuid()"
-        },
-        "shop_id": {
-          "name": "shop_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "customer_id": {
-          "name": "customer_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "purpose": {
-          "name": "purpose",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "token_hash": {
-          "name": "token_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "password_hash": {
-          "name": "password_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "expires_at": {
-          "name": "expires_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "used_at": {
-          "name": "used_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "customer_tokens_hash_idx": {
-          "name": "customer_tokens_hash_idx",
-          "columns": [
-            {
-              "expression": "token_hash",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "customer_tokens_customer_idx": {
-          "name": "customer_tokens_customer_idx",
-          "columns": [
-            {
-              "expression": "customer_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "purpose",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "customer_tokens_shop_id_shops_id_fk": {
-          "name": "customer_tokens_shop_id_shops_id_fk",
-          "tableFrom": "customer_tokens",
-          "tableTo": "shops",
-          "columnsFrom": [
-            "shop_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "customer_tokens_customer_id_customers_id_fk": {
-          "name": "customer_tokens_customer_id_customers_id_fk",
-          "tableFrom": "customer_tokens",
-          "tableTo": "customers",
-          "columnsFrom": [
-            "customer_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
     "public.customers": {
       "name": "customers",
       "schema": "",
@@ -4515,25 +4382,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": "'{}'::jsonb"
-        },
-        "password_hash": {
-          "name": "password_hash",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "email_verified_at": {
-          "name": "email_verified_at",
-          "type": "timestamp",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "addresses": {
-          "name": "addresses",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[]'::jsonb"
         },
         "created_at": {
           "name": "created_at",
@@ -4705,13 +4553,6 @@
           "primaryKey": false,
           "notNull": true,
           "default": 60
-        },
-        "steps_minutes": {
-          "name": "steps_minutes",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'[60,1440,4320]'::jsonb"
         },
         "updated_at": {
           "name": "updated_at",
@@ -4917,13 +4758,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "step": {
-          "name": "step",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -5003,8 +4837,8 @@
           "method": "btree",
           "with": {}
         },
-        "email_deliveries_cart_step_once_idx": {
-          "name": "email_deliveries_cart_step_once_idx",
+        "email_deliveries_cart_once_idx": {
+          "name": "email_deliveries_cart_once_idx",
           "columns": [
             {
               "expression": "cart_id",
@@ -5014,12 +4848,6 @@
             },
             {
               "expression": "notification",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "step",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -5065,107 +4893,6 @@
           "tableTo": "carts",
           "columnsFrom": [
             "cart_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.email_sender": {
-      "name": "email_sender",
-      "schema": "",
-      "columns": {
-        "shop_id": {
-          "name": "shop_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "from_name": {
-          "name": "from_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "reply_to": {
-          "name": "reply_to",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "accent_color": {
-          "name": "accent_color",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "domain": {
-          "name": "domain",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "from_local_part": {
-          "name": "from_local_part",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'orders'"
-        },
-        "dkim_selector": {
-          "name": "dkim_selector",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dkim_public_key": {
-          "name": "dkim_public_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dkim_private_key": {
-          "name": "dkim_private_key",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "domain_verified_at": {
-          "name": "domain_verified_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "dns_check": {
-          "name": "dns_check",
-          "type": "jsonb",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "email_sender_shop_id_shops_id_fk": {
-          "name": "email_sender_shop_id_shops_id_fk",
-          "tableFrom": "email_sender",
-          "tableTo": "shops",
-          "columnsFrom": [
-            "shop_id"
           ],
           "columnsTo": [
             "id"
@@ -6290,12 +6017,6 @@
         "tracking_url": {
           "name": "tracking_url",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "delivered_at": {
-          "name": "delivered_at",
-          "type": "timestamp",
           "primaryKey": false,
           "notNull": false
         },
@@ -7888,6 +7609,48 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "softochain_shops_status_trial_ends_idx": {
+          "name": "softochain_shops_status_trial_ends_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "trial_ends_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "softochain_shops_status_purge_after_idx": {
+          "name": "softochain_shops_status_purge_after_idx",
+          "columns": [
+            {
+              "expression": "status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "purge_after",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -7994,7 +7757,23 @@
           "default": 0
         }
       },
-      "indexes": {},
+      "indexes": {
+        "softochain_usage_day_idx": {
+          "name": "softochain_usage_day_idx",
+          "columns": [
+            {
+              "expression": "day",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "softochain_usage_shop_id_shops_id_fk": {
           "name": "softochain_usage_shop_id_shops_id_fk",

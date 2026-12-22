@@ -18,6 +18,11 @@ final class ShopnexClient
     public const int TIMEOUT_SECONDS = 15;
     public const int CONNECT_TIMEOUT_SECONDS = 5;
     public const int SSO_TTL_SECONDS = 60;
+    /** Sent as X-SC-Key-Version: requests are signed with a key derived for the API, not the raw shared secret (L2) */
+    public const string KEY_VERSION = '2';
+    public const string PURPOSE_API = 'api';
+    public const string PURPOSE_SSO = 'sso';
+    private const string KDF_SALT = 'softochain-key-derivation';
 
     private readonly string $origin;
 
@@ -34,7 +39,7 @@ final class ShopnexClient
     public function __construct(
         private readonly HttpTransportInterface $transport,
         string $baseUrl,
-        private readonly string $secret,
+        #[\SensitiveParameter] private readonly string $secret,
         ?callable $clock = null,
         ?callable $nonceGenerator = null
     ) {
@@ -60,9 +65,19 @@ final class ShopnexClient
         return $timestamp . "\n" . $nonce . "\n" . strtoupper($method) . "\n" . $path . "\n" . hash('sha256', $body);
     }
 
-    public static function sign(string $secret, string $canonical): string
+    public static function sign(#[\SensitiveParameter] string $key, string $canonical): string
     {
-        return hash_hmac('sha256', $canonical, $secret);
+        return hash_hmac('sha256', $canonical, $key);
+    }
+
+    /**
+     * The key for one purpose, derived from the shared secret with HKDF-SHA256 (L2). A request signature can never be
+     * replayed as an SSO token or the other way round, and ShopNex accepts the same derivation of its current and next
+     * secret during a rotation. Must match modules/softochain/src/keys.ts.
+     */
+    public static function deriveKey(#[\SensitiveParameter] string $secret, string $purpose): string
+    {
+        return hash_hkdf('sha256', $secret, 32, 'softochain/' . $purpose . '/v1', self::KDF_SALT);
     }
 
     /**
@@ -87,7 +102,7 @@ final class ShopnexClient
             'jti' => bin2hex(random_bytes(16)),
         ], static fn ($v): bool => $v !== null), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
 
-        return $payload . '.' . self::b64url(hash_hmac('sha256', $payload, $this->secret, true));
+        return $payload . '.' . self::b64url(hash_hmac('sha256', $payload, self::deriveKey($this->secret, self::PURPOSE_SSO), true));
     }
 
     public function ssoUrl(string $token, string $next): string
@@ -166,6 +181,26 @@ final class ShopnexClient
         return $this->call('POST', '/shops/' . rawurlencode($shopId) . '/terminate', [], $idempotencyKey);
     }
 
+    /**
+     * Undo a termination while ShopNex still has the data (M4: an uncancelled order). 404 once it has been purged.
+     *
+     * @return array<string, mixed>
+     */
+    public function restore(string $shopId, string $idempotencyKey): array
+    {
+        return $this->call('POST', '/shops/' . rawurlencode($shopId) . '/restore', [], $idempotencyKey);
+    }
+
+    /**
+     * The shop made for a project number, to reconcile a create whose answer was lost (M3). 404 (not_found) when none.
+     *
+     * @return array<string, mixed>
+     */
+    public function findByProjectNo(int $projectNo): array
+    {
+        return $this->call('GET', '/shops/by-project/' . $projectNo);
+    }
+
     /** @return array<string, mixed> */
     public function changePlan(string $shopId, string $plan, string $idempotencyKey): array
     {
@@ -224,13 +259,14 @@ final class ShopnexClient
 
         $timestamp = (string) ($this->clock)();
         $nonce = ($this->nonceGenerator)();
-        $signature = self::sign($this->secret, self::canonical($timestamp, $nonce, $method, $fullPath, $body));
+        $signature = self::sign(self::deriveKey($this->secret, self::PURPOSE_API), self::canonical($timestamp, $nonce, $method, $fullPath, $body));
 
         $headers = [
             'Accept: application/json',
             'X-SC-Timestamp: ' . $timestamp,
             'X-SC-Nonce: ' . $nonce,
             'X-SC-Signature: ' . $signature,
+            'X-SC-Key-Version: ' . self::KEY_VERSION,
         ];
         if ($body !== '') {
             $headers[] = 'Content-Type: application/json';
