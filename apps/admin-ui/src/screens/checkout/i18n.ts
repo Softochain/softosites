@@ -1,4 +1,4 @@
-// The checkout's text in the buyer's language. Locale files (locales/en.json is the source, fr/de/es translate it) in the
+// The checkout's text in the buyer's language. Locale files (locales/en.json is the source, fr/de/es/bn translate it) in the
 // format themes use (see @shopnex/storefront-sdk/i18n); a key a language has no text for reads in English.
 import {
   flattenMessages,
@@ -7,6 +7,7 @@ import {
   type MessageKeys,
   type Messages,
 } from '@shopnex/storefront-sdk/i18n'
+import bn from './locales/bn.json'
 import de from './locales/de.json'
 import en from './locales/en.json'
 import es from './locales/es.json'
@@ -17,6 +18,7 @@ const CATALOG: Record<string, Messages> = {
   fr: flattenMessages(fr),
   de: flattenMessages(de),
   es: flattenMessages(es),
+  bn: flattenMessages(bn),
 }
 
 /** A key of locales/en.json */

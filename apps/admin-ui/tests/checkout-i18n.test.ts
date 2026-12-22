@@ -4,6 +4,7 @@ import { describe, test } from 'node:test'
 import { flattenMessages } from '@shopnex/storefront-sdk/i18n'
 import { buyerIn } from '../src/screens/checkout/buyer-schema'
 import { bundledCheckoutText, checkoutKeys, checkoutLanguage, checkoutText } from '../src/screens/checkout/i18n'
+import bn from '../src/screens/checkout/locales/bn.json'
 import de from '../src/screens/checkout/locales/de.json'
 import en from '../src/screens/checkout/locales/en.json'
 import es from '../src/screens/checkout/locales/es.json'
@@ -31,7 +32,7 @@ describe('the checkout language', () => {
 describe('the checkout text', () => {
   test('every translation has exactly the English keys', () => {
     const keys = Object.keys(flattenMessages(en)).sort()
-    for (const [name, locale] of Object.entries({ fr, de, es }))
+    for (const [name, locale] of Object.entries({ fr, de, es, bn }))
       assert.deepEqual(Object.keys(flattenMessages(locale)).sort(), keys, name)
   })
 
@@ -41,7 +42,7 @@ describe('the checkout text', () => {
         .match(/\{\{\s*\w+\s*\}\}/g)
         ?.sort() ?? []
     const source = flattenMessages(en)
-    for (const [name, locale] of Object.entries({ fr, de, es }))
+    for (const [name, locale] of Object.entries({ fr, de, es, bn }))
       for (const [key, text] of Object.entries(flattenMessages(locale)))
         assert.deepEqual(names(text), names(source[key]), `${name}: ${key}`)
   })
