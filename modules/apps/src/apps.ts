@@ -753,6 +753,42 @@ const BUNDLED_APPS = [
     scopes: ['write_shipping'] as ApiScope[],
   },
   {
+    clientId: 'app_pathao',
+    urlEnv: 'PATHAO_APP_URL',
+    internalUrl: 'http://pathao:5400',
+    name: 'Pathao',
+    description: 'Book Pathao parcels from your orders (cash on delivery, tracking, status sync).',
+    // read_orders / write_orders: read the order, fulfil it with the tracking number, mark COD orders paid on delivery
+    scopes: ['read_orders', 'write_orders'] as ApiScope[],
+  },
+  {
+    clientId: 'app_steadfast',
+    urlEnv: 'STEADFAST_APP_URL',
+    internalUrl: 'http://steadfast:5500',
+    name: 'Steadfast',
+    description: 'Book Steadfast parcels from your orders (cash on delivery, tracking, status sync).',
+    // read_orders / write_orders: read the order, fulfil it with the tracking number, mark COD orders paid on delivery
+    scopes: ['read_orders', 'write_orders'] as ApiScope[],
+  },
+  {
+    clientId: 'app_redx',
+    urlEnv: 'REDX_APP_URL',
+    internalUrl: 'http://redx:5600',
+    name: 'RedX',
+    description: 'Book RedX parcels from your orders (cash on delivery, tracking, status sync).',
+    // read_orders / write_orders: read the order, fulfil it with the tracking number, mark COD orders paid on delivery
+    scopes: ['read_orders', 'write_orders'] as ApiScope[],
+  },
+  {
+    clientId: 'app_paperfly',
+    urlEnv: 'PAPERFLY_APP_URL',
+    internalUrl: 'http://paperfly:5700',
+    name: 'Paperfly',
+    description: 'Book Paperfly parcels from your orders (cash on delivery, tracking, status sync).',
+    // read_orders / write_orders: read the order, fulfil it with the tracking number, mark COD orders paid on delivery
+    scopes: ['read_orders', 'write_orders'] as ApiScope[],
+  },
+  {
     clientId: 'app_reviews',
     urlEnv: 'REVIEWS_APP_URL',
     internalUrl: 'http://reviews:5100',
