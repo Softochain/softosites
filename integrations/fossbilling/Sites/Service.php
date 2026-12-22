@@ -110,9 +110,14 @@ class Service implements InjectionAwareInterface
 
     public function getModulePermissions(): array
     {
+        // 'manage_settings' => [] is the FOSSBilling convention for the settings checkbox; the API checks both keys.
         return [
+            'manage_projects' => [
+                'type' => 'bool',
+                'display_name' => 'Manage sites',
+                'description' => 'Suspend, unsuspend, terminate and reconcile sites, change features, extend previews and retry sync jobs.',
+            ],
             'manage_settings' => [],
-            'manage_projects' => [],
         ];
     }
 
