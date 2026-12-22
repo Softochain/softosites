@@ -42,6 +42,7 @@ class Plugin {
 		add_action( 'init', array( $this, 'load_textdomain' ) );
 		add_action( 'init', array( $this, 'maybe_upgrade' ), 20 );
 		add_action( 'rest_api_init', array( Rest_Controller::class, 'register' ) );
+		Jobs::init();
 		add_action( 'wp_enqueue_scripts', array( Theme_Styles::class, 'print_fallback_css' ), 20 );
 		add_action( 'enqueue_block_editor_assets', array( Theme_Styles::class, 'print_fallback_css' ), 20 );
 		add_filter( 'rest_pre_dispatch', array( $this, 'no_cache_headers' ), 10, 3 );

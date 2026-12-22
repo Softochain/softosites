@@ -25,6 +25,7 @@ class Site_Builder {
 	 * @return array|\WP_Error Summary.
 	 */
 	public static function build( $plan, array $opts = array() ) {
+		Runtime::extend();
 		$opts = wp_parse_args(
 			$opts,
 			array(
