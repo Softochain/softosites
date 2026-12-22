@@ -133,7 +133,8 @@ const doc = (sections: Draft[], settings: Record<string, unknown>, language: Tem
   counter = 0
   return landingDocument.parse({
     sections: sections.map((s) => ({ id: sid(s.type), enabled: true, ...s })),
-    settings: { language, ...settings },
+    // The sticky button speaks the page's language
+    settings: { language, stickyLabel: copy[language].order, ...settings },
   })
 }
 

@@ -13,6 +13,7 @@ test('six templates, each building a valid document in Bangla and English', () =
       const doc = t.build({ language, productTitle: 'Demo Panjabi' })
       assert.doesNotThrow(() => landingDocument.parse(doc), `${t.id} ${language}`)
       assert.equal(doc.settings.language, language)
+      assert.equal(doc.settings.stickyLabel, language === 'bn' ? 'অর্ডার করুন' : 'Order now', `${t.id} sticky button in ${language}`)
       const types = doc.sections.map((s) => s.type)
       assert.ok(types.includes('hero'), `${t.id} has a hero`)
       assert.equal(types.filter((x) => x === 'order').length, 1, `${t.id} has one order form`)

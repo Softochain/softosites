@@ -111,6 +111,9 @@ const UI = {
     save: 'সাশ্রয়',
     ended: 'অফার শেষ',
     days: 'দিন',
+    hours: 'ঘণ্টা',
+    minutes: 'মিনিট',
+    seconds: 'সেকেন্ড',
     combo: 'কম্বো মূল্য',
     play: 'ভিডিও চালান',
     required: 'এই ঘরটি পূরণ করুন',
@@ -141,6 +144,9 @@ const UI = {
     save: 'Save',
     ended: 'Offer ended',
     days: 'days',
+    hours: 'hrs',
+    minutes: 'min',
+    seconds: 'sec',
     combo: 'Combo price',
     play: 'Play video',
     required: 'Fill in this field',
@@ -218,7 +224,7 @@ function countdown(ctx: Ctx, s: SectionOf<'countdown'>) {
   const cell = (k: string, label: string) => `<span><b data-cd-${k}>--</b><i>${label}</i></span>`
   return `<section class="cd" data-countdown data-ends="${esc(s.endsAt)}" data-minutes="${String(s.minutes)}" data-page="${esc(ctx.view.page.id)}">
 ${s.title ? `<h2>${esc(s.title)}</h2>` : ''}
-<div class="cdt">${cell('d', ctx.ui.days)}${cell('h', 'h')}${cell('m', 'm')}${cell('s', 's')}</div>
+<div class="cdt">${cell('d', ctx.ui.days)}${cell('h', ctx.ui.hours)}${cell('m', ctx.ui.minutes)}${cell('s', ctx.ui.seconds)}</div>
 <p class="cde" hidden>${esc(s.endedText || ctx.ui.ended)}</p>
 </section>`
 }
@@ -406,7 +412,7 @@ ${field('phone', ui.phone, `<input name="phone" type="tel" inputmode="tel" autoc
 ${field('address', ui.address, `<textarea name="address" rows="2" autocomplete="street-address" required minlength="5" maxlength="500"></textarea>`)}
 ${s.askEmail ? field('email', ui.email, `<input name="email" type="email" inputmode="email" autocomplete="email" maxlength="200">`) : ''}
 ${s.askNote ? field('note', ui.note, `<textarea name="note" rows="2" maxlength="1000"></textarea>`) : ''}
-<div class="hp" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>
+<div class="hpot" aria-hidden="true"><input name="website" tabindex="-1" autocomplete="off"></div>
 ${
   ship.length > 1
     ? `<fieldset class="radios"><legend>${esc(ui.shipping)}</legend>${ship
@@ -576,7 +582,7 @@ select{width:100%;min-height:44px;border:1px solid #d4d4d8;border-radius:10px;pa
 .f input:focus,.f textarea:focus,select:focus{outline:2px solid var(--a);outline-offset:1px;border-color:transparent}
 .f [aria-invalid=true]{border-color:#dc2626}
 .fe{display:block;color:#b91c1c;font-size:.85rem;margin-top:4px}
-.hp{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
+.hpot{position:absolute;left:-9999px;width:1px;height:1px;overflow:hidden}
 .radios{border:0;margin:0 0 12px;padding:0;display:grid;gap:8px}
 .radios legend{font-weight:700;font-size:.92rem;margin-bottom:6px}
 .radios label{position:relative;display:block}
