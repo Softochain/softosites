@@ -32,6 +32,7 @@ import {
   themeRowOutput,
   themeStoreOutput,
   themeSummaryOutput,
+  themeVersionsOutput,
   updatedAtOutput,
 } from './theme.contract'
 
@@ -296,6 +297,22 @@ export const themes = {
     .handler(async ({ input, context }) => {
       const row = await themeService.discardDraft(context.shop.id, input.id)
       if (!row) throw new ORPCError('NOT_FOUND', { message: 'This theme was never published' })
+      return { draft: row.draft, updatedAt: row.updatedAt }
+    }),
+  // What went live at each publish (newest first), to bring one back
+  versions: admin
+    .route({ method: 'GET', path: '/admin/themes/{id}/versions' })
+    .output(themeVersionsOutput)
+    .input(id)
+    .handler(async ({ input, context }) => found(await themeService.versions(context.shop.id, input.id))),
+  // An older published version becomes the draft again (buyers see it once it's published)
+  restoreVersion: admin
+    .route({ method: 'POST', path: '/admin/themes/{id}/versions/{versionId}/restore' })
+    .output(themeDraftOutput)
+    .input(id.extend({ versionId: z.uuid() }))
+    .handler(async ({ input, context }) => {
+      const row = await themeService.restoreVersion(context.shop.id, input.id, input.versionId)
+      if (!row) throw new ORPCError('NOT_FOUND', { message: 'That version is no longer kept' })
       return { draft: row.draft, updatedAt: row.updatedAt }
     }),
   // For the editor's preview iframe (valid for an hour)

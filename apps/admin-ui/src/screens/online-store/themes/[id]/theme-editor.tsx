@@ -2,7 +2,16 @@
 // section's (or the theme's) settings on the right. Every change autosaves the draft and reloads the
 // preview; Publish makes the draft what buyers see (for an unpublished copy: it becomes the live theme).
 import { useMutation } from '@tanstack/react-query'
-import { ChevronLeftIcon, MonitorIcon, PaletteIcon, SmartphoneIcon, Trash2Icon } from 'lucide-react'
+import {
+  ChevronLeftIcon,
+  HistoryIcon,
+  MonitorIcon,
+  PaletteIcon,
+  Redo2Icon,
+  SmartphoneIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
@@ -34,6 +43,17 @@ import { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import type { ThemeAddPosition, ThemePreviewLabel } from '@shopnex/storefront-sdk/theme-preview'
 import { AddSectionDialog, type AddableSection } from './add-section-dialog'
+import { VersionHistoryDialog } from './version-history-dialog'
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  historyShortcut,
+  record,
+  redo as redoStep,
+  undo as undoStep,
+  type History,
+} from '../editor-history'
 import { PreviewFrame } from './preview-frame'
 import { ThemeHeader, ThemeSaveStatus, ViewControls, type SaveState } from './theme-header'
 import { ItemList, SectionList } from './section-list'
@@ -93,6 +113,7 @@ export function ThemeEditor({
   // The add-section picker, and where the picked section goes (index in the page's sections)
   const [adding, setAdding] = useState<{ at: number } | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [showVersions, setShowVersions] = useState(false)
 
   // ── autosave: one request at a time, always the latest document ──
   const latest = useRef(draft)
@@ -127,7 +148,8 @@ export function ThemeEditor({
     return ok
   }, [id])
 
-  const update = useCallback(
+  // Shows a document and autosaves it, without touching undo history (undo/redo themselves)
+  const apply = useCallback(
     (next: ThemeDocument) => {
       latest.current = next
       dirty.current = true
@@ -138,6 +160,41 @@ export function ThemeEditor({
     },
     [flush],
   )
+
+  // ── undo / redo ──
+  const history = useRef<History<ThemeDocument>>(createHistory(draft))
+  /** An edit: one undo step (edits of the same `key` in quick succession merge into one) */
+  const update = useCallback(
+    (next: ThemeDocument, key?: string) => {
+      history.current = record(history.current, next, { key })
+      apply(next)
+    },
+    [apply],
+  )
+  const undo = useCallback(() => {
+    if (!canUndo(history.current)) return
+    history.current = undoStep(history.current)
+    apply(history.current.present)
+  }, [apply])
+  const redo = useCallback(() => {
+    if (!canRedo(history.current)) return
+    history.current = redoStep(history.current)
+    apply(history.current.present)
+  }, [apply])
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const shortcut = historyShortcut(event)
+      if (!shortcut) return
+      // In a text field the browser's own undo edits the text
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return
+      event.preventDefault()
+      if (shortcut === 'undo') undo()
+      else redo()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undo, redo])
 
   // Leaving with unsaved edits: let the browser ask
   useEffect(() => {
@@ -151,8 +208,8 @@ export function ThemeEditor({
   // ── document edits ──
   // A page the merchant hasn't edited yet shows the theme's default sections (as the storefront does)
   const pageSections = (id: string) => draft.pages[id]?.sections ?? definition.pages[id]?.sections ?? []
-  const setPageSections = (id: string, next: ThemeSection[]) =>
-    update({ ...draft, pages: { ...draft.pages, [id]: { sections: next } } })
+  const setPageSections = (id: string, next: ThemeSection[], key?: string) =>
+    update({ ...draft, pages: { ...draft.pages, [id]: { ...draft.pages[id], sections: next } } }, key)
   const sections = pageSections(page)
   const setSections = (next: ThemeSection[]) => setPageSections(page, next)
   // The theme's global sections ({% section %}), pinned above every page's own: a group the merchant can edit and
@@ -256,20 +313,27 @@ export function ThemeEditor({
   // A section of the group is saved on the global page, whichever page is open
   const isGlobal = !!selectedSection && !inPage
   const ownerSections = isGlobal ? group : sections
-  const setOwnerSections = (next: ThemeSection[]) => setPageSections(isGlobal ? THEME_STATIC_PAGE : page, next)
+  const setOwnerSections = (next: ThemeSection[], key?: string) =>
+    setPageSections(isGlobal ? THEME_STATIC_PAGE : page, next, key)
   const selectedDefinition = selectedSection ? definition.sections[selectedSection.type] : undefined
 
   function setSectionSetting(id: string, value: ThemeSettingValue) {
     if (!selectedSection || !selectedDefinition) return
     const settings = { ...resolveSettings(selectedDefinition.settings, selectedSection.settings), [id]: value }
-    setOwnerSections(ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, settings } : s)))
+    setOwnerSections(
+      ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, settings } : s)),
+      `${selectedSection.id}:${id}`,
+    )
   }
 
   // ── blocks of the selected section ──
   const blocks = selectedSection?.blocks ?? []
-  const setBlocks = (next: ThemeBlock[]) => {
+  const setBlocks = (next: ThemeBlock[], key?: string) => {
     if (!selectedSection) return
-    setOwnerSections(ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, blocks: next } : s)))
+    setOwnerSections(
+      ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, blocks: next } : s)),
+      key,
+    )
   }
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId) ?? null
   const blockDefinition = selectedBlock ? selectedDefinition?.blocks[selectedBlock.type] : undefined
@@ -300,11 +364,14 @@ export function ThemeEditor({
   function setBlockSetting(id: string, value: ThemeSettingValue) {
     if (!selectedBlock || !blockDefinition) return
     const settings = { ...resolveSettings(blockDefinition.settings, selectedBlock.settings), [id]: value }
-    setBlocks(blocks.map((b) => (b.id === selectedBlock.id ? { ...b, settings } : b)))
+    setBlocks(
+      blocks.map((b) => (b.id === selectedBlock.id ? { ...b, settings } : b)),
+      `${selectedBlock.id}:${id}`,
+    )
   }
 
   function setThemeSetting(id: string, value: ThemeSettingValue) {
-    update({ ...draft, settings: { ...resolveSettings(definition.settings, draft.settings), [id]: value } })
+    update({ ...draft, settings: { ...resolveSettings(definition.settings, draft.settings), [id]: value } }, `theme:${id}`)
   }
 
   function setStyle(presetId: string | null) {
@@ -343,6 +410,7 @@ export function ThemeEditor({
     onSuccess: ({ draft: saved }) => {
       const restored = resolveDocument(definition, saved)
       latest.current = restored
+      history.current = createHistory(restored)
       setDraft(restored)
       setSaveState('saved')
       setSelected(null)
@@ -366,6 +434,37 @@ export function ThemeEditor({
         actions={
           <>
             <ThemeSaveStatus state={saveState} live={live} unpublished={unpublished} />
+            <ViewControls>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={undo}
+                disabled={!canUndo(history.current)}
+                aria-label="Undo"
+                title="Undo (Ctrl+Z)"
+              >
+                <Undo2Icon />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={redo}
+                disabled={!canRedo(history.current)}
+                aria-label="Redo"
+                title="Redo (Ctrl+Shift+Z)"
+              >
+                <Redo2Icon />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setShowVersions(true)}
+                aria-label="Version history"
+                title="Version history"
+              >
+                <HistoryIcon />
+              </Button>
+            </ViewControls>
             <ViewControls className="max-md:hidden">
               {(['desktop', 'mobile'] as const).map((d) => (
                 <Button
@@ -578,6 +677,21 @@ export function ThemeEditor({
           )}
         </aside>
       </WorkspaceBody>
+
+      <VersionHistoryDialog
+        copyId={id}
+        open={showVersions}
+        onOpenChange={setShowVersions}
+        onRestored={(saved) => {
+          // The server already saved it as the draft; one undo step back to what was being edited
+          const restored = resolveDocument(definition, saved)
+          history.current = record(history.current, restored)
+          latest.current = restored
+          setDraft(restored)
+          setSaveState('saved')
+          setReloadKey((k) => k + 1)
+        }}
+      />
 
       <AddSectionDialog
         open={adding !== null}

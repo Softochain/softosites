@@ -9,6 +9,7 @@ import type { Conn } from '@shopnex/db'
 import { applyChanges, draftJoin, draftService, entityDrafts, hasDraft } from '@shopnex/drafts'
 import {
   marketplaceThemes,
+  shopThemeVersions,
   shopThemes,
   type NewMarketplaceTheme,
   type ShopTheme,
@@ -126,8 +127,46 @@ export async function publish(shopId: string, id: string, conn: Conn) {
       .set({ role: 'live', published: sql`${t.draft}`, publishedAt: new Date(), updatedAt: new Date() })
       .where(byId(shopId, id))
       .returning()
-    return row ?? null
+    if (!row?.published) return row ?? null
+    // What went live, for version history; only the newest are kept
+    await tx
+      .insert(shopThemeVersions)
+      .values({ shopId, copyId: id, document: row.published, publishedAt: row.publishedAt ?? new Date() })
+    await tx.execute(sql`
+      delete from ${shopThemeVersions} where ${shopThemeVersions.copyId} = ${id} and ${shopThemeVersions.id} not in (
+        select ${shopThemeVersions.id} from ${shopThemeVersions} where ${shopThemeVersions.copyId} = ${id}
+        order by ${shopThemeVersions.publishedAt} desc limit ${THEME_VERSIONS_KEPT}
+      )`)
+    return row
   })
+}
+
+/** How many published versions each copy keeps */
+export const THEME_VERSIONS_KEPT = 30
+
+/** A copy's published versions, newest first (without documents). Null when there's no such copy. */
+export async function versions(shopId: string, id: string, conn: Conn) {
+  if (!(await get(shopId, id, conn))) return null
+  const v = shopThemeVersions
+  return conn
+    .select({ id: v.id, publishedAt: v.publishedAt })
+    .from(v)
+    .where(and(eq(v.shopId, shopId), eq(v.copyId, id)))
+    .orderBy(desc(v.publishedAt))
+}
+
+/**
+ * Brings a published version back into the copy's draft (the editor shows it; buyers see it once it's published).
+ * Null when there's no such copy or version.
+ */
+export async function restoreVersion(shopId: string, id: string, versionId: string, conn: Conn) {
+  const v = shopThemeVersions
+  const [version] = await conn
+    .select({ document: v.document })
+    .from(v)
+    .where(and(eq(v.shopId, shopId), eq(v.copyId, id), eq(v.id, versionId)))
+  if (!version) return null
+  return saveDraft(shopId, id, version.document, conn)
 }
 
 // Throws away unpublished changes (back to the published copy). Null when never published.
