@@ -209,6 +209,7 @@ final class ServiceEventsTest extends SitesTestCase
     public function testSchemaUpgradeAddsTheNewColumnsToAnOldInstall(): void
     {
         $this->db->execute('DROP TABLE sites_job');
+        $this->db->execute('DELETE FROM sites_meta');
         $this->db->execute('CREATE TABLE sites_job (id INTEGER PRIMARY KEY AUTOINCREMENT, project_id INTEGER NOT NULL, action TEXT NOT NULL, payload TEXT, status TEXT NOT NULL DEFAULT \'pending\', attempts INTEGER NOT NULL DEFAULT 0, last_error TEXT, next_attempt_at TEXT, created_at TEXT, updated_at TEXT)');
 
         self::assertTrue($this->service->update());

@@ -301,7 +301,7 @@ final class ServiceClientTest extends SitesTestCase
     {
         $a = $this->create(7);
         $b = $this->create(8);
-        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 55 WHERE id IN (:a, :b)", ['a' => $a['id'], 'b' => $b['id']]);
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 50 + id WHERE id IN (:a, :b)", ['a' => $a['id'], 'b' => $b['id']]);
         $this->service->domainAttach(7, $a['id'], 'shop.example.com');
         $this->expectCode(7106, fn () => $this->service->domainAttach(8, $b['id'], 'shop.example.com'));
     }

@@ -55,6 +55,8 @@ class Service implements InjectionAwareInterface
 
     public const int MAX_PREVIEWS_PER_CLIENT = 10;
     public const int GUEST_PREVIEWS_PER_IP_PER_DAY = 3;
+    /** L5: version of the module's tables (sites_meta.schema_version); upgradeSchema brings older installs up to it */
+    public const int SCHEMA_VERSION = 2;
     /** M2: previews a logged-in client may create per UTC day, deleted ones included (stops create/delete churn) */
     public const int CLIENT_PREVIEWS_PER_DAY = 10;
     /** M7: an expired preview is hidden as deleted after this many days (ShopNex purges the shop after the same time) */
@@ -269,13 +271,23 @@ class Service implements InjectionAwareInterface
     }
 
     /**
-     * Columns added after the first release (H1-H3). Each is probed and added only when missing, so this is safe to run
-     * on every install, update and (once per process) cron run.
+     * Brings an older install's tables up to SCHEMA_VERSION (L5). Every step is idempotent (columns are probed, indexes
+     * created only when missing), so this is safe to run on every install, update and (once per process) cron run; once
+     * the version is current it is one small query.
      */
     public function upgradeSchema(): void
     {
         $db = $this->db();
         $sqlite = $db->isSqlite();
+        // L5: the schema version, so a current install skips every probe below
+        $db->execute($sqlite
+            ? 'CREATE TABLE IF NOT EXISTS sites_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)'
+            : 'CREATE TABLE IF NOT EXISTS sites_meta (name VARCHAR(64) NOT NULL, value VARCHAR(255) NOT NULL, PRIMARY KEY (name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        if ($this->schemaVersion() >= self::SCHEMA_VERSION) {
+            return;
+        }
+
+        // Version 1: columns added after the first release (H1-H3) and the M2 rate counters
         $columns = [
             ['sites_project', 'sync_seq', $sqlite ? 'INTEGER NOT NULL DEFAULT 0' : 'INT UNSIGNED NOT NULL DEFAULT 0'],
             ['sites_project', 'sync_error', $sqlite ? 'TEXT DEFAULT NULL' : 'VARCHAR(255) DEFAULT NULL'],
@@ -293,6 +305,61 @@ class Service implements InjectionAwareInterface
         $db->execute($sqlite
             ? 'CREATE TABLE IF NOT EXISTS sites_rate (bucket TEXT NOT NULL, period TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (bucket, period))'
             : 'CREATE TABLE IF NOT EXISTS sites_rate (bucket VARCHAR(100) NOT NULL, period VARCHAR(10) NOT NULL, hits INT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY (bucket, period)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+
+        // Version 2 (L5): what the code assumed but the database did not enforce. One ShopNex shop, one order and one
+        // live domain per project; a deleted project frees its domain. Rows that already break a rule are left alone:
+        // the step is logged and retried on the next run, and the version stays until it succeeds.
+        $ok = true;
+        $steps = $sqlite
+            ? [
+                'uq_sites_project_shop' => 'CREATE UNIQUE INDEX IF NOT EXISTS uq_sites_project_shop ON sites_project (shopnex_shop_id)',
+                'uq_sites_project_order_id' => 'CREATE UNIQUE INDEX IF NOT EXISTS uq_sites_project_order_id ON sites_project (order_id)',
+                'uq_sites_project_domain' => "CREATE UNIQUE INDEX IF NOT EXISTS uq_sites_project_domain ON sites_project (domain) WHERE status <> 'deleted' AND domain IS NOT NULL",
+                'idx_sites_job_cleanup' => 'CREATE INDEX IF NOT EXISTS idx_sites_job_cleanup ON sites_job (status, updated_at)',
+            ]
+            : [
+                'uq_sites_project_shop' => 'ALTER TABLE sites_project ADD UNIQUE KEY uq_sites_project_shop (shopnex_shop_id)',
+                'uq_sites_project_order_id' => 'ALTER TABLE sites_project ADD UNIQUE KEY uq_sites_project_order_id (order_id)',
+                // MySQL/MariaDB have no partial index: a stored column holds the domain only while the project is not deleted
+                'uq_sites_project_domain' => "ALTER TABLE sites_project ADD COLUMN domain_live VARCHAR(190) GENERATED ALWAYS AS (CASE WHEN status <> 'deleted' THEN domain END) STORED, ADD UNIQUE KEY uq_sites_project_domain (domain_live)",
+                'idx_sites_job_cleanup' => 'ALTER TABLE sites_job ADD KEY idx_sites_job_cleanup (status, updated_at)',
+            ];
+        foreach ($steps as $name => $sql) {
+            if (!$sqlite && $this->mysqlIndexExists($name)) {
+                continue;
+            }
+            try {
+                $db->execute($sql);
+            } catch (\Throwable $e) {
+                $ok = false;
+                self::log($this->di, 'Sites schema: ' . $name . ' could not be added (existing rows break it?): ' . $e->getMessage());
+            }
+        }
+        if ($ok) {
+            $db->execute(
+                ($sqlite ? 'INSERT OR REPLACE' : 'REPLACE') . " INTO sites_meta (name, value) VALUES ('schema_version', :v)",
+                ['v' => (string) self::SCHEMA_VERSION]
+            );
+        }
+    }
+
+    public function schemaVersion(): int
+    {
+        try {
+            return (int) $this->db()->fetchOne("SELECT value FROM sites_meta WHERE name = 'schema_version'");
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    private function mysqlIndexExists(string $name): bool
+    {
+        $table = $name === 'idx_sites_job_cleanup' ? 'sites_job' : 'sites_project';
+
+        return (int) $this->db()->fetchOne(
+            'SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :t AND index_name = :i',
+            ['t' => $table, 'i' => $name]
+        ) > 0;
     }
 
     /**
@@ -766,10 +833,22 @@ class Service implements InjectionAwareInterface
         }
 
         $status = $this->normalizeDomainStatus((string) ($res['status'] ?? 'pending'));
-        $this->db()->execute(
-            'UPDATE sites_project SET domain = :d, domain_status = :s, updated_at = :now WHERE id = :id',
-            ['d' => $domain, 's' => $status, 'now' => $this->utc(), 'id' => $id]
-        );
+        try {
+            $this->db()->execute(
+                'UPDATE sites_project SET domain = :d, domain_status = :s, updated_at = :now WHERE id = :id',
+                ['d' => $domain, 's' => $status, 'now' => $this->utc(), 'id' => $id]
+            );
+        } catch (\Throwable $e) {
+            if (!self::isDuplicateKey($e)) {
+                throw $e;
+            }
+            // L5: another site took the domain between the check above and this write; undo it on ShopNex too
+            try {
+                $this->shopnex()->removeDomain((string) $row['shopnex_shop_id'], $domain, 'domain-undo-' . $id . '-' . bin2hex(random_bytes(4)));
+            } catch (\Throwable) {
+            }
+            throw new InformationException('This domain is already connected to another site.', null, self::ERR_STATE);
+        }
 
         return ['domain' => $domain, 'status' => $status, 'records' => $this->normalizeRecords($res['records'] ?? [])];
     }
