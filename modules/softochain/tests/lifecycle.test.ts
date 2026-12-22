@@ -178,7 +178,7 @@ describe('A1 lifecycle', () => {
     await life.terminate(old.shop_id, NOW)
     await life.terminate(recent.shop_id, new Date(NOW.getTime() + 20 * 24 * HOUR))
     const day31 = new Date(NOW.getTime() + 31 * 24 * HOUR)
-    assert.equal(await life.purgeTerminated(db, day31), 1)
+    assert.equal((await life.purgeTerminated(db, day31)).length, 1)
     assert.equal(await db.$count(shops, eq(shops.id, old.shop_id)), 0)
     assert.equal(await db.$count(shops, eq(shops.id, recent.shop_id)), 1)
   })

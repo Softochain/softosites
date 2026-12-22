@@ -32,7 +32,7 @@ if ($path === '/state') {
     $reply(200, $state);
 }
 
-$expected = hash_hmac('sha256', ($h['x-sc-timestamp'] ?? '') . "\n" . ($h['x-sc-nonce'] ?? '') . "\n" . $method . "\n" . $uri . "\n" . hash('sha256', $body), $secret);
+$expected = hash_hmac('sha256', ($h['x-sc-timestamp'] ?? '') . "\n" . ($h['x-sc-nonce'] ?? '') . "\n" . $method . "\n" . $uri . "\n" . hash('sha256', $body), hash_hkdf('sha256', $secret, 32, 'softochain/api/v1', 'softochain-key-derivation'));
 if (!hash_equals($expected, (string) ($h['x-sc-signature'] ?? ''))) {
     $state['log'][] = "$method $uri => 401 bad_signature";
     $reply(401, ['error' => ['code' => 'bad_signature', 'message' => 'bad signature']]);

@@ -55,6 +55,17 @@ class Service implements InjectionAwareInterface
 
     public const int MAX_PREVIEWS_PER_CLIENT = 10;
     public const int GUEST_PREVIEWS_PER_IP_PER_DAY = 3;
+    /** L5: version of the module's tables (sites_meta.schema_version); upgradeSchema brings older installs up to it */
+    public const int SCHEMA_VERSION = 2;
+    /** M2: previews a logged-in client may create per UTC day, deleted ones included (stops create/delete churn) */
+    public const int CLIENT_PREVIEWS_PER_DAY = 10;
+    /** M7: an expired preview is hidden as deleted after this many days (ShopNex purges the shop after the same time) */
+    public const int EXPIRED_PREVIEW_KEEP_DAYS = 14;
+    /** M7: finished jobs (done, superseded) are kept this long; failed ones, which an admin may retry, 90 days */
+    public const int JOB_KEEP_DAYS = 30;
+    public const int FAILED_JOB_KEEP_DAYS = 90;
+    /** M7: daily usage kept for the usage charts */
+    public const int USAGE_KEEP_DAYS = 400;
     public const int DEFAULT_PREVIEW_HOURS = 24;
     public const int MAX_JOB_ATTEMPTS = 8;
     public const int JOB_BATCH = 20;
@@ -260,13 +271,23 @@ class Service implements InjectionAwareInterface
     }
 
     /**
-     * Columns added after the first release (H1-H3). Each is probed and added only when missing, so this is safe to run
-     * on every install, update and (once per process) cron run.
+     * Brings an older install's tables up to SCHEMA_VERSION (L5). Every step is idempotent (columns are probed, indexes
+     * created only when missing), so this is safe to run on every install, update and (once per process) cron run; once
+     * the version is current it is one small query.
      */
     public function upgradeSchema(): void
     {
         $db = $this->db();
         $sqlite = $db->isSqlite();
+        // L5: the schema version, so a current install skips every probe below
+        $db->execute($sqlite
+            ? 'CREATE TABLE IF NOT EXISTS sites_meta (name TEXT PRIMARY KEY, value TEXT NOT NULL)'
+            : 'CREATE TABLE IF NOT EXISTS sites_meta (name VARCHAR(64) NOT NULL, value VARCHAR(255) NOT NULL, PRIMARY KEY (name)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+        if ($this->schemaVersion() >= self::SCHEMA_VERSION) {
+            return;
+        }
+
+        // Version 1: columns added after the first release (H1-H3) and the M2 rate counters
         $columns = [
             ['sites_project', 'sync_seq', $sqlite ? 'INTEGER NOT NULL DEFAULT 0' : 'INT UNSIGNED NOT NULL DEFAULT 0'],
             ['sites_project', 'sync_error', $sqlite ? 'TEXT DEFAULT NULL' : 'VARCHAR(255) DEFAULT NULL'],
@@ -280,6 +301,112 @@ class Service implements InjectionAwareInterface
                 $db->execute('ALTER TABLE ' . $table . ' ADD COLUMN ' . $column . ' ' . $type);
             }
         }
+        // M2: preview creation counters (one row per bucket and UTC day), taken atomically
+        $db->execute($sqlite
+            ? 'CREATE TABLE IF NOT EXISTS sites_rate (bucket TEXT NOT NULL, period TEXT NOT NULL, hits INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (bucket, period))'
+            : 'CREATE TABLE IF NOT EXISTS sites_rate (bucket VARCHAR(100) NOT NULL, period VARCHAR(10) NOT NULL, hits INT UNSIGNED NOT NULL DEFAULT 0, PRIMARY KEY (bucket, period)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+
+        // Version 2 (L5): what the code assumed but the database did not enforce. One ShopNex shop, one order and one
+        // live domain per project; a deleted project frees its domain. Rows that already break a rule are left alone:
+        // the step is logged and retried on the next run, and the version stays until it succeeds.
+        $ok = true;
+        $steps = $sqlite
+            ? [
+                'uq_sites_project_shop' => 'CREATE UNIQUE INDEX IF NOT EXISTS uq_sites_project_shop ON sites_project (shopnex_shop_id)',
+                'uq_sites_project_order_id' => 'CREATE UNIQUE INDEX IF NOT EXISTS uq_sites_project_order_id ON sites_project (order_id)',
+                'uq_sites_project_domain' => "CREATE UNIQUE INDEX IF NOT EXISTS uq_sites_project_domain ON sites_project (domain) WHERE status <> 'deleted' AND domain IS NOT NULL",
+                'idx_sites_job_cleanup' => 'CREATE INDEX IF NOT EXISTS idx_sites_job_cleanup ON sites_job (status, updated_at)',
+            ]
+            : [
+                'uq_sites_project_shop' => 'ALTER TABLE sites_project ADD UNIQUE KEY uq_sites_project_shop (shopnex_shop_id)',
+                'uq_sites_project_order_id' => 'ALTER TABLE sites_project ADD UNIQUE KEY uq_sites_project_order_id (order_id)',
+                // MySQL/MariaDB have no partial index: a stored column holds the domain only while the project is not deleted
+                'uq_sites_project_domain' => "ALTER TABLE sites_project ADD COLUMN domain_live VARCHAR(190) GENERATED ALWAYS AS (CASE WHEN status <> 'deleted' THEN domain END) STORED, ADD UNIQUE KEY uq_sites_project_domain (domain_live)",
+                'idx_sites_job_cleanup' => 'ALTER TABLE sites_job ADD KEY idx_sites_job_cleanup (status, updated_at)',
+            ];
+        foreach ($steps as $name => $sql) {
+            if (!$sqlite && $this->mysqlIndexExists($name)) {
+                continue;
+            }
+            try {
+                $db->execute($sql);
+            } catch (\Throwable $e) {
+                $ok = false;
+                self::log($this->di, 'Sites schema: ' . $name . ' could not be added (existing rows break it?): ' . $e->getMessage());
+            }
+        }
+        if ($ok) {
+            $db->execute(
+                ($sqlite ? 'INSERT OR REPLACE' : 'REPLACE') . " INTO sites_meta (name, value) VALUES ('schema_version', :v)",
+                ['v' => (string) self::SCHEMA_VERSION]
+            );
+        }
+    }
+
+    public function schemaVersion(): int
+    {
+        try {
+            return (int) $this->db()->fetchOne("SELECT value FROM sites_meta WHERE name = 'schema_version'");
+        } catch (\Throwable) {
+            return 0;
+        }
+    }
+
+    private function mysqlIndexExists(string $name): bool
+    {
+        $table = $name === 'idx_sites_job_cleanup' ? 'sites_job' : 'sites_project';
+
+        return (int) $this->db()->fetchOne(
+            'SELECT COUNT(*) FROM information_schema.statistics WHERE table_schema = DATABASE() AND table_name = :t AND index_name = :i',
+            ['t' => $table, 'i' => $name]
+        ) > 0;
+    }
+
+    /**
+     * M2: take one unit of a per-day quota. The conditional UPDATE is atomic, so parallel requests cannot pass a
+     * check-then-insert race, and every attempt counts whether or not provisioning succeeds.
+     */
+    private function takeQuota(string $bucket, int $cap): bool
+    {
+        $db = $this->db();
+        $period = gmdate('Y-m-d', $this->now());
+        $db->execute(
+            ($db->isSqlite() ? 'INSERT OR IGNORE' : 'INSERT IGNORE') . ' INTO sites_rate (bucket, period, hits) VALUES (:b, :p, 0)',
+            ['b' => $bucket, 'p' => $period]
+        );
+
+        return $db->execute(
+            'UPDATE sites_rate SET hits = hits + 1 WHERE bucket = :b AND period = :p AND hits < :cap',
+            ['b' => $bucket, 'p' => $period, 'cap' => $cap]
+        ) === 1;
+    }
+
+    private function releaseQuota(string $bucket): void
+    {
+        $this->db()->execute(
+            'UPDATE sites_rate SET hits = hits - 1 WHERE bucket = :b AND period = :p AND hits > 0',
+            ['b' => $bucket, 'p' => gmdate('Y-m-d', $this->now())]
+        );
+    }
+
+    /**
+     * M2: the network a guest limit applies to. IPv4 is one address; IPv6 is its /64 (one customer line usually owns a
+     * whole /64, so per-address limits are trivially bypassed); an IPv4-mapped IPv6 address counts as the IPv4 one.
+     * The hash for IPv4 is unchanged from before, so stored hashes stay comparable.
+     */
+    public static function guestIpHash(string $ip): string
+    {
+        $ip = trim($ip);
+        $bin = @inet_pton($ip);
+        if ($bin !== false && strlen($bin) === 16) {
+            if (str_starts_with($bin, str_repeat("\0", 10) . "\xff\xff")) {
+                $ip = (string) inet_ntop(substr($bin, 12));
+            } else {
+                $ip = bin2hex(substr($bin, 0, 8)) . '::/64';
+            }
+        }
+
+        return hash('sha256', 'sites-ip|' . $ip);
     }
 
     // ---------------------------------------------------------------------
@@ -534,9 +661,19 @@ class Service implements InjectionAwareInterface
         if ($active >= self::MAX_PREVIEWS_PER_CLIENT) {
             throw new InformationException('You have reached the limit of active sites. Delete a preview first.', null, self::ERR_LIMIT);
         }
+        $bucket = 'client:' . $clientId;
+        if (!$this->takeQuota($bucket, self::CLIENT_PREVIEWS_PER_DAY)) {
+            throw new InformationException('You have created many previews today. Please try again tomorrow.', null, self::ERR_LIMIT);
+        }
 
         $owner = $this->ownerForClient($clientId);
-        $row = $this->provisionPreview($input, $clientId, $owner, null, null);
+        try {
+            $row = $this->provisionPreview($input, $clientId, $owner, null, null);
+        } catch (\Throwable $e) {
+            // A failure on our side should not use up a paying customer's daily allowance
+            $this->releaseQuota($bucket);
+            throw $e;
+        }
 
         return $this->toApi($row);
     }
@@ -554,13 +691,9 @@ class Service implements InjectionAwareInterface
             throw new InformationException('Human check failed. Please try again.', null, self::ERR_TURNSTILE);
         }
 
-        $ipHash = hash('sha256', 'sites-ip|' . $ip);
-        $since = $this->utc($this->now() - 86400);
-        $recent = (int) $this->db()->fetchOne(
-            'SELECT COUNT(*) FROM sites_project WHERE created_ip_hash = :h AND created_at >= :since',
-            ['h' => $ipHash, 'since' => $since]
-        );
-        if ($recent >= self::GUEST_PREVIEWS_PER_IP_PER_DAY) {
+        // M2: counted atomically per UTC day, per IPv4 address or IPv6 /64, failed attempts included
+        $ipHash = self::guestIpHash($ip);
+        if (!$this->takeQuota('guest:' . $ipHash, self::GUEST_PREVIEWS_PER_IP_PER_DAY)) {
             throw new InformationException('Too many previews today. Please try again tomorrow or log in.', null, self::ERR_LIMIT);
         }
 
@@ -700,10 +833,22 @@ class Service implements InjectionAwareInterface
         }
 
         $status = $this->normalizeDomainStatus((string) ($res['status'] ?? 'pending'));
-        $this->db()->execute(
-            'UPDATE sites_project SET domain = :d, domain_status = :s, updated_at = :now WHERE id = :id',
-            ['d' => $domain, 's' => $status, 'now' => $this->utc(), 'id' => $id]
-        );
+        try {
+            $this->db()->execute(
+                'UPDATE sites_project SET domain = :d, domain_status = :s, updated_at = :now WHERE id = :id',
+                ['d' => $domain, 's' => $status, 'now' => $this->utc(), 'id' => $id]
+            );
+        } catch (\Throwable $e) {
+            if (!self::isDuplicateKey($e)) {
+                throw $e;
+            }
+            // L5: another site took the domain between the check above and this write; undo it on ShopNex too
+            try {
+                $this->shopnex()->removeDomain((string) $row['shopnex_shop_id'], $domain, 'domain-undo-' . $id . '-' . bin2hex(random_bytes(4)));
+            } catch (\Throwable) {
+            }
+            throw new InformationException('This domain is already connected to another site.', null, self::ERR_STATE);
+        }
 
         return ['domain' => $domain, 'status' => $status, 'records' => $this->normalizeRecords($res['records'] ?? [])];
     }
@@ -1283,7 +1428,36 @@ class Service implements InjectionAwareInterface
     // Cron: retry queue and preview expiry
     // ---------------------------------------------------------------------
 
-    /** @return array{expired: int, jobs_done: int, jobs_retry: int, jobs_failed: int} */
+    /**
+     * M7: keeps the tables from growing forever. Expired previews past EXPIRED_PREVIEW_KEEP_DAYS become `deleted` (ShopNex
+     * purges those shops after the same time), and old jobs, usage days and rate counters are removed. Returns the rows
+     * changed.
+     */
+    public function pruneOldRows(): int
+    {
+        $db = $this->db();
+        $now = $this->now();
+        $day = 86400;
+        $n = $db->execute(
+            "UPDATE sites_project SET status = 'deleted', updated_at = :now
+             WHERE status = 'expired' AND preview_expires_at IS NOT NULL AND preview_expires_at < :cutoff",
+            ['now' => $this->utc($now), 'cutoff' => $this->utc($now - self::EXPIRED_PREVIEW_KEEP_DAYS * $day)]
+        );
+        $n += $db->execute(
+            "DELETE FROM sites_job WHERE status IN ('done', 'superseded') AND updated_at < :cutoff",
+            ['cutoff' => $this->utc($now - self::JOB_KEEP_DAYS * $day)]
+        );
+        $n += $db->execute(
+            "DELETE FROM sites_job WHERE status = 'failed' AND updated_at < :cutoff",
+            ['cutoff' => $this->utc($now - self::FAILED_JOB_KEEP_DAYS * $day)]
+        );
+        $n += $db->execute('DELETE FROM sites_usage WHERE day < :cutoff', ['cutoff' => gmdate('Y-m-d', $now - self::USAGE_KEEP_DAYS * $day)]);
+        $n += $db->execute('DELETE FROM sites_rate WHERE period < :cutoff', ['cutoff' => gmdate('Y-m-d', $now - 2 * $day)]);
+
+        return $n;
+    }
+
+    /** @return array{expired: int, jobs_done: int, jobs_retry: int, jobs_failed: int, pruned: int} */
     public function runCron(): array
     {
         if (!$this->schemaChecked) {
@@ -1300,7 +1474,12 @@ class Service implements InjectionAwareInterface
             ['now' => $this->utc()]
         );
 
-        $stats = ['expired' => $expired, 'jobs_done' => 0, 'jobs_retry' => 0, 'jobs_failed' => 0];
+        $stats = ['expired' => $expired, 'jobs_done' => 0, 'jobs_retry' => 0, 'jobs_failed' => 0, 'pruned' => 0];
+        try {
+            $stats['pruned'] = $this->pruneOldRows();
+        } catch (\Throwable $e) {
+            self::log($this->di, 'Sites cleanup failed: ' . $e->getMessage());
+        }
         if (!$this->isConfigured()) {
             return $stats;
         }

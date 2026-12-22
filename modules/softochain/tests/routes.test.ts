@@ -6,6 +6,7 @@ import * as fx from './fixtures'
 
 const { softochainRoutes } = await import('../src/routes')
 const { sign } = await import('../src/signing')
+const { deriveKey } = await import('../src/keys')
 
 before(fx.prepareDatabase)
 beforeEach(fx.cleanup)
@@ -17,8 +18,9 @@ async function call(method: string, path: string, o: Opts = {}) {
   const raw = o.raw ?? (o.body === undefined ? '' : JSON.stringify(o.body))
   const timestamp = String(o.timestamp ?? Math.floor(Date.now() / 1000))
   const nonce = o.nonce ?? randomBytes(16).toString('hex')
-  const signature = sign(o.secret ?? fx.SECRET, { timestamp, nonce, method, path: `/softochain${path}`, body: raw })
-  const headers: Record<string, string> = { 'x-sc-timestamp': timestamp, 'x-sc-nonce': nonce, 'x-sc-signature': signature, 'content-type': 'application/json' }
+  // Signed as the current FOSSBilling module does (L2): derived API key, key version 2
+  const signature = sign(deriveKey(o.secret ?? fx.SECRET!, 'api'), { timestamp, nonce, method, path: `/softochain${path}`, body: raw })
+  const headers: Record<string, string> = { 'x-sc-timestamp': timestamp, 'x-sc-nonce': nonce, 'x-sc-signature': signature, 'x-sc-key-version': '2', 'content-type': 'application/json' }
   if (o.key !== null && (method === 'POST' || method === 'DELETE')) headers['idempotency-key'] = o.key ?? `key-${randomBytes(8).toString('hex')}`
   const res = await softochainRoutes.request(`/softochain${path}`, { method, headers, body: raw || undefined })
   return { status: res.status, json: (await res.json()) as any, headers: res.headers }

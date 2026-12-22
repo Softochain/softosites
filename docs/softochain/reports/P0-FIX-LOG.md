@@ -15,6 +15,10 @@ How the suites were run (2026-12-22, Windows dev box):
 | H4 status gate (admin, token API, AI; revoke on terminate) | done (fix/h4-status-gate, parallel thread) | a27f18ca, merge 5607791a | After merge: tsc clean for rpc, softochain, ai, api, admin-ui. softochain 125/125, rpc 20/20, api 117/117 (all `--test-concurrency=1`). ai 40/41: the failing test is upstream `ai manifest > tables lists every table` (ERR_UNSUPPORTED_ESM_URL_SCHEME: it imports a raw `K:\` path, a Windows-only failure in a file none of our commits touch). Clean merge. |
 | H5 AI gateway, per-plan metering, Gemini/Groq key pool | done (fix/h5-ai-pool, parallel thread) | 4628cc10, merge 78fa4fee | Conflict in `modules/softochain/src/lifecycle.ts` imports only (H4 added `isNull` + `session`, H5 added `sql`): kept both. Migration 0065 is unique (softochain ended at 0064). After merge: tsc clean for all 5 packages; softochain 132/132 incl. H9 healthz.test.ts 2/2 (first real run of it); rpc 20/20; api 117/117; ai 69/70 (same upstream Windows-only manifest test); FOSSBilling PHPUnit 126 OK (397 assertions, 4 old deprecations). |
 | H6-H8 + WP.org blockers (free plugin) | done (fix/wp-hardening, parallel thread) | 5b7c2007, 8ad522f4, 8342aed4, 7b71e877, merge c273980a | Clean merge (only plugin files and docs/softochain/reports/wp-plugin). Plugin PHPUnit against the disposable site K:/wp-test (its plugin copy matches the merged code; checked with diff): 70 tests, 324 assertions, 3 skipped, 0 failures, run with `php -d memory_limit=1G vendor/bin/phpunit`. With the default 128M the full run dies in WooTest::test_ecommerce_plan_creates_store_and_undo (memory exhausted in core class-wp-theme-json.php); that test alone passes. The pro plugin has no tests. |
+| L2 per-purpose derived keys, secret rotation | done (fix/p1-shopnex, not merged yet) | 84d2748a | PHPUnit 128 OK. softochain: new keys.test.ts (vectors, v2/legacy/rotation/SSO) + routes/signing/sso tests pass; tsc clean. |
+| M2 preview limits per client and per IPv6 /64 | done (fix/p1-shopnex) | f299d97c | PHPUnit 134 OK, 428 assertions (6 new). |
+| M7 purge expired previews, single sweeper, pruning, file cleanup | done (fix/p1-shopnex) | 35541b4f | sweeper.test.ts (6 new) + lifecycle.test.ts 34/34; PHPUnit 135 OK, 440 assertions; tsc clean for softochain, files, db. |
+| L5 uniqueness constraints, versioned module schema, indexes | done (fix/p1-shopnex) | 4924e441 | Migration 0066 (after H5's 0065). PHPUnit 140 OK, 459 assertions (5 new in ServiceSchemaTest). Full branch run from Git Bash, `--test-concurrency=1`: softochain 150/150, db 47/47, files 48/49 (the failure is the upstream Windows-only `files manifest > tables` test, ERR_UNSUPPORTED_ESM_URL_SCHEME, same as ai). tsc clean for softochain, db, files. |
 
 ## Notes per finding
 
@@ -67,12 +71,33 @@ How the suites were run (2026-12-22, Windows dev box):
 - Not verified: the limiter on real MySQL (tested on SQLite only); admin-UI polling of `/jobs/<id>` (REST only);
   Pro phpcs run is separate from PHPUnit (Pro has no PHPUnit suite here). Nothing deployed.
 
+### L2, M2, M7, L5 (fix/p1-shopnex)
+- L2: each signature uses its own key, HKDF-SHA256(shared secret, info `softochain/<purpose>/v1`) for `api` and
+  `sso`, flagged by `X-SC-Key-Version: 2`. Rotation: put the new secret in `SOFTOCHAIN_SHARED_SECRET_NEXT` on
+  ShopNex (both are accepted), switch FOSSBilling to it, then promote it. Old raw-secret signatures are still accepted
+  until `SOFTOCHAIN_LEGACY_SIGNATURES=off`; turn that off once FOSSBilling runs this version.
+- M2: `sites_rate(bucket, period, hits)` counts creations per UTC day with one conditional UPDATE, so parallel
+  requests cannot pass the limit. Clients: 10 a day (`client:<id>`), given back if ShopNex fails. Guests: the IP is
+  hashed after collapsing IPv6 to its /64 and IPv4-mapped IPv6 to IPv4; every attempt counts.
+- M7: one sweeper at a time (`pg_try_advisory_lock`, an in-process lock on embedded PGlite). One transaction expires
+  trials, purges terminated shops and previews expired more than `SOFTOCHAIN_PREVIEW_PURGE_DAYS` (default 14) ago,
+  prunes usage older than 400 days and stale nonces/SSO/idempotency rows; stored files are deleted after the commit.
+  The FOSSBilling cron marks previews expired 14+ days as deleted and prunes done jobs (30 d), failed jobs (90 d),
+  usage (400 d) and old rate rows.
+- L5: the FOSSBilling module keeps a schema version in `sites_meta` (now 2): unique shop, order and live domain (a
+  deleted project frees its domain; on MySQL/MariaDB through a STORED generated column `domain_live`). If existing rows
+  break a rule, the step is logged and retried by the next update or cron; the version waits until all steps pass.
+  ShopNex migration 0066 adds the sweeper indexes.
+- Not verified here: the MySQL/MariaDB SQL paths (tests run on SQLite), the S3 delete path, and the Postgres-pool path
+  of the advisory lock (tests use embedded PGlite). `@shopnex/files` was added to softochain's package.json;
+  pnpm-lock.yaml was not regenerated (installs were busy), so run `pnpm install` before a frozen-lockfile build.
+
 ### Still open from the review
 - P0 #5: M6 (nginx: allow only 127.0.0.1 and the server IP on `/api/softochain/`) and M1 (enforce FOSSBilling staff
   permissions on `settings_save`). Not started.
 - C1 follow-up: turn on email verification in FOSSBilling (server setting, owner's call; not changed).
-- P1: M2 (preview limits per client and per IPv6 /64), M3 (reconcile orphan creates by project_no), M4 rest (order
-  delete, uncancel, renew; the unsuspend-only-from-suspended part is done in H1-H3), M7 (purge expired previews, sweeper
-  advisory lock, prune job/usage tables, storage cleanup), L2 (per-purpose derived keys, secret rotation).
-- P3: L1, L3-L8, L10, L5 schema uniqueness constraints and indexes.
+- P1: M3 (reconcile orphan creates by project_no), M4 rest (order delete, uncancel, renew; the
+  unsuspend-only-from-suspended part is done in H1-H3). M2, M7 and L2 are done on fix/p1-shopnex.
+- P2: M8-M10 done on fix/wp-p2.
+- P3: L1, L3, L4, L6-L8, L10 (L5 is done on fix/p1-shopnex, L9 on fix/wp-p2).
 - Ops: the H9 scripts and image pin are in the repo only; nothing was installed on the server.

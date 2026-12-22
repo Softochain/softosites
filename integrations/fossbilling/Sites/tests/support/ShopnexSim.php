@@ -56,8 +56,9 @@ final class ShopnexSim
         $cleanPath = (string) $parts['path'];
 
         $canonical = ($h['x-sc-timestamp'] ?? '') . "\n" . ($h['x-sc-nonce'] ?? '') . "\n" . strtoupper($method) . "\n" . $path . "\n" . hash('sha256', $body);
-        $expected = hash_hmac('sha256', $canonical, $this->secret);
-        if (!hash_equals($expected, $h['x-sc-signature'] ?? '')) {
+        // L2: the module signs with the key derived for the API and says so in X-SC-Key-Version
+        $expected = hash_hmac('sha256', $canonical, hash_hkdf('sha256', $this->secret, 32, 'softochain/api/v1', 'softochain-key-derivation'));
+        if (($h['x-sc-key-version'] ?? '') !== '2' || !hash_equals($expected, $h['x-sc-signature'] ?? '')) {
             return $this->json(401, ['error' => ['code' => 'bad_signature', 'message' => 'bad signature']]);
         }
         if (abs($this->now() - (int) ($h['x-sc-timestamp'] ?? 0)) > 300) {
