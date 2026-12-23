@@ -34,6 +34,13 @@ server {
 
     # The tls/domains list is for the host's sync script (it talks to the container on loopback). Never public.
     location ^~ /api/tls/ { return 404; }
+    # SoftoChain AI Builder WordPress plugin: public download (the file is kept by deploy/hestia-wp-hook)
+    location = /downloads/softochain-ai-builder.zip {
+        alias /usr/local/softochain/wp/softochain-ai-builder.zip;
+        default_type application/zip;
+        add_header Content-Disposition 'attachment; filename="softochain-ai-builder.zip"' always;
+        add_header Cache-Control "public, max-age=300" always;
+    }
 
     # The provisioning API is called only by FOSSBilling on this same server (M6). A second layer behind the HMAC
     # signature: only these addresses may reach it (PROVISION_ALLOW_IPS in nginx.env); everyone else gets 403.

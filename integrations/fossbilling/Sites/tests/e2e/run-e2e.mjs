@@ -145,7 +145,7 @@ async function main() {
 	r = await call('client', 'sites/get', { id: p1.id }, j1);
 	check('get own project', ok(r) && r.result.name === 'Rong Bazar');
 	r = await call('client', 'sites/sso_link', { id: p1.id }, j1);
-	check('sso_link is a signed 60s link to the builder', ok(r) && r.result.expires_in === 60 && r.result.url.startsWith('http://s3-shopnex:9099/api/sso/fossbilling?token=') && decodeURIComponent(r.result.url).includes(`next=/builder/p${p1.project_no}`), JSON.stringify(r));
+	check('sso_link is a signed 60s link to the builder (Online store)', ok(r) && r.result.expires_in === 60 && r.result.url.startsWith('http://s3-shopnex:9099/api/sso/fossbilling?token=') && decodeURIComponent(r.result.url).includes(`next=/admin/online-store`), JSON.stringify(r));
 	r = await call('client', 'sites/usage', { id: p1.id }, j1);
 	check('usage', ok(r) && r.result.ai_edits_today === 3 && r.result.ai_edits_limit === 20, JSON.stringify(r));
 	r = await call('client', 'sites/domain_attach', { id: p1.id, domain: 'shop.example.com' }, j1);

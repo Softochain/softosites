@@ -761,8 +761,8 @@ class Service implements InjectionAwareInterface
         }
 
         $owner = $this->ownerForClient($clientId);
-        $slug = (string) ($row['slug'] ?: 'p' . $row['project_no']);
-        $next = $target === 'admin' ? '/admin' : '/builder/' . $slug;
+        // The theme editor (Online store) is the builder; /builder/<slug> is not a route in the admin app.
+        $next = $target === 'admin' ? '/admin' : '/admin/online-store';
 
         $client = $this->shopnex();
         $token = $client->ssoToken([

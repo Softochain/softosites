@@ -226,7 +226,7 @@ final class ServiceClientTest extends SitesTestCase
         self::assertSame('app.shopnex.test', $parts['host']);
         self::assertSame('/api/sso/fossbilling', $parts['path']);
         parse_str($parts['query'], $q);
-        self::assertSame('/builder/p' . $p['project_no'], $q['next']);
+        self::assertSame('/admin/online-store', $q['next']);
         [$payloadB64, $sig] = explode('.', $q['token']);
         $payload = json_decode(base64_decode(strtr($payloadB64, '-_', '+/')), true);
         self::assertSame('shp_1', $payload['shop_id']);

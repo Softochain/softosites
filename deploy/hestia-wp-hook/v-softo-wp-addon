@@ -1,0 +1,57 @@
+#!/bin/bash
+# info: add the SoftoChain AI Builder plugin to a new WordPress site
+# options: USER DOCROOT
+#
+# Called by Hestia's WordPress installer (WordPressSetup.php hook) after every new WordPress install, from the
+# Hestia panel and from SC Panel's one-click install alike. Runs as root through sudo.
+#  - Copies the plugin from /usr/local/softochain/wp/softochain-ai-builder.zip into wp-content/plugins as the
+#    hosting user, unless a softochain-ai-builder folder is already there (idempotent).
+#  - Activates it with wp-cli when WordPress is already installed; otherwise drops a one-shot mu-plugin that
+#    activates it on the first page load after the install finishes, then deletes itself.
+#  - Never fails the WordPress install: problems are printed and the exit code stays 0. Bad arguments exit 1.
+#  - Kill switch: touch /usr/local/softochain/wp/disabled (no new sites get the plugin).
+set -u
+user="${1:-}"; docroot="${2:-}"
+ZIP=/usr/local/softochain/wp/softochain-ai-builder.zip
+MU_TPL=/usr/local/softochain/wp/softochain-ai-builder-activate.php
+SLUG=softochain-ai-builder
+
+[[ "$user" =~ ^[a-z0-9][a-z0-9_.-]{0,31}$ ]] || { echo "invalid user" >&2; exit 1; }
+id "$user" >/dev/null 2>&1 || { echo "unknown user" >&2; exit 1; }
+[ -n "$docroot" ] && [ -d "$docroot" ] || { echo "docroot not found" >&2; exit 1; }
+real="$(realpath -e "$docroot")"
+home="$(getent passwd "$user" | cut -d: -f6)"
+case "$real" in "$home"/web/*/public_html|"$home"/web/*/public_html/*) ;; *) echo "docroot is not a web folder of $user" >&2; exit 1;; esac
+[ "$(stat -c %U "$real")" = "$user" ] || { echo "docroot is not owned by $user" >&2; exit 1; }
+
+log() { echo "[softo-wp-addon] $user $real: $*"; logger -t softo-wp-addon "$user $real: $*" 2>/dev/null || true; }
+[ -e /usr/local/softochain/wp/disabled ] && { log "disabled by kill switch, skipped"; exit 0; }
+[ -f "$ZIP" ] || { log "plugin zip missing, skipped"; exit 0; }
+[ -f "$real/wp-config.php" ] || [ -f "$real/wp-config-sample.php" ] || { log "not a WordPress folder, skipped"; exit 0; }
+
+as_user() { sudo -u "$user" -H -- "$@"; }
+plugins="$real/wp-content/plugins"; mu="$real/wp-content/mu-plugins"
+[ -d "$plugins" ] || as_user mkdir -p "$plugins"
+
+if [ -e "$plugins/$SLUG" ]; then
+  log "plugin folder already present, not copied"
+else
+  if as_user unzip -q -o "$ZIP" -d "$plugins" && [ -f "$plugins/$SLUG/$SLUG.php" ]; then
+    log "plugin copied"
+  else
+    log "unzip failed, skipped"; exit 0
+  fi
+fi
+
+wp=""
+[ -x "$home/.wp-cli/wp" ] && wp="$home/.wp-cli/wp"
+[ -z "$wp" ] && [ -x /usr/local/bin/wp ] && wp=/usr/local/bin/wp
+if [ -n "$wp" ] && as_user "$wp" --path="$real" core is-installed >/dev/null 2>&1; then
+  if as_user "$wp" --path="$real" plugin is-active "$SLUG" >/dev/null 2>&1 \
+     || as_user "$wp" --path="$real" plugin activate "$SLUG" >/dev/null 2>&1; then
+    log "plugin active"; rm -f "$mu/$SLUG-activate.php"; exit 0
+  fi
+fi
+# WordPress is not installed yet (or wp-cli failed): activate on first load
+as_user mkdir -p "$mu" && as_user cp "$MU_TPL" "$mu/$SLUG-activate.php" && log "activation queued for first load" || log "could not queue activation"
+exit 0
