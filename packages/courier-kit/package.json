@@ -1,0 +1,25 @@
+{
+  "name": "@shopnex/courier-kit",
+  "private": true,
+  "type": "module",
+  "description": "Shared kit for the Bangladesh courier apps (Pathao, Steadfast, RedX, Paperfly): adapter interface, parcel booking from an order, status mapping, webhook and polling sync, admin UI",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema.ts",
+    "./testing": "./src/testing.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc",
+    "test": "tsx --test \"tests/**/*.test.ts\""
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.6",
+    "@shopnex/app": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:"
+  },
+  "devDependencies": {
+    "@types/node": "catalog:",
+    "tsx": "^4.23.15"
+  }
+}
