@@ -52,15 +52,39 @@ const b64 = (input: Buffer | string) => Buffer.from(input).toString('base64url')
 const keyFrom = (appKey: string, label: string) =>
   Buffer.from(hkdfSync('sha256', appKey, `shopnex-${label}`, 'callback-token', 32))
 
+// Compact form (written whenever shop and session are UUIDs): both as 22 base62 characters, the instance in base64url
+// and a 128-bit HMAC, ~120 characters. The callback URL must stay under SSLCommerz's 255-character limit for
+// success_url / ipn_url: the JSON form made a 274-character URL that SSLCommerz answered with "Server Error". The JSON
+// form is still read (sessions started before this change) and still written for non-UUID ids.
+const macOf = (appKey: string, label: string, body: string) =>
+  createHmac('sha256', keyFrom(appKey, label)).update(body).digest()
+
+const isUuid = (v: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)
+
 export function signToken(appKey: string, label: string, claims: UrlClaims) {
+  if (isUuid(claims.s) && isUuid(claims.p)) {
+    const body = `${refOf(claims.s)}.${refOf(claims.p)}.${b64(claims.i)}`
+    return `${body}.${b64(macOf(appKey, label, body).subarray(0, 16))}`
+  }
   const body = b64(JSON.stringify(claims))
-  return `${body}.${b64(createHmac('sha256', keyFrom(appKey, label)).update(body).digest())}`
+  return `${body}.${b64(macOf(appKey, label, body))}`
 }
 
 export function readToken(appKey: string, label: string, token: string): UrlClaims | null {
-  const [body, mac, extra] = token.split('.')
+  const parts = token.split('.')
+  if (parts.length === 4) {
+    const [s, p, i, mac] = parts as [string, string, string, string]
+    const want = macOf(appKey, label, `${s}.${p}.${i}`).subarray(0, 16)
+    const got = Buffer.from(mac, 'base64url')
+    if (got.length !== want.length || !timingSafeEqual(got, want)) return null
+    const shopId = sessionOf(s)
+    const sessionId = sessionOf(p)
+    const instance = Buffer.from(i, 'base64url').toString()
+    return shopId && sessionId && instance ? { i: instance, s: shopId, p: sessionId } : null
+  }
+  const [body, mac, extra] = parts
   if (!body || !mac || extra !== undefined) return null
-  const want = createHmac('sha256', keyFrom(appKey, label)).update(body).digest()
+  const want = macOf(appKey, label, body)
   const got = Buffer.from(mac, 'base64url')
   if (got.length !== want.length || !timingSafeEqual(got, want)) return null
   try {

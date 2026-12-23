@@ -80,6 +80,17 @@ describe('money and ids', () => {
     assert.equal(readToken('k1', 'bkash', `${other}.${mac}`), null)
     assert.equal(readToken('k1', 'bkash', `${body}`), null)
   })
+  it('URL tokens for UUID shops are compact (callback URL under SSLCommerz 255 chars) and tamper-proof', () => {
+    const claims = { i: 'https://aisitebuilder.softochain.com', s: 'cb604940-490f-4711-b7d2-4cf6b9c6459b', p: SESSION_ID }
+    const t = signToken('k1', 'sslcommerz', claims)
+    assert.equal(t.split('.').length, 4)
+    assert.ok(`https://gw-sslcommerz.aisitebuilder.softochain.com/x/ipn/${t}`.length <= 200)
+    assert.deepEqual(readToken('k1', 'sslcommerz', t), claims)
+    assert.equal(readToken('k2', 'sslcommerz', t), null)
+    assert.equal(readToken('k1', 'bkash', t), null)
+    const [s, , i, mac] = t.split('.')
+    assert.equal(readToken('k1', 'sslcommerz', `${s}.${refOf(claims.s)}.${i}.${mac}`), null)
+  })
 })
 
 describe('settings', () => {
