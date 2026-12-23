@@ -48,6 +48,7 @@
     "@shopnex/privacy": "workspace:*",
     "@shopnex/rpc": "workspace:*",
     "@shopnex/landing": "workspace:*",
+    "@shopnex/marketing": "workspace:*",
     "@shopnex/softochain": "workspace:*",
     "@shopnex/storefront": "workspace:*",
     "@shopnex/storefront-sdk": "workspace:*",

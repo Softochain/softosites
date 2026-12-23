@@ -66,13 +66,13 @@ already used. A buyer's orders therefore group under one customer, wherever they
   (district/thana ids from `@shopnex/cart/bd`) and call `zoneService.quote` or the checkout options to show the
   price. Reusable APIs: `@shopnex/cart/bd` (dataset and search), `zoneService.quote`,
   `checkoutService.buyerContact`, and the storefront phone OTP routes. Not wired yet (see below).
-- **WS-6 / catalog:** `product_variants.weight_grams` (migration 0070) is new here. If WS-6 adds its own weight
+- **WS-6 / catalog:** `product_variants.weight_grams` (migration 0071) is new here. If WS-6 adds its own weight
   column, keep this one.
 
 ## Migration
 
-`modules/db/migrations/0070_ws4_checkout.sql`: the `shipping_zones` table, `product_variants.weight_grams`, and
-`carts.checkout_fingerprint` / `completed_at`. Renumber it on merge if a newer migration has landed.
+`modules/db/migrations/0071_ws4_checkout.sql`: the `shipping_zones` table, `product_variants.weight_grams`, and
+`carts.checkout_fingerprint` / `completed_at`. Renumbered from 0070 after softochain added 0070_marketing; renumber again if a newer one lands first.
 
 ## Dataset
 

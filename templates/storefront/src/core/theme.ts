@@ -53,6 +53,8 @@ import { previewScriptUrl } from './preview-script'
 import { navigationTags, optimizeImages, stickyAddToCartTags } from './html-perf'
 import { cacheHeaders } from './page-cache'
 import { seoTags } from './seo'
+import * as marketing from './marketing'
+import { trackScriptUrl } from './track-script'
 import { appHeaderTags } from './app-scripts'
 import { localizationObject } from './localization'
 import { messagesFor, scriptMessages, translateKey } from './locales'
@@ -438,6 +440,11 @@ export async function render(loaded: LoadedTheme, url: URL, page: ThemePage): Pr
   if (loaded.shopMissing) return shopNotFound()
   if (loaded.shopClosed) return shopClosedPage(loaded.shopClosed)
   try {
+    // SoftoChain marketing: a missing page the shop owner redirected (Settings → Marketing → Redirects)
+    if (page.template === '404' && !loaded.preview) {
+      const redirect = await marketing.redirectFor(url)
+      if (redirect) return new Response(null, { status: redirect.status, headers: { location: redirect.to } })
+    }
     return await renderPage(loaded, url, page)
   } catch (error) {
     if (!loaded.preview) throw error
@@ -487,6 +494,9 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
   if (account) meta.title = account.title
   // The homepage's title and description are the shop's (Settings → General)
   if (page.template === 'index' && shop) Object.assign(meta, shop.seo)
+  // SoftoChain marketing (core/marketing): the owner's SEO overrides, schema, head/body code and tracking
+  const promo = await marketing.marketingFor(page, url, loaded.preview)
+  marketing.applyMeta(meta, promo)
 
   const objectOf = (s: ThemeSection): SectionObject => {
     const definition = theme.definition.sections[s.type]!
@@ -539,7 +549,14 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
     content_for_header: new SafeHtml(
       contentForHeader(
         loaded.preview,
-        seoTags(page, url, shop, loaded.preview, crumbCollection, { language: localization.language.iso_code }),
+        [
+          ...marketing.adjustSeoTags(
+            seoTags(page, url, shop, loaded.preview, crumbCollection, { language: localization.language.iso_code }),
+            promo,
+            publicOrigin(url),
+          ),
+          ...marketing.headHtml(promo, trackScriptUrl(), page),
+        ],
         Boolean(shop?.cookieBanner),
         [
           ...appHeaderTags(page, shop?.scripts ?? [], loaded.preview),
@@ -555,7 +572,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
   const context = new Context(scope, liquid.options, { globals })
   const content = account ? account.html : await liquid.renderFile(`templates/${page.template}`, context)
   context.push({ content_for_layout: new SafeHtml(content) })
-  const html = optimizeImages(await liquid.renderFile('layout/theme', context))
+  const html = marketing.finishHtml(optimizeImages(await liquid.renderFile('layout/theme', context)), promo)
 
   return new Response(html, {
     status: page.template === '404' ? 404 : page.template === 'account' ? (page.status ?? 200) : 200,

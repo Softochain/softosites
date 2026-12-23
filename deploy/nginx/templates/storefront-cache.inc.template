@@ -8,9 +8,15 @@ proxy_cache_bypass $softosites_skip_customer $softosites_skip_preview $http_auth
 proxy_no_cache     $softosites_skip_customer $softosites_skip_preview $http_authorization;
 # Serve the stored copy while one request refreshes it, and when the storefront is down or restarting
 proxy_cache_use_stale updating error timeout http_500 http_502 http_503 http_504;
-proxy_cache_background_update on;
+# off: with on, nginx keeps serving the stale page forever once the origin answers no-store (suspended or deleted shop)
+proxy_cache_background_update off;
 proxy_cache_lock on;
 proxy_cache_lock_timeout 5s;
 proxy_cache_revalidate on;
+# HestiaCP's nginx.conf sets `proxy_ignore_headers Cache-Control Expires` and `proxy_cache_valid any 1d` in http {}. Inherited
+# here they would cache every answer (no-store pages, 404s, redirects) for a day. Reset both so only the storefront's own
+# Cache-Control (public, s-maxage=10) makes a page cacheable; anything without it is not stored.
+proxy_ignore_headers X-Accel-Charset;
+proxy_cache_valid any 0s;
 # X-Cache-Status (HIT, STALE, UPDATING, MISS, BYPASS) is added at server level: an add_header here would drop the
 # server's own (X-Robots-Tag on a suspended domain), since nginx does not inherit add_header into a location that has one.
