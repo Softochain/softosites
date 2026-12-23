@@ -54,8 +54,9 @@ one way, with no cycles; domain errors (e.g. `OrderError`) are answered with the
 ```text
 <!-- modules:graph:start -->
 ai → apps, catalog, content, core, db, rpc, tenancy
-api → ai, apps, auth, automations, cart, catalog, channels, content, core, custom-fields, customers, db, email, files, gift-cards, languages, orders, payments, pricing, privacy, rpc, softochain, store-import, storefront, tenancy, theme, visitors, webhooks
+api → ai, apps, audit, auth, automations, cart, catalog, channels, content, core, custom-fields, customers, db, email, files, gift-cards, landing, languages, marketing, orders, payments, pricing, privacy, rpc, softochain, store-import, storefront, tenancy, theme, visitors, webhooks
 apps → core, db, rpc, tenancy, theme, webhooks
+audit → core, db, rpc, tenancy
 auth → content, core, db, tenancy
 automations → core, db, rpc, webhooks
 cart → apps, catalog, channels, core, custom-fields, customers, db, orders, payments, pricing, rpc
@@ -71,16 +72,18 @@ email → cart, catalog, core, customers, db, orders, rpc, tenancy, webhooks
 files → core, db, rpc, tenancy, webhooks
 gift-cards → auth, cart, catalog, core, db, orders, rpc
 kit → (nothing)
+landing → auth, cart, catalog, core, db, orders, payments, rpc, tenancy
 languages → core, db, rpc
 log → (nothing)
+marketing → cart, core, db, orders, rpc, tenancy
 orders → catalog, channels, core, custom-fields, customers, db, pricing, rpc, webhooks
 payments → apps, core, customers, db, orders, rpc, webhooks
 pricing → core, db, rpc
 privacy → auth, automations, cart, core, custom-fields, customers, db, email, gift-cards, orders, rpc, tenancy, webhooks
 rpc → core
-softochain → auth, catalog, channels, content, core, db, rpc, tenancy
+softochain → ai, auth, catalog, channels, content, core, db, files, rpc, tenancy, theme
 store-import → catalog, content, core, custom-fields, db, rpc, theme, webhooks
-storefront → apps, auth, cart, catalog, channels, content, custom-fields, customers, db, email, languages, orders, rpc, tenancy, theme
+storefront → apps, auth, cart, catalog, channels, content, custom-fields, customers, db, email, languages, orders, pricing, rpc, tenancy, theme
 tenancy → channels, content, core, db, languages, rpc, webhooks
 theme → core, db, drafts, rpc
 visitors → core, db, rpc, tenancy

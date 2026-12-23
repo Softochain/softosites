@@ -78,6 +78,8 @@ interface DnsRecord { type: 'A' | 'CNAME' | 'TXT'; name: string; value: string }
 | `domain_attach` | `{ id, domain }` | `{ domain, status, records: DnsRecord[] }` (own domain) |
 | `domain_status` | `{ id }` | `{ domain, status, records: DnsRecord[] }` |
 | `usage` | `{ id }` | `SiteUsage` |
+| `build_status` | `{ id }` | `{ status: 'queued'\|'running'\|'succeeded'\|'fallback'\|'failed'\|'none', updated_at: string\|null }`: the AI site build of the preview; poll every few seconds while queued/running |
+| `build_retry` | `{ id }` | same as `build_status`: runs a `failed` build again (anything else is left alone) |
 | `rename` | `{ id, name }` | `SiteProject` |
 | `delete_preview` | `{ id }` | `{ ok: true }` (only status `preview`/`expired`) |
 | `claim` | `{ claim_token }` | `SiteProject` (attach a guest preview after login) |

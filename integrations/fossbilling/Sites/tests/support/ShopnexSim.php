@@ -147,7 +147,8 @@ final class ShopnexSim
                 'shop_id' => $id, 'slug' => 'p' . $no, 'project_no' => $no, 'kind' => $b['kind'], 'category' => $b['category'] ?? 'ecommerce', 'features' => ['ecommerce' => ['enabled' => ($b['category'] ?? 'ecommerce') === 'ecommerce', 'source' => 'category', 'locked' => false]], 'name' => $b['name'], 'status' => 'trial', 'plan' => 'none',
                 'preview_url' => 'https://p' . $no . '.sites.test', 'live_url' => null,
                 'trial_ends_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now() + ((int) $b['trial_hours']) * 3600),
-                'domains' => [], 'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now()), 'owner' => $b['owner'] ?? null,
+                'domains' => [], 'build' => ['status' => 'queued', 'updated_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now())],
+                'created_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now()), 'owner' => $b['owner'] ?? null,
             ];
 
             return $this->json(201, $this->shops[$id]);
@@ -214,6 +215,11 @@ final class ShopnexSim
                         break;
                     case 'plan':
                         $shop['plan'] = $b['plan'];
+                        break;
+                    case 'build':
+                        if (($shop['build']['status'] ?? '') === 'failed') {
+                            $shop['build'] = ['status' => 'queued', 'updated_at' => gmdate('Y-m-d\TH:i:s\Z', $this->now())];
+                        }
                         break;
                     case 'extend-preview':
                         $shop['trial_ends_at'] = gmdate('Y-m-d\TH:i:s\Z', $this->now() + ((int) $b['hours']) * 3600);

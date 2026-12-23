@@ -888,6 +888,37 @@ class Service implements InjectionAwareInterface
         return ['domain' => $domain, 'status' => $status, 'records' => $this->normalizeRecords($res['records'] ?? [])];
     }
 
+    /**
+     * A4: the AI site build of a project's preview, for the Websites page to show while it is made:
+     * status is queued, running, succeeded, fallback (the category template was used), failed, or none (no shop yet, or a
+     * shop made before the builder). `retry` runs a failed build again.
+     *
+     * @return array{status: string, updated_at: ?string}
+     */
+    public function buildStatus(int $clientId, int $id, bool $retry = false): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId === '') {
+            return ['status' => 'none', 'updated_at' => null];
+        }
+        try {
+            $shop = $retry
+                ? $this->shopnex()->retryBuild($shopId, 'build-' . $id . '-' . bin2hex(random_bytes(4)))
+                : $this->shopnex()->getShop($shopId);
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+        $build = is_array($shop['build'] ?? null) ? $shop['build'] : null;
+        $status = (string) ($build['status'] ?? 'none');
+        if (!in_array($status, ['queued', 'running', 'succeeded', 'fallback', 'failed'], true)) {
+            $status = 'none';
+        }
+
+        return ['status' => $status, 'updated_at' => isset($build['updated_at']) ? (string) $build['updated_at'] : null];
+    }
+
     /** @return array<string, mixed> */
     public function usage(int $clientId, int $id): array
     {

@@ -97,6 +97,8 @@ const MAX_TOKENS = {
   'collection.seo': 2048,
   'page.content': 8192,
   'theme.section': 4096,
+  // A whole home page, an About page, up to 6 products and the SEO listing in one answer
+  'site.build': 12288,
 } as const
 
 const sectionSettingValues = z
@@ -108,6 +110,53 @@ const sectionSchema = z.object({
   settings: sectionSettingValues,
   blocks: z.array(z.object({ type: z.string().describe("One of the section's block types"), settings: sectionSettingValues })),
 })
+
+const siteSchema = z.object({
+  siteName: z.string().describe("The site's name: the owner's own name for it when the description gives one"),
+  tagline: z.string().describe('One short line under the name, at most 80 characters'),
+  palette: z
+    .object({
+      primary: z.string().describe('Accent colour for buttons and links, #rrggbb'),
+      background: z
+        .string()
+        .describe('Page background, #rrggbb: light, close to white unless the business calls for dark'),
+      text: z.string().describe('Body text colour, #rrggbb, readable on the background (contrast at least 4.5:1)'),
+    })
+    .describe('Colours that suit the business'),
+  fonts: z.object({
+    heading: z.string().describe('One of the listed fonts, exactly as written'),
+    body: z.string().describe('One of the listed fonts, exactly as written'),
+  }),
+  sections: z
+    .array(sectionSchema)
+    .describe('The home page, top to bottom: 4 to 7 of the listed section types, each used at most once'),
+  about: z.object({
+    title: z.string().describe('The About page title'),
+    paragraphs: z.array(z.string()).describe('2 to 4 short paragraphs of plain text, no HTML'),
+  }),
+  products: z
+    .array(
+      z.object({
+        title: z.string(),
+        description: z.string().describe('2 or 3 plain sentences, no HTML'),
+        productType: z.string().describe('One short product type'),
+        price: z.number().describe('A typical price in the shop currency, whole units'),
+      }),
+    )
+    .describe('3 to 6 starter products when the site sells online; an empty list otherwise'),
+  menu: z.object({
+    home: z.string().describe('Label of the Home link'),
+    shop: z.string().describe('Label of the link to all products'),
+    about: z.string().describe('Label of the About link'),
+  }),
+  footerText: z.string().describe('One short footer line, such as a copyright line with the site name'),
+  seo: z.object({
+    title: z.string().describe('Home page title for search engines, at most 60 characters'),
+    description: z.string().describe('Meta description, 140 to 160 characters'),
+  }),
+})
+
+const LANGUAGE_NAMES = { bn: 'Bangla (বাংলা, in Bengali script)', en: 'English' } as const
 
 /** Images a model is asked to describe in one run */
 export const MAX_ALT_IMAGES = 10
@@ -252,6 +301,31 @@ export function prompt(request: AiRunRequest, settings: Settings) {
           `brackets, such as [delivery time], for any the request doesn't give.` +
           voice(settings) +
           `\n\nThe merchant's request:\n${wanted}` +
+          `\n\nSection types:\n${JSON.stringify(sections)}`,
+      )
+    }
+    case 'site.build': {
+      const { description, category, language, ecommerce, sections, fonts } = request.input
+      return base(
+        'site_build',
+        siteSchema,
+        `${shop}Build a starter website for this business from the owner's description. Write every piece of copy ` +
+          `in ${LANGUAGE_NAMES[language]}, natural and specific to this business, for its customers in ` +
+          `Bangladesh. Category: ${category}. ${ecommerce ? `It sells online (currency ${request.shop.currency}).` : 'It does not sell online: write no products and no shopping wording.'}\n\n` +
+          `The home page: choose 4 to 7 of the section types below and fill their settings and blocks: start with ` +
+          `a hero (the name or main promise as heading, one line of text, a button), then what the business offers ` +
+          `(features or trust badges), an about block, testimonials, questions and answers, and end with a call to ` +
+          `action to get in touch or shop. Use a select setting only with one of its listed values and a range within ` +
+          `its min and max. Colors are #rrggbb. Leave image settings out. Links are paths on the site only: / , ` +
+          `${ecommerce ? '/collections/all, /products, ' : ''}/pages/about, /search. Never write HTML, scripts or ` +
+          `links to other sites.\n\n` +
+          `Facts: use only what the description says. Prices, discounts, delivery times, phone numbers, addresses, ` +
+          `opening hours, awards and guarantees are not yours to make up: write a placeholder in square brackets, ` +
+          `such as [phone number], where one is needed. Testimonials are examples for the owner to replace: give ` +
+          `them first names only and keep them modest.` +
+          voice(settings) +
+          `\n\nThe owner's description:\n${description}` +
+          `\n\nFonts: ${JSON.stringify(fonts)}` +
           `\n\nSection types:\n${JSON.stringify(sections)}`,
       )
     }

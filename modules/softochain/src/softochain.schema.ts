@@ -111,3 +111,32 @@ export const softochainSsoTokens = pgTable('softochain_sso_tokens', {
   jti: text('jti').primaryKey(),
   expiresAt: timestamp('expires_at').notNull(),
 })
+
+export const SITE_BUILD_STATUSES = ['queued', 'running', 'succeeded', 'fallback', 'failed'] as const
+export type SiteBuildStatus = (typeof SITE_BUILD_STATUSES)[number]
+
+// The AI site builder's job per shop (site-build.ts): the customer's description turned into the preview's design, home
+// page, About page, menu, SEO and (for a store) draft products. One row per shop, so a preview is built once however
+// often the create is retried. `fallback`: the AI couldn't answer and the category's ready-made template was used.
+export const softochainSiteBuilds = pgTable(
+  'softochain_site_builds',
+  {
+    shopId: text('shop_id')
+      .primaryKey()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    status: text('status').$type<SiteBuildStatus>().notNull().default('queued'),
+    attempts: integer('attempts').notNull().default(0),
+    /** The ai_generations row of the answer that was used */
+    generationId: text('generation_id'),
+    /** Why the AI wasn't used (shown to the platform admin, not the customer) */
+    error: text('error'),
+    /** What was made: the theme copy, the products and the page, for support */
+    result: jsonb('result').$type<Record<string, unknown>>(),
+    startedAt: timestamp('started_at'),
+    finishedAt: timestamp('finished_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [index('softochain_site_builds_status_idx').on(t.status, t.updatedAt)],
+)
+export type SoftochainSiteBuild = typeof softochainSiteBuilds.$inferSelect

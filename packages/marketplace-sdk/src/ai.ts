@@ -162,6 +162,67 @@ export const aiCapabilities = {
       blocks: z.array(z.object({ type: sectionId, settings: sectionSettingValues })).max(30),
     }),
   },
+  // site.build: a whole starter site written from the owner's description of their business (the AI site builder).
+  // Like theme.section the answer only fills listed section types and picks listed fonts, never code: the caller
+  // checks every section against its schema, sanitizes the copy and keeps links on the shop.
+  'site.build': {
+    version: 1,
+    subject: 'page',
+    input: z.object({
+      /** What the owner said the business is, in their own words */
+      description: z.string().trim().min(3).max(2000),
+      /** What the site is for (ecommerce, business, restaurant…) */
+      category: z.string().trim().min(1).max(40),
+      /** The language the site is written in: Bangla or English */
+      language: z.enum(['bn', 'en']),
+      /** Whether the site sells online: only then starter products are written */
+      ecommerce: z.boolean(),
+      /** The section types the home page may use */
+      sections: z.array(aiSectionType).min(1).max(30),
+      /** The fonts the theme offers */
+      fonts: z.array(z.string().max(60)).max(40),
+    }),
+    output: z.object({
+      siteName: z.string().trim().min(1).max(100),
+      tagline: z.string().trim().max(200),
+      palette: z.object({
+        primary: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        text: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+      }),
+      fonts: z.object({ heading: z.string().max(60), body: z.string().max(60) }),
+      /** The home page, top to bottom */
+      sections: z
+        .array(
+          z.object({
+            type: sectionId,
+            name: z.string().trim().min(1).max(100),
+            settings: sectionSettingValues,
+            blocks: z.array(z.object({ type: sectionId, settings: sectionSettingValues })).max(30),
+          }),
+        )
+        .min(1)
+        .max(10),
+      /** The About page: plain paragraphs, no HTML */
+      about: z.object({ title: z.string().trim().min(1).max(100), paragraphs: z.array(z.string().max(1500)).max(6) }),
+      /** Starter products (ecommerce only), saved as drafts */
+      products: z
+        .array(
+          z.object({
+            title: z.string().trim().min(1).max(150),
+            description: z.string().trim().max(2000),
+            productType: z.string().trim().max(60),
+            /** A suggested price in the shop's currency (whole units); the owner sets the real one */
+            price: z.number().nonnegative().max(10_000_000),
+          }),
+        )
+        .max(6),
+      /** Labels for the main menu, in the site's language */
+      menu: z.object({ home: z.string().max(40), shop: z.string().max(40), about: z.string().max(40) }),
+      footerText: z.string().max(300),
+      seo: z.object({ title: z.string().trim().max(200), description: z.string().trim().max(500) }),
+    }),
+  },
 } as const
 
 export type AiCapability = keyof typeof aiCapabilities

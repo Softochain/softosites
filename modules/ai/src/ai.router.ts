@@ -58,7 +58,8 @@ export const ai = {
             : 'This API token needs the read_products scope',
         })
       }
-      return aiService.run(
+      // Staff run the capabilities the contract lists; site.build is only run by the SoftoChain site builder job
+      return aiService.run<Exclude<aiService.RunInput['capability'], 'site.build'>>(
         context.shop.id,
         {
           capability: input.capability,
@@ -70,7 +71,7 @@ export const ai = {
                 : 'pageId' in input
                   ? input.pageId
                   : undefined,
-          input: input.input,
+          input: input.input as aiService.RunInput<typeof input.capability>['input'],
           providerId: input.providerId,
           userId: context.userId,
         },

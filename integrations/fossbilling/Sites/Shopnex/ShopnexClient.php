@@ -134,6 +134,17 @@ final class ShopnexClient
     }
 
     /**
+     * A4: runs the shop's AI site build again when it failed (anything else is left alone). Answers with the shop view;
+     * its `build` holds the job status (queued, running, succeeded, fallback, failed).
+     *
+     * @return array<string, mixed>
+     */
+    public function retryBuild(string $shopId, string $idempotencyKey): array
+    {
+        return $this->call('POST', '/shops/' . rawurlencode($shopId) . '/build', [], $idempotencyKey);
+    }
+
+    /**
      * Platform override of one feature. `null` clears it so the owner decides again.
      *
      * @return array<string, mixed>
