@@ -20,7 +20,7 @@ export interface PricingDiscount extends Partial<Omit<EngineDiscount, 'code' | '
   minSubtotalCents: number | null
 }
 
-const toEngine = (d: PricingDiscount): EngineDiscount => ({
+export const toEngine = (d: PricingDiscount): EngineDiscount => ({
   id: d.id,
   code: d.code,
   title: d.title ?? d.code ?? 'Discount',

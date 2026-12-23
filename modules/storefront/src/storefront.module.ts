@@ -18,6 +18,7 @@ export const storefrontModule = defineModule({
     'email',
     'languages',
     'orders',
+    'pricing',
     'rpc',
     'storefront-sdk',
     'tenancy',

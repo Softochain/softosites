@@ -27,6 +27,7 @@ import {
   toMenuItems,
   toPage,
   toProduct,
+  automaticShowcase,
   withLiveCollections,
 } from './storefront.mappers'
 import { defined, storefront } from './storefront.procedures'
@@ -93,11 +94,12 @@ export const storefrontRouter = storefront.router({
       )
       const nodes = await withLiveCollections(page.nodes, context.shop.id, context.channelId)
       const fields = await fieldsView(context.shop.id, 'product')
+      const showcase = await automaticShowcase(context.shop.id, nodes)
       return {
         ...page,
         nodes: await translateProducts(
           context,
-          nodes.map((p) => toProduct(p, context.shop.currency, fields)),
+          nodes.map((p) => toProduct(p, context.shop.currency, fields, showcase)),
         ),
       }
     }),

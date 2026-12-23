@@ -28,6 +28,7 @@ import { type Page as PageRow, type ResolvedMenuItem } from '@shopnex/content'
 import { customFieldService, type CustomFieldResource, type CustomFieldValues } from '@shopnex/custom-fields'
 import { accountService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
+import { discountService, showcasePrice, toEngine } from '@shopnex/pricing'
 import { orderService } from '@shopnex/orders'
 import { CUSTOMER_TOKEN_HEADER } from '@shopnex/storefront-sdk/constants'
 import { defined } from './storefront.procedures'
@@ -64,10 +65,31 @@ type FieldsView = (values: CustomFieldValues) => CustomFieldValues
 export const fieldsView = (shopId: string, resource: CustomFieldResource) =>
   customFieldService.storefrontView(shopId, resource, db)
 
-export function toProduct(p: ProductWithDetails, currency: string, fields: FieldsView): Product {
+/** What one unit of a variant sells for after automatic discounts (see automaticShowcase) */
+export type Showcase = (productId: string, priceCents: number) => { priceCents: number; label: string | null }
+
+/** Loads the automatic discounts running now once, for pricing many products */
+export async function automaticShowcase(shopId: string, products: ProductWithDetails[]): Promise<Showcase> {
+  const rows = await discountService.activeAutomatic(shopId, db)
+  if (!rows.length) return (_id, priceCents) => ({ priceCents, label: null })
+  const automatic = rows.map((r) => toEngine(discountService.toPricing(r)))
+  const collections = await collectionService.idsByProducts(
+    products.map((p) => p.id),
+    db,
+  )
+  return (productId, priceCents) => {
+    const r = showcasePrice(automatic, { id: productId, collectionIds: collections.get(productId) ?? [] }, priceCents)
+    return { priceCents: r.priceCents, label: r.discount?.label ?? null }
+  }
+}
+
+export function toProduct(p: ProductWithDetails, currency: string, fields: FieldsView, showcase?: Showcase): Product {
   const images = p.images.map(image)
   const featuredImage = images[0] ?? null
-  const variants = p.variants.map((v): ProductVariant => ({
+  const variants = p.variants.map((v): ProductVariant => {
+   const shown = showcase?.(p.id, v.priceCents)
+   const discounted = shown && shown.priceCents < v.priceCents ? shown : null
+   return {
     id: v.id,
     title: v.title,
     sku: v.sku,
@@ -77,7 +99,10 @@ export function toProduct(p: ProductWithDetails, currency: string, fields: Field
     selectedOptions: v.selectedOptions,
     // Like Shopify: falls back to the product image
     image: v.imageUrl ? image({ url: v.imageUrl }) : featuredImage,
-  }))
+    discountedPrice: discounted ? money(discounted.priceCents, currency) : null,
+    discountLabel: discounted?.label ?? null,
+   }
+  })
   const compareAt = p.variants.flatMap((v) => (v.compareAtPriceCents != null ? [v.compareAtPriceCents] : []))
   return {
     id: p.id,
@@ -95,6 +120,12 @@ export function toProduct(p: ProductWithDetails, currency: string, fields: Field
       currency,
     ),
     compareAtPriceRange: compareAt.length ? priceRange(compareAt, currency) : null,
+    discountedPriceRange: variants.some((v) => v.discountedPrice)
+      ? priceRange(
+          variants.map((v) => (v.discountedPrice ?? v.price).amountMinor),
+          currency,
+        )
+      : null,
     featuredImage,
     images,
     collectionHandles: p.collectionSlugs,
@@ -332,7 +363,7 @@ export async function activeProduct(
   }
   const [product] = await withLiveCollections(await productService.withDetails([row], db), row.shopId, channelId)
   if (!product) throw new ORPCError('NOT_FOUND')
-  return toProduct(product, currency, await fieldsView(row.shopId, 'product'))
+  return toProduct(product, currency, await fieldsView(row.shopId, 'product'), await automaticShowcase(row.shopId, [product]))
 }
 
 // A product names only the collections published on the storefront's channel
