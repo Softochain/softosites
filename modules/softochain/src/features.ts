@@ -10,6 +10,7 @@ import { eq } from 'drizzle-orm'
 import type { Conn } from '@shopnex/db'
 import { addRouteGate } from '@shopnex/rpc'
 import { FieldError } from './errors'
+import { limitsOf } from './plans'
 import {
   FEATURES,
   SHOP_CATEGORIES,
@@ -40,7 +41,12 @@ export const ECOMMERCE_ADMIN_GROUPS: readonly string[] = [
   'paymentsApp',
   'paymentSessions',
   'taxRates',
+  // SoftoChain POS (apps/pos): counter sales are orders; also gated per plan (PLAN_FEATURE_GROUPS)
+  'pos',
 ]
+
+/** Admin route groups a plan feature (Limits flag) must include, beyond ecommerce being on */
+export const PLAN_FEATURE_GROUPS: Readonly<Record<string, 'pos'>> = { pos: 'pos' }
 
 /** Storefront routes (`storefront.<group>`) that belong to ecommerce. `shop`, `pages`, `menu` and `theme` stay on. */
 export const ECOMMERCE_STOREFRONT_GROUPS: readonly string[] = ['products', 'collections', 'cart', 'customer', 'checkout']
@@ -171,6 +177,31 @@ export async function gateRoute(conn: Conn, shopId: string, path: readonly strin
   })
 }
 
+/** Whether the shop's plan includes a plan feature. Shops SoftoChain does not manage have everything. */
+export async function planIncludes(conn: Conn, shopId: string, feature: 'pos'): Promise<boolean> {
+  const row = await rowOf(conn, shopId)
+  return row ? limitsOf(row)[feature] === true : true
+}
+
+/** The plan features of a shop, for the admin (Apps page, POS app): null-safe for unmanaged shops (everything on) */
+export async function entitlementsOf(conn: Conn, shopId: string): Promise<{ pos: boolean }> {
+  return { pos: await planIncludes(conn, shopId, 'pos') }
+}
+
+/** Refuses (403 `plan_feature`) an admin route of a plan feature the shop's plan does not include */
+export async function gatePlanFeature(conn: Conn, shopId: string, path: readonly string[]) {
+  const feature = path[0] === 'admin' && path[1] ? PLAN_FEATURE_GROUPS[path[1]] : undefined
+  if (!feature) return
+  if (await planIncludes(conn, shopId, feature)) return
+  throw new ORPCError('FORBIDDEN', {
+    message: 'Point of Sale is not part of your plan. Upgrade your plan to use it.',
+    data: { code: 'plan_feature', feature },
+  })
+}
+
 export function registerFeatureGate(conn: Conn) {
-  addRouteGate('softochain.features', ({ shopId, path }) => gateRoute(conn, shopId, path))
+  addRouteGate('softochain.features', async ({ shopId, path }) => {
+    await gateRoute(conn, shopId, path)
+    await gatePlanFeature(conn, shopId, path)
+  })
 }

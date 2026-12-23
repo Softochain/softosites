@@ -25,6 +25,8 @@ import * as orderService from './orders'
 import * as orderAnalytics from './analytics'
 import * as orderOps from './order-ops'
 import * as drafts from './drafts'
+import * as posService from './pos'
+import { POS_TENDER_METHODS } from './pos-math'
 import { brandingFor, renderDocumentsPdf } from './documents'
 import { reportRoutes } from './reports.router'
 import { customFieldUpdates } from '@shopnex/custom-fields/contract'
@@ -435,4 +437,132 @@ export const analytics = {
     .handler(({ input, context }) => orderAnalytics.overview(context.shop.id, input, db)),
   // Analytics → Reports (reports.ts): whole days [from, to] in the timezone
   ...reportRoutes,
+}
+
+// SoftoChain POS (apps/pos): counter sales, returns and the till's lookups. Its own router key (admin.pos) so staff
+// permissions file it under the pos area and the plan gate (modules/softochain, plan feature `pos`) can refuse it.
+const posSaleInput = z.object({
+  key: z.string().regex(/^[A-Za-z0-9_-]{8,36}$/),
+  customerId: z.uuid().optional(),
+  phone: z.string().trim().min(1).max(30).optional(),
+  name: z.string().trim().min(1).max(200).optional(),
+  items: z
+    .array(
+      z.object({
+        variantId: z.uuid(),
+        quantity: z.number().int().min(1).max(9999),
+        discountCents: z.number().int().min(0).optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+  orderDiscountCents: z.number().int().min(0).optional(),
+  tax: z.object({ ratePercent: z.number().min(0).max(100), included: z.boolean() }).nullable().optional(),
+  roundingStepCents: z.number().int().min(0).max(100_000).optional(),
+  tenders: z
+    .array(
+      z.object({
+        method: z.enum(POS_TENDER_METHODS),
+        amountCents: z.number().int().min(0),
+        reference: z.string().trim().max(100).nullable().optional(),
+      }),
+    )
+    .max(10),
+  register: z.string().trim().max(40).optional(),
+  cashier: z.string().trim().max(200).nullable().optional(),
+  note: z.string().trim().max(2000).optional(),
+  offline: z.boolean().optional(),
+  soldAt: z.iso.datetime({ offset: true }).optional(),
+})
+
+export const pos = {
+  createSale: write
+    .route({ method: 'POST', path: '/admin/pos/sales' })
+    .input(posSaleInput)
+    .output(
+      z.object({
+        replayed: z.boolean(),
+        order: orderDetailOutput,
+        changeCents: z.number().int(),
+        dueCents: z.number().int(),
+        stockConflicts: z.array(z.object({ variantId: z.string(), quantity: z.number().int() })),
+      }),
+    )
+    .handler(({ input, context }) =>
+      posService.createPosSale(context.shop.id, { ...input, cashier: input.cashier ?? authorOf(context) }, db),
+    ),
+
+  refundSale: write
+    .route({ method: 'POST', path: '/admin/pos/sales/{id}/refund' })
+    .input(
+      id.extend({
+        lines: z
+          .array(z.object({ orderItemId: z.uuid(), quantity: z.number().int().min(1), restock: z.boolean().default(true) }))
+          .min(1)
+          .max(200),
+        amountCents: z.number().int().min(0).optional(),
+        note: z.string().trim().max(2000).optional(),
+        author: z.string().trim().max(200).nullable().optional(),
+      }),
+    )
+    .output(orderOutput)
+    .handler(({ input: { id, ...rest }, context }) =>
+      posService.refundPosSale(context.shop.id, id, { ...rest, author: rest.author ?? authorOf(context) }, db),
+    ),
+
+  searchVariants: read
+    .route({ method: 'GET', path: '/admin/pos/variants' })
+    .input(z.object({ q: z.string().trim().max(200).default(''), limit: z.coerce.number().int().min(1).max(100).default(30) }))
+    .output(
+      z.array(
+        z.object({
+          variantId: z.string(),
+          productId: z.string(),
+          title: z.string(),
+          variantTitle: z.string().nullable(),
+          sku: z.string().nullable(),
+          barcode: z.string().nullable(),
+          priceCents: z.number().int(),
+          inventoryQuantity: z.number().int().nullable(),
+          inventoryPolicy: z.string(),
+        }),
+      ),
+    )
+    .handler(({ input, context }) => posService.searchPosVariants(context.shop.id, input.q, db, input.limit)),
+
+  findCustomers: read
+    .route({ method: 'GET', path: '/admin/pos/customers' })
+    .input(z.object({ q: z.string().trim().min(2).max(200) }))
+    .output(z.array(z.object({ id: z.string(), name: z.string().nullable(), email: z.string(), phone: z.string().nullable() })))
+    .handler(({ input, context }) => posService.findPosCustomers(context.shop.id, input.q, db)),
+
+  dailySales: read
+    .route({ method: 'GET', path: '/admin/pos/reports/daily' })
+    .input(
+      z.object({
+        from: z.coerce.date(),
+        to: z.coerce.date(),
+        tzOffsetMinutes: z.coerce.number().int().min(-840).max(840).default(0),
+      }),
+    )
+    .output(
+      z.array(
+        z.object({
+          day: z.string(),
+          orders: z.number().int(),
+          grossCents: z.number().int(),
+          discountCents: z.number().int(),
+          taxCents: z.number().int(),
+          totalCents: z.number().int(),
+          refundedCents: z.number().int(),
+          byMethod: z.record(z.string(), z.number().int()),
+        }),
+      ),
+    )
+    .handler(({ input, context }) => {
+      if (input.to.getTime() - input.from.getTime() > 400 * 86_400_000) {
+        throw new ORPCError('BAD_REQUEST', { message: 'Ask for at most 400 days at a time' })
+      }
+      return posService.posDailySales(context.shop.id, input, db)
+    }),
 }

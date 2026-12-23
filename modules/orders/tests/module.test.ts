@@ -26,7 +26,8 @@ describe('orders manifest', () => {
 
   test('the name is the folder, and the route groups are the ones it was mounted with; cancel and refund are not here', () => {
     assert.equal(ordersModule.name, 'orders')
-    assert.deepEqual(Object.keys(ordersModule.router).sort(), ['analytics', 'draftOrders', 'invoices', 'orders'])
+    assert.deepEqual(Object.keys(ordersModule.router).sort(), ['analytics', 'draftOrders', 'invoices', 'orders', 'pos'])
+    assert.deepEqual(Object.keys(ordersModule.router.pos), ['createSale', 'refundSale', 'searchVariants', 'findCustomers', 'dailySales'])
     assert.deepEqual(Object.keys(ordersModule.router.orders), [
       'importHistorical',
       'deleteMany',

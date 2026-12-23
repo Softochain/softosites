@@ -11,6 +11,7 @@ import {
   STAFF_PERMISSIONS,
   areaOfRoute,
   canCallRoute,
+  canUsePos,
   effectivePermissions,
   routeAccess,
 } from '../src/permissions'
@@ -37,7 +38,7 @@ const refusedFor = (area: string) => (error: unknown) =>
 
 describe('the area of a route', () => {
   test('follows the admin router key, and an unknown key is settings', () => {
-    assert.deepEqual(STAFF_PERMISSIONS, ['orders', 'products', 'customers', 'marketing', 'reports', 'settings'])
+    assert.deepEqual(STAFF_PERMISSIONS, ['orders', 'products', 'customers', 'marketing', 'reports', 'settings', 'pos'])
     const cases: [string, string][] = [
       ['orders', 'orders'],
       ['giftCards', 'orders'],
@@ -139,5 +140,28 @@ describe('the permissions gate', () => {
   test('tokens are left to their scopes, and routes outside the admin are not gated', async () => {
     await gatePermissions(noDb, { ...member(['orders'], ['admin', 'products', 'update']), userId: null, role: null, viaToken: true })
     await gatePermissions(noDb, member(['orders'], ['storefront', 'cart', 'create']))
+  })
+})
+
+describe('the point of sale permission', () => {
+  test('owners, admins and unrestricted members may use the POS; restricted members only with the pos area', () => {
+    assert.ok(canUsePos({ role: 'owner', permissions: [] }))
+    assert.ok(canUsePos({ role: 'admin', permissions: ['orders'] }))
+    assert.ok(canUsePos({ role: 'member', permissions: null }))
+    assert.ok(canUsePos({ role: 'member', permissions: ['pos'] }))
+    assert.ok(!canUsePos({ role: 'member', permissions: ['orders', 'products'] }))
+    assert.ok(!canUsePos({ role: 'member', permissions: [] }))
+    // Not a member of the shop at all
+    assert.ok(!canUsePos({ role: null, permissions: null }))
+    assert.ok(canUsePos({ role: null, superAdmin: true, permissions: null }))
+  })
+
+  test("the POS core routes are the pos area: a member with only ['pos'] reaches them and nothing else", async () => {
+    assert.equal(areaOfRoute(['admin', 'pos', 'createSale']), 'pos')
+    assert.ok(canCallRoute(['pos'], ['admin', 'pos', 'createSale'], 'POST'))
+    assert.ok(!canCallRoute(['orders'], ['admin', 'pos', 'createSale'], 'POST'))
+    assert.ok(!canCallRoute(['pos'], ['admin', 'orders', 'cancel'], 'POST'))
+    await assert.rejects(gatePermissions(noDb, member(['orders'], ['admin', 'pos', 'createSale'])), refusedFor('pos'))
+    await gatePermissions(noDb, member(['pos'], ['admin', 'pos', 'createSale']))
   })
 })

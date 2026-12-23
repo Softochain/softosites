@@ -9,6 +9,8 @@ export type OrderErrorData = {
   fulfillable?: number
   refundable?: number
   returnable?: number
+  // SoftoChain POS: why a payment was refused (UNDERPAID, OVERPAID_NON_CASH, INVALID_TENDER)
+  reason?: string
 }
 
 // Each code's status is the one the Admin API answers with; the Storefront maps the same errors to its typed ones

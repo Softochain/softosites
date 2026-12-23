@@ -37,6 +37,7 @@ const AREAS = [
   { value: 'marketing', label: 'Marketing', hint: 'Discounts, online store, blog, automations, visitors' },
   { value: 'reports', label: 'Reports', hint: 'Analytics and reports' },
   { value: 'settings', label: 'Settings', hint: 'Shop settings, apps, payments, shipping (via the API)' },
+  { value: 'pos', label: 'Point of sale', hint: 'Sell at the counter in the POS app, open and close registers, returns' },
 ] as const
 type Area = (typeof AREAS)[number]['value']
 const areaLabel = (value: string) => AREAS.find((a) => a.value === value)?.label ?? value

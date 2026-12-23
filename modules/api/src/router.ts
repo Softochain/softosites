@@ -61,6 +61,8 @@ export const router = {
     orders: tagged('Admin · Orders').router({ ...ordersModule.router.orders, ...paymentsModule.router.orders }),
     analytics: tagged('Admin · Analytics').router(ordersModule.router.analytics),
     draftOrders: tagged('Admin · Draft orders').router(ordersModule.router.draftOrders),
+    // SoftoChain POS (apps/pos): counter sales, returns, the till's lookups (staff area and plan feature `pos`)
+    pos: tagged('Admin · Point of sale').router(ordersModule.router.pos),
     discounts: tagged('Admin · Discounts').router(pricingModule.router.discounts),
     giftCards: tagged('Admin · Gift cards').router(giftCardsModule.router.giftCards),
     storeImport: tagged('Admin · Store import').router(storeImportModule.router.storeImport),
