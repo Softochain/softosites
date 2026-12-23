@@ -47,7 +47,8 @@ export async function request<T = unknown>(ctx: CourierCtx, url: string, options
           ...options.headers,
         },
         body: options.body === undefined ? undefined : JSON.stringify(options.body),
-        signal: AbortSignal.timeout(options.timeoutMs ?? 20_000),
+        // 45s: from our server some courier APIs (Pathao over IPv4) take ~20s to answer even when healthy
+        signal: AbortSignal.timeout(options.timeoutMs ?? 45_000),
       })
     } catch (error) {
       // No answer: a GET (or an explicit retries) may try again; a booking POST is not repeated blind
