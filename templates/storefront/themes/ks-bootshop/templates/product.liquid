@@ -124,31 +124,3 @@
     </div>
   </section>
 {%- endif %}
-
-<script type="application/ld+json">
-  {
-    "@context": "https://schema.org",
-    "@type": "Product",
-    "name": {{ product.title | json | raw }},
-    {%- if product.vendor != blank %}
-    "brand": { "@type": "Brand", "name": {{ product.vendor | json | raw }} },
-    {%- endif %}
-    "image": [
-      {%- for image in images -%}
-        {{ image | image_url | json | raw }}{% unless forloop.last %},{% endunless %}
-      {%- endfor -%}
-    ],
-    "description": {{ excerpt | json | raw }},
-    "offers": [
-      {%- for v in product.variants -%}
-        {
-          {%- if v.sku != blank %}"sku": {{ v.sku | json | raw }}, {% endif -%}
-          "@type": "Offer",
-          "price": {{ v.price | money_without_currency | json | raw }},
-          "priceCurrency": {{ v.price.currency | json | raw }},
-          "availability": "https://schema.org/{% if v.available %}InStock{% else %}OutOfStock{% endif %}"
-        }{% unless forloop.last %},{% endunless %}
-      {%- endfor -%}
-    ]
-  }
-</script>
