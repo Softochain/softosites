@@ -48,8 +48,8 @@ function Page({ data }: { data: CheckoutView }) {
     <Shell shopName={data.shopName} storefrontUrl={data.storefrontUrl} branding={data.branding}>
       <TotalsProvider
         currency={cart.currency}
-        lineTotals={cart.lines.map((l) => l.lineTotalCents)}
-        discount={cart.discount}
+        lines={cart.lines}
+        discounts={cart.discounts}
         giftLinesCents={cart.lines.reduce((sum, l) => sum + (l.isGiftCard ? l.lineTotalCents : 0), 0)}
         tax={tax}
         defaultCountry={data.defaultCountry}
