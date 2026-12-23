@@ -230,6 +230,16 @@ function DiscountDialog({ discount, currency }: { discount?: Discount; currency:
     form.setValue('buyXGetY', type === 'buy_x_get_y' ? emptyBuyXGetY : null)
   }, [type, form])
 
+  // An automatic discount has no code: the hidden, empty Code field would otherwise fail validation with no visible
+  // error, and the dialog would silently refuse to save
+  const previousMethod = useRef(method)
+  useEffect(() => {
+    if (previousMethod.current === method) return
+    previousMethod.current = method
+    form.setValue('code', method === 'automatic' ? null : '')
+    form.clearErrors('code')
+  }, [method, form])
+
   const onSubmit = form.handleSubmit(async (values) => {
     try {
       if (discount) await update.mutateAsync({ id: discount.id, ...values })
