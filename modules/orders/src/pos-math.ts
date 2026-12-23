@@ -1,5 +1,5 @@
 // SoftoChain POS: the money maths of a point-of-sale cart. Pure functions, no database: the POS service prices with them
-// and the POS app's screen previews with a copy of the same rules (apps/pos/src/cart.ts, kept in step by its tests).
+// and the POS app's screen previews with a copy of the same rules (apps/pos/src/cart.js, kept in step by its tests).
 //
 // Order of operations (all integers, in the shop currency's minor unit):
 //   1. each line: unit price × quantity, minus its line discount (capped at the line)

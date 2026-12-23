@@ -1,0 +1,25 @@
+{
+  "name": "@shopnex/pos",
+  "private": true,
+  "type": "module",
+  "description": "Bundled Point of Sale app: a touch-first counter screen in the admin (barcode, split payments, registers with X/Z reports, receipts, returns, offline queue), selling through the orders module (channel pos), built on @shopnex/app",
+  "scripts": {
+    "dev": "tsx watch --env-file-if-exists=../../.env src/server.tsx",
+    "start": "tsx --env-file-if-exists=../../.env src/server.tsx",
+    "typecheck": "tsc",
+    "test": "tsx --test \"tests/**/*.test.ts\"",
+    "generate": "drizzle-kit generate"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.6",
+    "@shopnex/app": "workspace:*",
+    "drizzle-orm": "catalog:",
+    "hono": "catalog:"
+  },
+  "devDependencies": {
+    "@shopnex/marketplace-sdk": "workspace:*",
+    "@types/node": "catalog:",
+    "drizzle-kit": "^0.31.11",
+    "tsx": "^4.23.15"
+  }
+}

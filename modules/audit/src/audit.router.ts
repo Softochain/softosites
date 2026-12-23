@@ -109,14 +109,28 @@ export const staff = {
   posAccess: scoped('read_orders')
     .route({ method: 'GET', path: '/admin/staff/pos-access/{userId}' })
     .input(z.object({ userId: z.string().min(1).max(200) }))
-    .output(z.object({ userId: z.string(), allowed: z.boolean(), role: z.enum(['owner', 'admin', 'member']).nullable() }))
+    .output(
+      z.object({
+        userId: z.string(),
+        allowed: z.boolean(),
+        role: z.enum(['owner', 'admin', 'member']).nullable(),
+        // Printed on receipts as the cashier: the staff member's name (only for members of this shop)
+        name: z.string().nullable(),
+      }),
+    )
     .handler(async ({ input, context }) => {
       const [member] = await db
-        .select({ role: shopMembers.role, permissions: shopMembers.permissions })
+        .select({ role: shopMembers.role, permissions: shopMembers.permissions, name: user.name })
         .from(shopMembers)
+        .leftJoin(user, eq(user.id, shopMembers.userId))
         .where(and(eq(shopMembers.organizationId, context.shop.id), eq(shopMembers.userId, input.userId)))
       const role = (member?.role ?? null) as 'owner' | 'admin' | 'member' | null
-      return { userId: input.userId, allowed: canUsePos({ role, permissions: member?.permissions ?? null }), role }
+      return {
+        userId: input.userId,
+        allowed: canUsePos({ role, permissions: member?.permissions ?? null }),
+        role,
+        name: member ? member.name || null : null,
+      }
     }),
 
   // A plain member's areas (null: everything). Owners change anyone but owners, admins change members; not yourself.

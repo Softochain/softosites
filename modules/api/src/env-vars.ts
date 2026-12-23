@@ -225,6 +225,12 @@ export const ENV_VARS: EnvVar[] = [
       'Public URL of the optional Reviews app (`apps/reviews`, port 5100). Set it on ShopNex to make the app installable; under Docker set it on the `reviews` service (defaults to `https://reviews.<DOMAIN>` when `DOMAIN` is set in the deploy compose file). The app also reads `REVIEWS_APP_KEY`, `APP_DATABASE_URL` (its reviews live in a schema of their own, `app_reviews`, of that Postgres; defaults to `DATABASE_URL` when that is Postgres) and `CLIENT_IP_HEADER` (the header carrying the visitor address behind a proxy, for its rate limits).',
   },
   {
+    name: 'POS_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional Point of Sale app (`apps/pos`, port 5800). Set it on ShopNex to make the app installable; under Docker set it on the `pos` service. The app also reads `POS_APP_KEY` and `APP_DATABASE_URL` (registers, cash sessions and its sale log live in a schema of their own, `app_pos`, of that Postgres; defaults to `DATABASE_URL` when that is Postgres). Shops get it only on plans whose `pos` feature is on.',
+  },
+  {
     name: 'SHOPNEX_BUNDLED_APPS',
     required: false,
     description:

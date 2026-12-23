@@ -839,6 +839,17 @@ const BUNDLED_APPS = [
     description: 'Accept cards, bKash, Nagad, Rocket and internet banking through aamarPay.',
     scopes: ['read_orders', 'write_payment_sessions'] as ApiScope[],
   },
+  {
+    clientId: 'app_pos',
+    urlEnv: 'POS_APP_URL',
+    internalUrl: 'http://pos:5800',
+    name: 'Point of Sale',
+    description:
+      'Sell in your shop from a tablet or phone: barcode scanning, split cash/card/bKash payments, receipts, cash registers with X/Z reports, returns, and offline sales. Stock comes from your online catalog.',
+    // read/write_orders: ring up POS sales and refunds (orders tagged channel pos) and read the staff pos permission;
+    // read_products: search the catalog; read/write_customers: find or add a customer by phone; write_email: email receipts
+    scopes: ['read_orders', 'write_orders', 'read_products', 'read_customers', 'write_customers', 'write_email'] as ApiScope[],
+  },
 ]
 
 type BundledApp = (typeof BUNDLED_APPS)[number]

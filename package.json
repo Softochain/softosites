@@ -21,6 +21,7 @@
     "dev:steadfast": "pnpm --filter @shopnex/steadfast dev",
     "dev:redx": "pnpm --filter @shopnex/redx dev",
     "dev:paperfly": "pnpm --filter @shopnex/paperfly dev",
+    "dev:pos": "pnpm --filter @shopnex/pos dev",
     "e2e": "pnpm --filter @shopnex/e2e test",
     "test": "pnpm -r --if-present --filter '!@shopnex/e2e' test",
     "lint": "node --max-old-space-size=8192 node_modules/eslint/bin/eslint.js .",
