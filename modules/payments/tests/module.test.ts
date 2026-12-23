@@ -22,7 +22,7 @@ describe('payments manifest', () => {
       const schema = (await import(`${srcDir}${file}`)) as Record<string, unknown>
       for (const value of Object.values(schema)) if (is(value, PgTable)) exported.add(value)
     }
-    assert.equal(exported.size, 2)
+    assert.equal(exported.size, 5)
     assert.deepEqual(new Set(Object.values(paymentsModule.tables)), exported)
   })
 
@@ -49,6 +49,7 @@ describe('payments manifest', () => {
 
   test('the routes are there, under the names they were mounted with', () => {
     assert.deepEqual(Object.keys(paymentsModule.router).sort(), [
+      'codPolicy',
       'orders',
       'paymentApps',
       'paymentMethods',
