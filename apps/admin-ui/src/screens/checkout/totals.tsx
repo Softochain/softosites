@@ -11,14 +11,6 @@ export type TaxContextView = { taxesIncluded: boolean; taxShipping: boolean; tax
 
 type Totals = ReturnType<typeof calculate>
 
-type CheckoutLine = {
-  lineTotalCents: number
-  productId: string
-  collectionIds: string[]
-  unitPriceCents: number
-  quantity: number
-}
-
 type TotalsContextValue = {
   totals: Totals
   currency: string
@@ -48,8 +40,8 @@ export function useCheckoutTotals() {
 
 export function TotalsProvider({
   currency,
-  lines,
-  discounts,
+  lineTotals,
+  discount,
   giftLinesCents = 0,
   tax,
   defaultCountry,
@@ -57,10 +49,10 @@ export function TotalsProvider({
   children,
 }: {
   currency: string
-  /** The cart's lines: product, collections, unit price and quantity (buy X get Y and scoped discounts need them) */
-  lines: CheckoutLine[]
-  /** Every discount the cart may be priced with (the usable code and the automatic ones), as the server prices it */
-  discounts: PricingDiscount[]
+  /** Cart line totals (unit price × quantity) */
+  lineTotals: number[]
+  /** The cart's discount code, when it applies */
+  discount: PricingDiscount | null
   /** What the cart's gift card products cost: a gift card can't pay for those */
   giftLinesCents?: number
   tax: TaxContextView
@@ -74,18 +66,10 @@ export function TotalsProvider({
   const [shippingCents, setShippingCents] = useState<number | null>(initialShippingCents)
   const [giftCard, setGiftCard] = useState<{ code: string; balanceCents: number } | null>(null)
   const value = useMemo<TotalsContextValue>(() => {
-    // The same inputs the server prices the order with at placement, so the total shown is the total charged
     const totals = calculate({
-      lines: lines.map((l) => l.lineTotalCents),
-      lineItems: lines.map((l) => ({
-        productId: l.productId,
-        collectionIds: l.collectionIds,
-        unitPriceCents: l.unitPriceCents,
-        quantity: l.quantity,
-      })),
+      lines: lineTotals,
       shippingCents: shippingCents ?? 0,
-      discounts,
-      shippingCountry: country,
+      discount,
       taxRate: taxRateFor(tax.taxRates, { countryCode: country, province }),
       taxesIncluded: tax.taxesIncluded,
       taxShipping: tax.taxShipping,
@@ -94,7 +78,7 @@ export function TotalsProvider({
     return {
       totals,
       currency,
-      discountCode: totals.appliedDiscounts.map((a) => a.code ?? a.title).filter(Boolean).join(', ') || null,
+      discountCode: discount?.code ?? null,
       giftCard,
       setGiftCard,
       creditCents,
@@ -105,7 +89,7 @@ export function TotalsProvider({
       setProvince,
       setShippingCents,
     }
-  }, [lines, shippingCents, discounts, giftLinesCents, giftCard, tax, country, province, currency])
+  }, [lineTotals, shippingCents, discount, giftLinesCents, giftCard, tax, country, province, currency])
   return <TotalsContext.Provider value={value}>{children}</TotalsContext.Provider>
 }
 

@@ -76,15 +76,8 @@ export const getCheckout = publicFn({ method: 'GET' })
     // A shop that lists the countries it sells to offers only those (an empty list = every country)
     const listed = countryOptions.filter((c) => shop.shipToCountries.includes(c.value))
     const countries = listed.length ? listed : countryOptions
-    const browserCountry = /^[a-z]{2,3}-([A-Z]{2})\b/.exec(accept)?.[1]
-    // A Bangladeshi shop (taka prices or a Bangla storefront) sells at home: most buyers' phones say en-US or plain
-    // "bn", which must not open the form on the United States or on the first country of the alphabet
-    const homeCountry = shop.currency === 'BDT' || shop.language.startsWith('bn') ? 'BD' : undefined
-    // (a shop that sells to several countries lets the browser's own country win)
-    const order = listed.length > 1 ? [browserCountry, homeCountry] : [homeCountry, browserCountry]
-    const defaultCountry =
-      [...order, 'US'].find((code) => code && countries.some((c) => c.value === code)) ??
-      countries[0]!.value
+    const browserCountry = /^[a-z]{2,3}-([A-Z]{2})\b/.exec(accept)?.[1] ?? 'US'
+    const defaultCountry = countries.some((c) => c.value === browserCountry) ? browserCountry : countries[0]!.value
     return {
       kind: 'checkout' as const,
       language,
@@ -225,6 +218,8 @@ export const placeOrder = publicFn({ method: 'POST' })
       bdThana,
       bdArea,
       allowDuplicate,
+      walletSender,
+      walletTrxId,
       ...address
     } = parsed.data
     // Bangladesh: the picked ids go with the address; checkout validates them and fills city, region and postcode
@@ -249,6 +244,8 @@ export const placeOrder = publicFn({ method: 'POST' })
           note,
           giftCardCode: data.giftCardCode,
           allowDuplicate: allowDuplicate === '1',
+          // SoftoChain: bKash Personal (Send Money); ignored for other methods
+          wallet: walletSender || walletTrxId ? { senderNumber: walletSender, trxId: walletTrxId } : null,
         },
         { returnUrl: confirmationUrl(data.token), visitorIp: clientIp(getRequest().headers) },
         db,
@@ -268,12 +265,25 @@ export const placeOrder = publicFn({ method: 'POST' })
       }
       if (error instanceof CartError && error.code === 'PICKUP_POINT_REQUIRED')
         return { error: say('pickup.choose'), values: { ...values, pickupPoint: '' } }
+      // SoftoChain: bKash Personal proof refused (malformed, or the TrxID was used before)
+      if (error instanceof PaymentError && error.code in WALLET_FIELDS) {
+        const [field, key] = WALLET_FIELDS[error.code]!
+        return { error: say(key), fieldErrors: { [field]: say(key) }, values }
+      }
+      if (error instanceof PaymentError) return { error: error.message, values }
       if (error instanceof OrderError || error instanceof CartError) return { error: error.message, values }
       return { error: unexpected('place the order', error), values }
     }
     // Payments app: pay on the provider's page, which sends the buyer back to the confirmation
     return { redirectTo: paymentUrl ?? `/checkout/${data.token}` }
   })
+
+// A bKash Personal error → the form's field and its message
+const WALLET_FIELDS: Record<string, [string, 'validation.bkashSender' | 'validation.bkashTrx' | 'validation.bkashTrxUsed']> = {
+  INVALID_SENDER_NUMBER: ['walletSender', 'validation.bkashSender'],
+  INVALID_TRX_ID: ['walletTrxId', 'validation.bkashTrx'],
+  TRX_ID_USED: ['walletTrxId', 'validation.bkashTrxUsed'],
+}
 
 // The checkout error's field → the form's field
 const BD_FIELDS: Record<string, string> = { division: 'bdDivision', district: 'bdDistrict', thana: 'bdThana' }

@@ -521,6 +521,13 @@ export const storefrontContract = {
           giftCardCode: z.string().trim().max(40).optional(),
           /** SoftoChain: place it even though the same contact ordered the same items minutes ago */
           allowDuplicate: z.boolean().optional(),
+          /**
+           * SoftoChain: required for a 'bkash_personal' method: the number the buyer sent the money from (01XXXXXXXXX)
+           * and the bKash TrxID. A TrxID already used in the shop, or a malformed one, refuses the order.
+           */
+          wallet: z
+            .object({ senderNumber: z.string().trim().max(20), trxId: z.string().trim().max(20) })
+            .optional(),
         }),
       )
       .errors({ ...cartErrors, EMPTY_CART })

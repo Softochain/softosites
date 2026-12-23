@@ -109,7 +109,7 @@ describe('what the buyer can choose', () => {
       [0],
     )
     assert.deepEqual(below.paymentMethods, [
-      { id: bank.id, name: 'Bank transfer', additionalDetails: null, offsite: false },
+      { id: bank.id, name: 'Bank transfer', additionalDetails: null, offsite: false, kind: 'standard', walletNumber: null },
     ])
     assert.equal(below.liveRates, false)
   })

@@ -14,6 +14,13 @@ import { orders, orderTransactions } from '@shopnex/orders/schema'
 export const PAYMENT_PROVIDERS = ['manual', 'app'] as const
 export type PaymentProvider = (typeof PAYMENT_PROVIDERS)[number]
 
+// SoftoChain: what a manual method asks of the buyer. 'standard': nothing (bank transfer, cash on delivery…).
+// 'bkash_personal': the buyer sends money to the shop's own bKash personal number and enters their sender number and
+// the bKash transaction id (TrxID) at checkout; staff check it in the bKash app and verify or reject it. Never paid
+// automatically.
+export const PAYMENT_METHOD_KINDS = ['standard', 'bkash_personal'] as const
+export type PaymentMethodKind = (typeof PAYMENT_METHOD_KINDS)[number]
+
 export const paymentMethods = pgTable(
   'payment_methods',
   {
@@ -30,6 +37,10 @@ export const paymentMethods = pgTable(
     instructions: text('instructions'),
     active: boolean('active').notNull().default(true),
     position: integer('position').notNull().default(0),
+    // SoftoChain: manual methods only (see PAYMENT_METHOD_KINDS); walletNumber is the shop's own number for
+    // 'bkash_personal', shown to the buyer at checkout
+    kind: text('kind').$type<PaymentMethodKind>().notNull().default('standard'),
+    walletNumber: text('wallet_number'),
     // Payments apps only: the app, its gateway name (snapshotted on orders as paymentGateway, e.g. "stripe")
     // and where payment / refund sessions are sent
     appId: uuid('app_id').references(() => apps.id, { onDelete: 'cascade' }),
@@ -162,3 +173,42 @@ export const orderRiskAssessments = pgTable(
 export type OrderRiskAssessment = typeof orderRiskAssessments.$inferSelect
 
 export type PaymentMethod = typeof paymentMethods.$inferSelect
+
+// SoftoChain: what the buyer entered for a 'bkash_personal' order. pending → verified (staff saw the money; the order is
+// marked as paid) | rejected (the order stays unpaid). One per order; a TrxID is used once per shop, whatever its status.
+export const WALLET_PAYMENT_STATUSES = ['pending', 'verified', 'rejected'] as const
+export type WalletPaymentStatus = (typeof WALLET_PAYMENT_STATUSES)[number]
+
+export const walletPayments = pgTable(
+  'wallet_payments',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    orderId: uuid('order_id')
+      .notNull()
+      .references(() => orders.id, { onDelete: 'cascade' }),
+    paymentMethodId: uuid('payment_method_id').references(() => paymentMethods.id, { onDelete: 'set null' }),
+    // 'bkash_personal'
+    kind: text('kind').$type<PaymentMethodKind>().notNull(),
+    // The shop's number the buyer was shown, and the buyer's own number (both 01XXXXXXXXX)
+    walletNumber: text('wallet_number').notNull(),
+    senderNumber: text('sender_number').notNull(),
+    // Upper case
+    trxId: text('trx_id').notNull(),
+    amountCents: integer('amount_cents').notNull(),
+    currency: text('currency').notNull(),
+    status: text('status').$type<WalletPaymentStatus>().notNull().default('pending'),
+    reviewedBy: text('reviewed_by'),
+    reviewedAt: timestamp('reviewed_at', { withTimezone: true }),
+    rejectReason: text('reject_reason'),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('wallet_payments_order_idx').on(t.orderId),
+    uniqueIndex('wallet_payments_shop_trx_idx').on(t.shopId, t.trxId),
+    index('wallet_payments_shop_status_idx').on(t.shopId, t.status),
+  ],
+)
+export type WalletPayment = typeof walletPayments.$inferSelect

@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the SoftoSites shop-certificate sync every two minutes
+
+[Timer]
+OnBootSec=90
+OnUnitActiveSec=120
+AccuracySec=10s
+
+[Install]
+WantedBy=timers.target

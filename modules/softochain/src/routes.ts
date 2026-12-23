@@ -21,7 +21,7 @@ import { safeEqualHex, sha256Hex, sign } from './signing'
 import { SsoError, ssoLogin } from './sso'
 import { softochainIdempotency, softochainNonces } from './softochain.schema'
 import { startSweeper } from './sweeper'
-import { isHostAllowed, listSyncDomains } from './tls'
+import { isHostAllowed, listShopHosts, listSyncDomains } from './tls'
 
 const log = createLogger('softochain')
 export const API_VERSION = '1.0.0'
@@ -268,6 +268,14 @@ api.get('/tls/domains', async (c) => {
   if (!need) return c.text('not configured', 503)
   if (!safeEqualHex(c.req.query('token') ?? c.req.header('x-sync-token') ?? '', need)) return c.text('unauthorized', 401)
   return c.json({ domains: await listSyncDomains(db) }, 200, { 'cache-control': 'no-store' })
+})
+
+// The host's shop-certificate sync reads this (deploy/nginx/softosites-sync-shop-certs.sh). Same token as /tls/domains.
+api.get('/tls/shop-hosts', async (c) => {
+  const need = tlsAskToken()
+  if (!need) return c.text('not configured', 503)
+  if (!safeEqualHex(c.req.query('token') ?? c.req.header('x-sync-token') ?? '', need)) return c.text('unauthorized', 401)
+  return c.json({ hosts: await listShopHosts(db) }, 200, { 'cache-control': 'no-store' })
 })
 
 export const softochainRoutes = api

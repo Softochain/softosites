@@ -19,7 +19,7 @@ const run = (script: string, args: string[], env: Record<string, string> = {}) =
     env: {
       ...process.env,
       CONF_DIR: px(dirs.conf), CERT_ROOT: px(dirs.certs), ACME_WEBROOT: px(dirs.web), PROXY_SNIPPET: px(join(dirs.conf, '..', 'proxy.inc')),
-      CACHE_SNIPPET: px(join(dirs.conf, '..', 'cache.inc')), CACHE_DIR: px(join(root, 'cache')),
+      CACHE_SNIPPET: px(join(dirs.conf, '..', 'cache.inc')), CACHE_DIR: px(join(root, 'cache')), SHOP_LOCATIONS: px(join(root, 'shop-locations.inc')),
       NGINX_TEST_CMD: px(join(dirs.bin, 'fake-nginx-t')), RELOAD_CMD: px(join(dirs.bin, 'fake-reload')), CERTBOT_BIN: px(join(dirs.bin, 'fake-certbot')),
       LOCK_FILE: px(join(root, 'lock')), STATE_DIR: px(dirs.state), TEMPLATE_DIR: px(dirs.tpl), FAKE_LOG: px(join(dirs.log, 'calls.log')), FAKE_CONF_DIR: px(dirs.conf),
       FAKE_CERT_ROOT: px(dirs.certs), ACME_EMAIL: 'ops@example.test', ROOT_HOST: 'apps.example.test', ACME_CLIENT: 'certbot', DRY_RUN: '0',
@@ -165,8 +165,11 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
     assert.match(text, /server_name apps\.example\.test;/)
     assert.match(text, /server_name \*\.apps\.example\.test;/)
-    assert.match(text, /return 308 https:\/\/apps\.example\.test\/admin;/)
-    assert.ok(!/@@/.test(text))
+    // what a shop host serves lives in the shared include (also used by the per-shop certificate blocks)
+    assert.match(text, /server_name \*\.apps\.example\.test;[\s\S]*include .*shop-locations\.inc;/)
+    const shop = readFileSync(join(root, 'shop-locations.inc'), 'utf8')
+    assert.match(shop, /return 308 https:\/\/apps\.example\.test\/admin;/)
+    assert.ok(!/@@/.test(text) && !/@@/.test(shop))
   })
   test('install-base: the provisioning API on the app host is limited to PROVISION_ALLOW_IPS (M6)', () => {
     const text = readFileSync(join(dirs.conf, 'softosites-00-base.conf'), 'utf8')
@@ -185,7 +188,8 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     // The prefix location must come before the generic /api regex (nginx prefers ^~ anyway; keep it readable)
     assert.ok(appHost.indexOf('location ^~ /api/softochain/') < appHost.indexOf('location ~ ^/(admin|_serverFn|api'))
     // Shop subdomains still answer 404, not the allow-list
-    const shopHost = text.slice(text.indexOf('server_name *.apps.example.test;', text.indexOf('listen 443')))
+    // (what a shop host serves is the shared include)
+    const shopHost = readFileSync(join(root, 'shop-locations.inc'), 'utf8')
     assert.match(shopHost, /location \^~ \/api\/softochain\/ \{ return 404; \}/)
   })
   test('install-base refuses a missing or unsafe PROVISION_ALLOW_IPS and changes nothing (M6)', () => {
@@ -234,5 +238,65 @@ describe('nginx scripts', { skip: !bashOk && 'bash not available' }, () => {
     const r = run('softosites-sync-domains.sh', [], { SYNC_LIST_FILE: px(list), MAX_REMOVALS: '0' })
     assert.equal(r.code, 1)
     assert.ok(existsSync(join(dirs.conf, 'softosites-a.example.com.conf')), 'refused, a still served')
+  })
+  test('shop certs: issues one certificate per shop host, writes per-host blocks, deletes gone shops, respects limits', () => {
+    const list = join(root, 'shops.json')
+    const env = (extra: Record<string, string> = {}) => ({ SYNC_LIST_FILE: px(list), APP_HOST: 'apps.example.test', SHOP_LISTEN: '1.2.3.4:443 ssl', ...extra })
+    // APP_HOST's own certificate (the fallback) exists already
+    mkdirSync(join(dirs.certs, 'apps.example.test'), { recursive: true })
+    writeFileSync(list, JSON.stringify({ hosts: ['demo.apps.example.test', 'shop2.apps.example.test', 'deep.x.apps.example.test', 'evil.example.com'] }))
+    clearCalls()
+    const dry = run('softosites-sync-shop-certs.sh', ['--dry-run'], env())
+    assert.equal(dry.code, 0, dry.err)
+    assert.ok(!existsSync(join(dirs.conf, 'softosites-00-shopcerts.conf')), 'dry run writes nothing')
+    assert.equal(calls().filter((c) => c.startsWith('certbot')).length, 0)
+    const r = run('softosites-sync-shop-certs.sh', [], env())
+    assert.equal(r.code, 0, r.err)
+    const issued = calls().filter((c) => c.startsWith('certbot certonly'))
+    assert.equal(issued.length, 2, 'only the two single-label hosts under APP_HOST')
+    assert.ok(issued.every((c) => c.includes('--webroot') && c.includes('--key-type ecdsa')))
+    const conf = readFileSync(join(dirs.conf, 'softosites-00-shopcerts.conf'), 'utf8')
+    assert.match(conf, /listen 1\.2\.3\.4:443 ssl;\s+server_name demo\.apps\.example\.test;/)
+    assert.match(conf, /server_name shop2\.apps\.example\.test;/)
+    assert.doesNotMatch(conf, /evil|deep/)
+    assert.match(conf, /include .*shop-locations\.inc;/)
+    assert.match(readFileSync(join(root, 'shop-locations.inc'), 'utf8'), /location \/ \{/)
+    assert.deepEqual(stray(), [])
+    // idempotent: a second run issues nothing and does not reload
+    clearCalls()
+    assert.equal(run('softosites-sync-shop-certs.sh', [], env()).code, 0)
+    assert.deepEqual(calls(), [])
+    // shop2 is deleted: its block goes, then its certificate
+    writeFileSync(list, JSON.stringify({ hosts: ['demo.apps.example.test'] }))
+    assert.equal(run('softosites-sync-shop-certs.sh', [], env()).code, 0)
+    assert.doesNotMatch(readFileSync(join(dirs.conf, 'softosites-00-shopcerts.conf'), 'utf8'), /shop2/)
+    assert.ok(!existsSync(join(dirs.certs, 'shop2.apps.example.test')))
+    assert.ok(existsSync(join(dirs.certs, 'demo.apps.example.test')))
+    // an empty list (ShopNex problem) deletes no certificate
+    writeFileSync(list, JSON.stringify({ hosts: [] }))
+    assert.equal(run('softosites-sync-shop-certs.sh', [], env()).code, 0)
+    assert.ok(existsSync(join(dirs.certs, 'demo.apps.example.test')))
+    // limits: per run and per week; a failed host waits before it is retried
+    writeFileSync(list, JSON.stringify({ hosts: ['n1.apps.example.test', 'n2.apps.example.test', 'n3.apps.example.test'] }))
+    clearCalls()
+    assert.equal(run('softosites-sync-shop-certs.sh', [], env({ MAX_NEW_PER_RUN: '1' })).code, 0)
+    assert.equal(calls().filter((c) => c.startsWith('certbot certonly')).length, 1)
+    clearCalls()
+    assert.equal(run('softosites-sync-shop-certs.sh', [], env({ MAX_NEW_PER_WEEK: '1' })).code, 0)
+    assert.equal(calls().filter((c) => c.startsWith('certbot certonly')).length, 0, 'weekly limit reached')
+    clearCalls()
+    assert.equal(run('softosites-sync-shop-certs.sh', [], env({ FAKE_CERTBOT_FAIL: '1' })).code, 1)
+    clearCalls()
+    run('softosites-sync-shop-certs.sh', [], env())
+    assert.equal(calls().filter((c) => c.startsWith('certbot certonly')).length, 0, 'failed hosts wait RETRY_AFTER')
+  })
+  test('shop certs: a malformed list or a bad SHOP_LISTEN changes nothing', () => {
+    const list = join(root, 'shops-bad.json')
+    const before = readFileSync(join(dirs.conf, 'softosites-00-shopcerts.conf'), 'utf8')
+    writeFileSync(list, '<html>502</html>')
+    assert.equal(run('softosites-sync-shop-certs.sh', [], { SYNC_LIST_FILE: px(list), APP_HOST: 'apps.example.test' }).code, 1)
+    writeFileSync(list, JSON.stringify({ hosts: ['a.apps.example.test'] }))
+    assert.equal(run('softosites-sync-shop-certs.sh', [], { SYNC_LIST_FILE: px(list), APP_HOST: 'apps.example.test', SHOP_LISTEN: '443 ssl; include /etc/passwd' }).code, 1)
+    assert.equal(readFileSync(join(dirs.conf, 'softosites-00-shopcerts.conf'), 'utf8'), before)
   })
 })

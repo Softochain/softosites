@@ -502,6 +502,12 @@ export const PaymentMethod = z.object({
   additionalDetails: z.string().nullable(),
   /** True: the buyer is sent to the payment provider after placing the order */
   offsite: z.boolean(),
+  /**
+   * SoftoChain: 'bkash_personal' (Send Money): show `walletNumber` and the amount due, and send the buyer's sender
+   * number and TrxID as `wallet` with checkout.complete. The order stays unpaid until the shop verifies the payment.
+   */
+  kind: z.enum(['standard', 'bkash_personal']).optional(),
+  walletNumber: z.string().nullable().optional(),
 })
 
 // What the buyer pays for the chosen shipping rate and address (estimate; final when the order is placed)

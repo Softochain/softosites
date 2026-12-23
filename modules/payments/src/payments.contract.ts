@@ -3,14 +3,36 @@
 import { createInsertSchema, createSelectSchema } from 'drizzle-zod'
 import { z } from 'zod'
 import { CANCEL_REASONS } from '@shopnex/orders/schema'
-import { COD_ADVANCE_MODES, codPolicies, orderRiskAssessments, paymentMethods } from './payments.schema'
+import {
+  COD_ADVANCE_MODES,
+  PAYMENT_METHOD_KINDS,
+  WALLET_PAYMENT_STATUSES,
+  codPolicies,
+  orderRiskAssessments,
+  paymentMethods,
+  walletPayments,
+} from './payments.schema'
 import { apps } from '@shopnex/core/schema'
 
 export const paymentMethodInput = createInsertSchema(paymentMethods, {
   name: (s) => s.trim().min(1).max(100),
   additionalDetails: (s) => s.max(2000),
   instructions: (s) => s.max(5000),
-}).pick({ name: true, additionalDetails: true, instructions: true, active: true })
+})
+  .pick({ name: true, additionalDetails: true, instructions: true, active: true })
+  // SoftoChain: 'bkash_personal' needs the shop's own bKash personal number (01XXXXXXXXX); both are optional so older
+  // callers keep creating standard methods
+  .extend({
+    kind: z.enum(PAYMENT_METHOD_KINDS).optional(),
+    walletNumber: z.string().trim().max(20).nullish(),
+  })
+
+// SoftoChain: bKash Personal (Send Money) proofs, reviewed on the order page
+export const walletPaymentOutput = createSelectSchema(walletPayments, {
+  kind: z.enum(PAYMENT_METHOD_KINDS),
+  status: z.enum(WALLET_PAYMENT_STATUSES),
+})
+export const walletRejectInput = z.object({ reason: z.string().trim().max(500).optional() })
 
 // Payments apps (Shopify paymentsAppConfigure)
 export const paymentsAppConfigureInput = z.object({
@@ -31,7 +53,10 @@ export const paymentsAppConfigureInput = z.object({
   ready: z.boolean(),
 })
 
-export const paymentMethodOutput = createSelectSchema(paymentMethods, { provider: z.enum(['manual', 'app']) })
+export const paymentMethodOutput = createSelectSchema(paymentMethods, {
+  provider: z.enum(['manual', 'app']),
+  kind: z.enum(PAYMENT_METHOD_KINDS),
+})
 
 /** Apps a shop can install for a job (payments, shipping) */
 export const availableAppsOutput = z.object({

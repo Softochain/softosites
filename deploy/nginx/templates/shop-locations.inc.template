@@ -1,0 +1,30 @@
+# managed-by: softosites. Everything a shop subdomain serves, shared by the *.@@APP_HOST@@ block (softosites-00-base.conf)
+# and the per-shop blocks with their own certificates (softosites-00-shopcerts.conf, softosites-sync-shop-certs.sh).
+ssl_protocols TLSv1.2 TLSv1.3;
+client_max_body_size 50m;
+add_header X-Cache-Status $upstream_cache_status always;
+
+# The admin lives on the main host (same rule as deploy/Caddyfile.shops): no admin page on a shop's address.
+location ~ ^/(admin|site-admin)(/|$) {
+    return 308 https://@@APP_HOST@@/admin;
+}
+# Provisioning and host-sync endpoints are not for shop hosts
+location ^~ /api/softochain/ { return 404; }
+location ^~ /api/tls/        { return 404; }
+
+# The checkout and the API stay on every host: the storefront needs them.
+location ~ ^/(_serverFn|api|checkout|assets|fonts)(/|$) {
+    proxy_pass http://@@ADMIN_UPSTREAM@@;
+    include @@PROXY_SNIPPET@@;
+}
+location = /favicon.svg {
+    proxy_pass http://@@ADMIN_UPSTREAM@@;
+    include @@PROXY_SNIPPET@@;
+}
+# The storefront's purge endpoint is for ShopNex inside the container only
+location ^~ /shopnex/cache/ { return 404; }
+location / {
+    proxy_pass http://@@STOREFRONT_UPSTREAM@@;
+    include @@PROXY_SNIPPET@@;
+    include @@CACHE_SNIPPET@@;
+}

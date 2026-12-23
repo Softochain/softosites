@@ -66,3 +66,23 @@ export async function listSyncDomains(conn: Conn): Promise<SyncDomain[]> {
     .map((r) => ({ domain: r.domain, shop_id: r.shopId, status: r.status === 'suspended' || r.status === 'expired' ? ('suspended' as const) : ('live' as const) }))
     .sort((a, b) => a.domain.localeCompare(b.domain))
 }
+
+/**
+ * Shop subdomains the host must hold a certificate for (deploy/nginx/softosites-sync-shop-certs.sh, HTTP-01): every shop
+ * not deleted, as <slug>.<root>. Suspended shops stay listed (they show the "closed" page over https).
+ */
+export async function listShopHosts(conn: Conn): Promise<string[]> {
+  if (!ROOT_DOMAIN) return []
+  const root = ROOT_DOMAIN
+  const rows = await conn
+    .select({ slug: shops.slug, status: softochainShops.status })
+    .from(shops)
+    .leftJoin(softochainShops, eq(softochainShops.shopId, shops.id))
+  return [
+    ...new Set(
+      rows
+        .filter((r) => r.status !== 'deleted' && r.slug && subdomainSlug(`${r.slug}.${root.host}`, root) === r.slug)
+        .map((r) => `${r.slug}.${root.host}`.toLowerCase()),
+    ),
+  ].sort()
+}

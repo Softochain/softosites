@@ -64,7 +64,15 @@
     "noMatches": "Aucun résultat",
     "freeGap": "Encore {{ amount }} pour la livraison gratuite",
     "duplicate": "Vous avez passé cette même commande il y a quelques minutes. La passer à nouveau ?",
-    "placeAgain": "Oui, la passer à nouveau"
+    "placeAgain": "Oui, la passer à nouveau",
+    "bkashTitle": "Envoyez {{ amount }} par bKash Send Money à ce numéro",
+    "bkashSteps": "Ouvrez bKash, choisissez Send Money, saisissez ce numéro et le montant exact. Remplissez ensuite les deux champs ci-dessous.",
+    "bkashSender": "Votre numéro bKash (expéditeur)",
+    "bkashTrx": "Identifiant de transaction (TrxID)",
+    "bkashTrxHint": "Dans votre message bKash, par ex. 9BG4R2KX7C",
+    "bkashVerify": "Votre commande reste impayée jusqu’à ce que la boutique vérifie le paiement.",
+    "copy": "Copier",
+    "copied": "Copié"
   },
   "pickup": {
     "title": "Point relais",
@@ -94,7 +102,10 @@
     "mobile": "Saisissez un numéro de mobile valide (01XXXXXXXXX)",
     "division": "Choisissez une division",
     "district": "Choisissez un district",
-    "thana": "Choisissez un upazila ou thana"
+    "thana": "Choisissez un upazila ou thana",
+    "bkashSender": "Saisissez le numéro bKash depuis lequel vous avez envoyé l’argent (01XXXXXXXXX)",
+    "bkashTrx": "Saisissez le TrxID de votre message bKash",
+    "bkashTrxUsed": "Ce TrxID a déjà été utilisé pour une autre commande"
   },
   "code": {
     "placeholder": "Code promo ou carte cadeau",

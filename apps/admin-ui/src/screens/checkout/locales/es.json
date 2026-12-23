@@ -64,7 +64,15 @@
     "noMatches": "Sin resultados",
     "freeGap": "Añade {{ amount }} más para envío gratis",
     "duplicate": "Hiciste este mismo pedido hace unos minutos. ¿Hacerlo otra vez?",
-    "placeAgain": "Sí, hacerlo otra vez"
+    "placeAgain": "Sí, hacerlo otra vez",
+    "bkashTitle": "Envía {{ amount }} con bKash Send Money a este número",
+    "bkashSteps": "Abre bKash, elige Send Money, introduce este número y el importe exacto. Después completa los dos campos de abajo.",
+    "bkashSender": "Tu número de bKash (remitente)",
+    "bkashTrx": "ID de transacción (TrxID)",
+    "bkashTrxHint": "De tu mensaje de bKash, p. ej. 9BG4R2KX7C",
+    "bkashVerify": "Tu pedido queda sin pagar hasta que la tienda compruebe el pago.",
+    "copy": "Copiar",
+    "copied": "Copiado"
   },
   "pickup": {
     "title": "Punto de recogida",
@@ -94,7 +102,10 @@
     "mobile": "Introduce un número de móvil válido (01XXXXXXXXX)",
     "division": "Elige una división",
     "district": "Elige un distrito",
-    "thana": "Elige un upazila o thana"
+    "thana": "Elige un upazila o thana",
+    "bkashSender": "Introduce el número de bKash desde el que enviaste el dinero (01XXXXXXXXX)",
+    "bkashTrx": "Introduce el TrxID de tu mensaje de bKash",
+    "bkashTrxUsed": "Este TrxID ya se usó en otro pedido"
   },
   "code": {
     "placeholder": "Código de descuento o tarjeta regalo",

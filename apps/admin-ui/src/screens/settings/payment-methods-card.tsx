@@ -8,7 +8,16 @@ import { AddSampleButton } from '@/components/admin/add-sample-button'
 import { DataTable, columnHelper } from '@/components/admin/data-table'
 import { EmptyState } from '@/components/admin/empty-state'
 import { DialogDeleteButton } from '@/components/admin/dialog-delete-button'
-import { CheckboxField, FormError, TextField, TextareaField, setServerError, useZodForm } from '@/components/admin/form'
+import { useWatch } from 'react-hook-form'
+import {
+  CheckboxField,
+  FormError,
+  SelectField,
+  TextField,
+  TextareaField,
+  setServerError,
+  useZodForm,
+} from '@/components/admin/form'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -45,7 +54,11 @@ const columns = (installations: Map<string, { id: string; name: string }>) => [
     header: 'Type',
     cell: ({ row: { original: m } }) => (
       <span className="text-muted-foreground">
-        {m.provider === 'app' ? (installations.get(m.appId ?? '')?.name ?? 'App') : 'Manual'}
+        {m.provider === 'app'
+          ? (installations.get(m.appId ?? '')?.name ?? 'App')
+          : m.kind === 'bkash_personal'
+            ? `bKash Personal · ${m.walletNumber ?? ''}`
+            : 'Manual'}
       </span>
     ),
   }),
@@ -131,7 +144,25 @@ function AddSample() {
   )
 }
 
-const empty = { name: '', additionalDetails: null, instructions: null, active: true }
+const empty = {
+  name: '',
+  additionalDetails: null,
+  instructions: null,
+  active: true,
+  kind: 'standard' as const,
+  walletNumber: null,
+}
+
+// SoftoChain: a manual method can ask the buyer for a bKash Send Money proof (sender number + TrxID) at checkout
+const KIND_OPTIONS = [
+  { value: 'standard', label: 'Standard (bank transfer, cash on delivery…)' },
+  { value: 'bkash_personal', label: 'bKash Personal (Send Money)' },
+] as const
+const BKASH_DEFAULTS = {
+  name: 'bKash Personal (Send Money)',
+  additionalDetails:
+    'Send Money the order total to the bKash number shown, then enter your bKash number and the TrxID from the bKash message.',
+}
 
 // Create when `method` is omitted, otherwise edit (or delete) it
 function MethodDialog({
@@ -158,12 +189,15 @@ function MethodDialog({
           additionalDetails: method.additionalDetails,
           instructions: method.instructions,
           active: method.active,
+          kind: method.kind,
+          walletNumber: method.walletNumber,
         }
       : empty
   const form = useZodForm(paymentMethodInput, { defaultValues: toValues() })
   const create = useMutation(orpc.admin.paymentMethods.create.mutationOptions())
   const update = useMutation(orpc.admin.paymentMethods.update.mutationOptions())
   const remove = useMutation(orpc.admin.paymentMethods.delete.mutationOptions())
+  const kind = useWatch({ control: form.control, name: 'kind' })
   const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.admin.paymentMethods.key() })
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -218,6 +252,42 @@ function MethodDialog({
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate>
           <FieldGroup>
+            {!appMethod && (
+              <SelectField
+                control={form.control}
+                name="kind"
+                label="Type"
+                options={KIND_OPTIONS}
+                description="bKash Personal: buyers send money to your own bKash number and enter their number and TrxID. You verify each payment on the order page; nothing is marked paid automatically."
+              />
+            )}
+            {!appMethod && kind === 'bkash_personal' && (
+              <>
+                <TextField
+                  control={form.control}
+                  name="walletNumber"
+                  label="Your bKash personal number"
+                  placeholder="01XXXXXXXXX"
+                  inputMode="tel"
+                  autoComplete="off"
+                  nullable
+                  required
+                />
+                {!method && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      form.setValue('name', BKASH_DEFAULTS.name)
+                      form.setValue('additionalDetails', BKASH_DEFAULTS.additionalDetails)
+                    }}
+                  >
+                    Use suggested name and details
+                  </Button>
+                )}
+              </>
+            )}
             <TextField control={form.control} name="name" label="Name" placeholder="Bank transfer" autoComplete="off" />
             <TextareaField
               control={form.control}

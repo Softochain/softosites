@@ -64,7 +64,15 @@
     "noMatches": "Keine Treffer",
     "freeGap": "Noch {{ amount }} bis zur kostenlosen Lieferung",
     "duplicate": "Sie haben genau diese Bestellung vor wenigen Minuten aufgegeben. Erneut bestellen?",
-    "placeAgain": "Ja, erneut bestellen"
+    "placeAgain": "Ja, erneut bestellen",
+    "bkashTitle": "Senden Sie {{ amount }} per bKash Send Money an diese Nummer",
+    "bkashSteps": "Öffnen Sie bKash, wählen Sie Send Money, geben Sie diese Nummer und den genauen Betrag ein. Füllen Sie dann die zwei Felder unten aus.",
+    "bkashSender": "Ihre bKash-Nummer (Absender)",
+    "bkashTrx": "Transaktions-ID (TrxID)",
+    "bkashTrxHint": "Aus Ihrer bKash-Nachricht, z. B. 9BG4R2KX7C",
+    "bkashVerify": "Die Bestellung bleibt unbezahlt, bis der Shop die Zahlung prüft.",
+    "copy": "Kopieren",
+    "copied": "Kopiert"
   },
   "pickup": {
     "title": "Abholstelle",
@@ -94,7 +102,10 @@
     "mobile": "Geben Sie eine gültige Handynummer ein (01XXXXXXXXX)",
     "division": "Wählen Sie eine Division",
     "district": "Wählen Sie einen Distrikt",
-    "thana": "Wählen Sie ein Upazila oder Thana"
+    "thana": "Wählen Sie ein Upazila oder Thana",
+    "bkashSender": "Geben Sie die bKash-Nummer ein, von der Sie gesendet haben (01XXXXXXXXX)",
+    "bkashTrx": "Geben Sie die TrxID aus Ihrer bKash-Nachricht ein",
+    "bkashTrxUsed": "Diese TrxID wurde bereits für eine andere Bestellung verwendet"
   },
   "code": {
     "placeholder": "Rabattcode oder Geschenkkarte",

@@ -3,7 +3,9 @@
 # Rendered by softosites-install-base.sh. Both apps run in Podman and publish ONLY on the host's loopback:
 #   admin      -> @@ADMIN_UPSTREAM@@   (apps/admin-ui: /admin, /api, /_serverFn, /checkout, /assets, /fonts)
 #   storefront -> @@STOREFRONT_UPSTREAM@@  (templates/storefront: everything else)
-# The certificate is one wildcard cert for @@APP_HOST@@ and *.@@APP_HOST@@ (DNS-01, see issue-wildcard-cert.sh).
+# Certificates: @@APP_HOST@@ has its own (or a wildcard from issue-wildcard-cert.sh). Each shop subdomain gets its own by
+# HTTP-01 from softosites-sync-shop-certs.sh, which writes one server block per shop (softosites-00-shopcerts.conf) that
+# includes the same @@SHOP_LOCATIONS@@; a shop without one yet falls back to the *.@@APP_HOST@@ block below.
 
 # ── plain HTTP: ACME challenges and a redirect ──────────────────────────────────────────────────────────────────────
 server {
@@ -75,32 +77,5 @@ server {
 
     ssl_certificate     @@CERT_DIR@@/fullchain.pem;
     ssl_certificate_key @@CERT_DIR@@/privkey.pem;
-    ssl_protocols TLSv1.2 TLSv1.3;
-    client_max_body_size 50m;
-    add_header X-Cache-Status $upstream_cache_status always;
-
-    # The admin lives on the main host (same rule as deploy/Caddyfile.shops): no admin page on a shop's address.
-    location ~ ^/(admin|site-admin)(/|$) {
-        return 308 https://@@APP_HOST@@/admin;
-    }
-    # Provisioning and host-sync endpoints are not for shop hosts
-    location ^~ /api/softochain/ { return 404; }
-    location ^~ /api/tls/        { return 404; }
-
-    # The checkout and the API stay on every host: the storefront needs them.
-    location ~ ^/(_serverFn|api|checkout|assets|fonts)(/|$) {
-        proxy_pass http://@@ADMIN_UPSTREAM@@;
-        include @@PROXY_SNIPPET@@;
-    }
-    location = /favicon.svg {
-        proxy_pass http://@@ADMIN_UPSTREAM@@;
-        include @@PROXY_SNIPPET@@;
-    }
-    # The storefront's purge endpoint is for ShopNex inside the container only
-    location ^~ /shopnex/cache/ { return 404; }
-    location / {
-        proxy_pass http://@@STOREFRONT_UPSTREAM@@;
-        include @@PROXY_SNIPPET@@;
-        include @@CACHE_SNIPPET@@;
-    }
+    include @@SHOP_LOCATIONS@@;
 }

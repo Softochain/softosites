@@ -1,6 +1,7 @@
 import { PlusIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react'
-import { useController, useWatch } from 'react-hook-form'
+import { useController, useWatch, type Control } from 'react-hook-form'
+import type { z } from 'zod'
 import { FormError, REQUIRED_MARK, TextareaField, TextField, useZodForm } from '@/components/admin/form'
 import { Button } from '@/components/ui/button'
 import {
@@ -35,7 +36,15 @@ export type CheckoutOptionsView = {
   /** The shop has carrier services: its live rates are asked for once the address is known */
   liveRates: boolean
   shippingRates: ShippingRateView[]
-  paymentMethods: { id: string; name: string; additionalDetails: string | null; offsite: boolean }[]
+  paymentMethods: {
+    id: string
+    name: string
+    additionalDetails: string | null
+    offsite: boolean
+    /** SoftoChain: 'bkash_personal' shows the shop's number and asks for the sender number and TrxID */
+    kind?: 'standard' | 'bkash_personal'
+    walletNumber?: string | null
+  }[]
   /** The shop's rules for the buyer's phone, company and second address line */
   fields: FieldRules
   /** SoftoChain: the delivery estimate and how much more for free shipping, for the address quoted */
@@ -86,6 +95,8 @@ export function CheckoutForm({
       pickupPoint: '',
       paymentMethodId: options.paymentMethods[0]?.id ?? '',
       note: '',
+      walletSender: '',
+      walletTrxId: '',
     },
   })
   const { control, formState } = form
@@ -125,7 +136,7 @@ export function CheckoutForm({
   })
   const bd = isBd(country)
   // Tax follows the address as it's typed, and the order summary beside the form follows the totals
-  const { setCountry, setProvince, setShippingCents, giftCard } = useCheckoutTotals()
+  const { setCountry, setProvince, setShippingCents, giftCard, dueCents } = useCheckoutTotals()
   useEffect(() => setCountry(country), [country, setCountry])
   useEffect(() => setProvince(province), [province, setProvince])
   const money = (cents: number) => formatMoney(cents, currency, language)
@@ -217,6 +228,19 @@ export function CheckoutForm({
     if (rate?.pickupPoint && !form.getValues('pickupPoint')) {
       form.setError('root', { message: say('pickup.choose') })
       return
+    }
+    // bKash Personal: both fields are needed before the order can be placed (the schema doesn't know the method)
+    if (method?.kind === 'bkash_personal') {
+      let missing = false
+      if (!form.getValues('walletSender')?.trim()) {
+        form.setError('walletSender', { message: say('validation.bkashSender') })
+        missing = true
+      }
+      if (!form.getValues('walletTrxId')?.trim()) {
+        form.setError('walletTrxId', { message: say('validation.bkashTrx') })
+        missing = true
+      }
+      if (missing) return
     }
     setDuplicateOf(null)
     try {
@@ -482,6 +506,13 @@ export function CheckoutForm({
           </p>
         )}
         <FieldError errors={[formState.errors.paymentMethodId]} />
+        {method?.kind === 'bkash_personal' && method.walletNumber && (
+          <BkashSendMoney
+            control={control}
+            walletNumber={method.walletNumber}
+            amount={money(dueCents)}
+          />
+        )}
       </FieldSet>
 
       {isOpen('note') ? (
@@ -713,6 +744,65 @@ function Choices({
           {c.aside && <span className="tabular-nums">{c.aside}</span>}
         </label>
       ))}
+    </div>
+  )
+}
+
+// SoftoChain: bKash Personal (Send Money). The shop's number and the amount to send, then the buyer's sender number and
+// the TrxID from their bKash message. The order is placed unpaid; the shop verifies the payment.
+type BuyerSchema = ReturnType<typeof buyerIn>
+
+function BkashSendMoney({
+  control,
+  walletNumber,
+  amount,
+}: {
+  control: Control<z.input<BuyerSchema>, unknown, z.output<BuyerSchema>>
+  walletNumber: string
+  amount: string
+}) {
+  const { say } = useSay()
+  const [copied, setCopied] = useState(false)
+  return (
+    <div className="space-y-3 rounded-md border border-pink-200 bg-pink-50/60 p-3 dark:border-pink-900 dark:bg-pink-950/30" data-testid="bkash-personal">
+      <p className="text-sm font-medium">{say('form.bkashTitle', { amount })}</p>
+      <div className="flex items-center justify-between gap-2 rounded-md bg-background px-3 py-2">
+        <span className="font-mono text-lg font-semibold tracking-wider" data-testid="bkash-number">
+          {walletNumber}
+        </span>
+        <Button
+          type="button"
+          variant="outline"
+          size="sm"
+          onClick={() => {
+            void navigator.clipboard?.writeText(walletNumber).then(() => setCopied(true))
+          }}
+        >
+          {copied ? say('form.copied') : say('form.copy')}
+        </Button>
+      </div>
+      <p className="text-sm text-muted-foreground">{say('form.bkashSteps')}</p>
+      <TextField
+        control={control}
+        name="walletSender"
+        label={say('form.bkashSender')}
+        placeholder="01XXXXXXXXX"
+        inputMode="tel"
+        autoComplete="tel"
+        required
+      />
+      <TextField
+        control={control}
+        name="walletTrxId"
+        label={say('form.bkashTrx')}
+        placeholder="9BG4R2KX7C"
+        autoCapitalize="characters"
+        autoComplete="off"
+        spellCheck={false}
+        description={say('form.bkashTrxHint')}
+        required
+      />
+      <p className="text-xs text-muted-foreground">{say('form.bkashVerify')}</p>
     </div>
   )
 }

@@ -13,12 +13,15 @@ import {
   paymentSessionOutput,
   paymentsAppConfigureInput,
   paymentsAppOutput,
+  walletPaymentOutput,
+  walletRejectInput,
 } from './payments.contract'
 import * as paymentMethodService from './payment-methods'
 import * as paymentsAppService from './methods'
 import type { PaymentSession } from './payments.schema'
 import * as paymentService from './sessions'
 import * as codService from './cod'
+import * as walletService from './wallet'
 import { codPolicyInput, codPolicyOutput, orderRiskOutput } from './payments.contract'
 
 const { paymentsApp, scoped, shopManager } = createProcedures()
@@ -165,6 +168,30 @@ export const orders = {
     .handler(({ input: { id, ...refund }, context }) => {
       const author = (context as { user?: { email?: string } }).user?.email ?? null
       return paymentService.refundOrder(context.shop.id, id, { ...refund, author }, db)
+    }),
+
+  // SoftoChain: bKash Personal (Send Money). The buyer's sender number and TrxID, and staff's verdict after checking
+  // their bKash app: verified marks the order paid (the paid email goes out), rejected leaves it unpaid
+  walletPayment: scoped('read_orders')
+    .route({ method: 'GET', path: '/admin/orders/{id}/wallet-payment' })
+    .output(walletPaymentOutput.nullable())
+    .input(id)
+    .handler(({ input, context }) => walletService.getForOrder(context.shop.id, input.id, db)),
+  verifyWalletPayment: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/wallet-payment/verify' })
+    .output(walletPaymentOutput)
+    .input(id)
+    .handler(({ input, context }) => {
+      const reviewedBy = (context as { user?: { email?: string } }).user?.email ?? null
+      return walletService.verify(context.shop.id, input.id, { reviewedBy }, db)
+    }),
+  rejectWalletPayment: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/wallet-payment/reject' })
+    .output(walletPaymentOutput)
+    .input(id.extend(walletRejectInput.shape))
+    .handler(({ input, context }) => {
+      const reviewedBy = (context as { user?: { email?: string } }).user?.email ?? null
+      return walletService.reject(context.shop.id, input.id, { reviewedBy, reason: input.reason }, db)
     }),
 }
 

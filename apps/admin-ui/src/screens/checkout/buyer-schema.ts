@@ -56,6 +56,8 @@ export const postalCodeRequired = (countryCode: string) => countryCode in POSTAL
  */
 export const isBd = (countryCode: string) => countryCode === 'BD'
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+/** A bKash TrxID as the server accepts it (payments wallet.ts normalizeTrxId): 8-12 letters and digits, one letter at least */
+export const TRX_ID = /^(?=.*[A-Z])[A-Z0-9]{8,12}$/
 
 /** The shop's rules for the buyer's optional fields (Settings → General → Checkout fields) */
 export type FieldRules = { phone: FieldRule; company: FieldRule; address2: FieldRule }
@@ -92,6 +94,10 @@ export const buyerIn = (say: Say, fields: FieldRules = ALL_OPTIONAL) =>
       pickupPoint: z.string().max(4000).optional(),
       paymentMethodId: z.uuid(say('validation.paymentMethod')),
       note: optional(1000),
+      // SoftoChain: bKash Personal (Send Money) only: the number the buyer sent from and the TrxID. Required for that
+      // method (checked by the form and again by the server, which knows the method)
+      walletSender: absent(20),
+      walletTrxId: absent(20),
     })
     .superRefine((value, ctx) => {
       const bd = isBd(value.countryCode)
@@ -111,6 +117,10 @@ export const buyerIn = (say: Say, fields: FieldRules = ALL_OPTIONAL) =>
       for (const name of ['company', 'address2', 'phone'] as const)
         if (fields[name] === 'required' && !value[name])
           ctx.addIssue({ code: 'custom', path: [name], message: say(`validation.${name}`) })
+      if (value.walletSender && !bdMobile(value.walletSender))
+        ctx.addIssue({ code: 'custom', path: ['walletSender'], message: say('validation.bkashSender') })
+      if (value.walletTrxId && !TRX_ID.test(value.walletTrxId.replace(/\s/g, '').toUpperCase()))
+        ctx.addIssue({ code: 'custom', path: ['walletTrxId'], message: say('validation.bkashTrx') })
       if (regionRequired(value.countryCode) && !value.province)
         ctx.addIssue({ code: 'custom', path: ['province'], message: say('validation.region') })
       const pattern = POSTAL_CODES[value.countryCode]

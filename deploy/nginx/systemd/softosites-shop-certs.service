@@ -1,0 +1,9 @@
+[Unit]
+Description=Issue Let's Encrypt certificates for SoftoSites shop subdomains (HTTP-01) and update the nginx map
+After=network-online.target nginx.service
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/softosites/nginx.env
+ExecStart=/opt/softosites/deploy/nginx/softosites-sync-shop-certs.sh
+Nice=10

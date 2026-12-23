@@ -16,17 +16,29 @@ import { applyCodPolicy, riskOf } from './cod'
 import { PaymentError } from './payments.errors'
 import type { PaymentMethod } from './payments.schema'
 import { startPayment } from './sessions'
+import { record as recordWallet, type WalletInput } from './wallet'
 
 export type PrepareInput = {
   shopId: string
   order: { id: string; totalCents: number; shippingCents: number; phone: string | null; customerId: string | null }
   /** The method the buyer chose (undefined: the shop offers none) */
-  method: Pick<PaymentMethod, 'id' | 'provider' | 'name'> | undefined | null
+  method: (Pick<PaymentMethod, 'id' | 'provider' | 'name'> & Partial<Pick<PaymentMethod, 'kind' | 'walletNumber'>>) | undefined | null
+  /** SoftoChain: bKash Personal orders, the buyer's sender number and TrxID (see wallet.ts) */
+  wallet?: WalletInput | null
 }
 
 /** Step 1, in the order's transaction. Returns the COD decision, or null when the COD rules don't apply. */
 export async function prepare(tx: Conn, input: PrepareInput) {
   if (!input.method) return null
+  // SoftoChain: bKash Personal records the buyer's sender number and TrxID, or throws so the order rolls back
+  if (input.method.kind === 'bkash_personal') {
+    await recordWallet(tx, {
+      shopId: input.shopId,
+      order: input.order,
+      method: { ...input.method, kind: input.method.kind, walletNumber: input.method.walletNumber ?? null },
+      wallet: input.wallet,
+    })
+  }
   return applyCodPolicy(tx, {
     shopId: input.shopId,
     orderId: input.order.id,

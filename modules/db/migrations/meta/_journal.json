@@ -547,6 +547,13 @@
       "when": 1798006666985,
       "tag": "0077_ws6_catalog",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1798027461261,
+      "tag": "0078_ws_bkash_personal",
+      "breakpoints": true
     }
   ]
 }

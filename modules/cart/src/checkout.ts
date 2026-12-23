@@ -49,6 +49,12 @@ export type CheckoutInput = {
   giftCardCode?: string
   /** SoftoChain: place it even though the same contact ordered the same items minutes ago (DUPLICATE_ORDER) */
   allowDuplicate?: boolean
+  /**
+   * SoftoChain: required when the method is bKash Personal (Send Money): the number the buyer sent the money from and
+   * the TrxID bKash gave them. The order is placed unpaid until staff verify it (PaymentError INVALID_SENDER_NUMBER,
+   * INVALID_TRX_ID, TRX_ID_USED otherwise)
+   */
+  wallet?: { senderNumber?: string | null; trxId?: string | null } | null
 }
 
 type AddressFields = {
@@ -284,6 +290,9 @@ export async function options(
       name: m.name,
       additionalDetails: m.additionalDetails,
       offsite: m.provider === 'app',
+      // SoftoChain: bKash Personal shows the shop's number and asks for the sender number and TrxID
+      kind: m.provider === 'manual' ? m.kind : ('standard' as const),
+      walletNumber: m.provider === 'manual' && m.kind === 'bkash_personal' ? m.walletNumber : null,
     })),
   }
 }
@@ -686,7 +695,7 @@ async function placeOrder(shopId: string, token: string, rawInput: CheckoutInput
     )
     // SoftoChain (WS-2): the shop's cash-on-delivery rules (advance, COD limit, blocked phones); throws
     // COD_NOT_ALLOWED, rolling the order back, when COD is refused for it
-    await paymentStep.prepare(tx, { shopId, order, method })
+    await paymentStep.prepare(tx, { shopId, order, method, wallet: input.wallet })
     // A gift card pays first; what is left goes to the payment method. A code that can't be used refuses the order.
     if (input.giftCardCode?.trim()) {
       const giftCardLinesCents = await giftCardLines(tx, order.items)

@@ -34,6 +34,7 @@ import { RefundButton, canRefund } from './refund'
 import { ReturnsCard } from './returns'
 import { FulfillButton, ShipmentsCard } from './shipping'
 import { useOrderAction } from './use-order-action'
+import { WalletPaymentCard } from './wallet-payment'
 
 type Order = Outputs['admin']['orders']['get']
 
@@ -238,6 +239,7 @@ export function OrderDetail({ id }: { id: string }) {
               {o.phone && <p className="text-muted-foreground">{o.phone}</p>}
             </CardContent>
           </Card>
+          <WalletPaymentCard order={o} />
           <TagsCard order={o} />
           <RiskCard order={o} />
           <Card>

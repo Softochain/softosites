@@ -5,6 +5,7 @@
 #   CONF_DIR            where nginx reads conf files          (default /etc/nginx/conf.d)
 #   PROXY_SNIPPET       shared proxy headers include          (default /etc/nginx/softosites-proxy.inc)
 #   CACHE_SNIPPET       storefront microcache include         (default /etc/nginx/softosites-storefront-cache.inc)
+#   SHOP_LOCATIONS      what a shop subdomain serves (include) (default /etc/nginx/softosites-shop-locations.inc)
 #   CACHE_DIR           microcache files                      (default /var/cache/nginx/softosites)
 #   CACHE_MAX_SIZE      microcache size on disk               (default 1g)
 #   NGINX_TEST_CMD      config test command                   (default "nginx -t")
@@ -26,6 +27,7 @@ TEMPLATE_DIR="${TEMPLATE_DIR:-$SOS_DIR/templates}"
 CONF_DIR="${CONF_DIR:-/etc/nginx/conf.d}"
 PROXY_SNIPPET="${PROXY_SNIPPET:-/etc/nginx/softosites-proxy.inc}"
 CACHE_SNIPPET="${CACHE_SNIPPET:-/etc/nginx/softosites-storefront-cache.inc}"
+SHOP_LOCATIONS="${SHOP_LOCATIONS:-/etc/nginx/softosites-shop-locations.inc}"
 CACHE_DIR="${CACHE_DIR:-/var/cache/nginx/softosites}"
 CACHE_MAX_SIZE="${CACHE_MAX_SIZE:-1g}"
 NGINX_TEST_CMD="${NGINX_TEST_CMD:-nginx -t}"
@@ -118,6 +120,20 @@ ensure_cache_files() {
   if ! [ -f "$conf" ] || [ "$(cat "$conf")" != "$want" ]; then
     if is_dry; then say_dry "write $conf"; else mkdir -p "$CONF_DIR" "$CACHE_DIR" 2>/dev/null || true; printf '%s\n' "$want" >"$conf"; fi
   fi
+}
+
+# The shop-subdomain include (needs APP_HOST). Rewritten only when its content changed.
+ensure_shop_locations() {
+  local want
+  [ -s "$TEMPLATE_DIR/shop-locations.inc.template" ] || die "missing $TEMPLATE_DIR/shop-locations.inc.template"
+  want="$(render "$TEMPLATE_DIR/shop-locations.inc.template" "APP_HOST=$APP_HOST" "ADMIN_UPSTREAM=$ADMIN_UPSTREAM" \
+    "STOREFRONT_UPSTREAM=$STOREFRONT_UPSTREAM" "PROXY_SNIPPET=$PROXY_SNIPPET" "CACHE_SNIPPET=$CACHE_SNIPPET")"
+  grep -q 'location /' <<<"$want" || die "rendered $SHOP_LOCATIONS has no location block: refusing to write it"
+  if [ -f "$SHOP_LOCATIONS" ] && [ "$(cat "$SHOP_LOCATIONS")" = "$want" ]; then return 0; fi
+  if is_dry; then say_dry "write $SHOP_LOCATIONS"; return 0; fi
+  mkdir -p "$(dirname "$SHOP_LOCATIONS")"
+  printf '%s\n' "$want" >"$SHOP_LOCATIONS.new" && mv -f "$SHOP_LOCATIONS.new" "$SHOP_LOCATIONS"
+  SHOP_LOCATIONS_CHANGED=1
 }
 
 # install_conf <path> <file with new content>
