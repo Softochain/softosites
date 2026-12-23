@@ -4,17 +4,20 @@
 import { and, eq, ne, sql } from 'drizzle-orm'
 import { db, type Conn } from '@shopnex/db'
 import { products } from '@shopnex/catalog/schema'
+import { files } from '@shopnex/files/schema'
 import { shopLimit, storefrontGate, type StorefrontRefusal } from '@shopnex/tenancy'
 import { shopDomains, shopInvitations, shopMembers } from '@shopnex/tenancy/schema'
 import { aiMeter, meterAi } from './ai-meter'
 import { SoftochainError } from './errors'
 import { registerFeatureGate } from './features'
 import { registerStatusGate } from './status-gate'
-import { LIMIT_LABEL, exceeds, limitsOf, type LimitedResource } from './plans'
+import { LIMIT_LABEL, exceeds, formatBytes, limitOf, limitsOf, type LimitedResource } from './plans'
 import { softochainShops } from './softochain.schema'
 
 export type { StorefrontRefusal }
-export type ShopLimitPayload = { shopId: string; resource: LimitedResource; adding?: number }
+// `adding` is a count, or bytes for storage. `current` lets a module whose table this one does not know (landing pages)
+// pass its own count; without it the count is read here.
+export type ShopLimitPayload = { shopId: string; resource: LimitedResource; adding?: number; current?: number }
 
 // The hooks are declared by tenancy (core calls them by name); this module only listens
 export { shopLimit, storefrontGate }
@@ -39,6 +42,14 @@ async function currentCount(conn: Conn, shopId: string, resource: LimitedResourc
     return conn.$count(products, and(eq(products.shopId, shopId), ne(products.status, 'archived')))
   }
   if (resource === 'domains') return conn.$count(shopDomains, eq(shopDomains.shopId, shopId))
+  if (resource === 'storage') {
+    const [row] = await conn
+      .select({ bytes: sql<string | number | null>`coalesce(sum(${files.size}), 0)` })
+      .from(files)
+      .where(eq(files.shopId, shopId))
+    return Number(row?.bytes ?? 0)
+  }
+  if (resource === 'landingPages') return 0 // the landing module passes `current`
   const members = await conn.$count(shopMembers, eq(shopMembers.organizationId, shopId))
   const pending = await conn.$count(
     shopInvitations,
@@ -51,15 +62,21 @@ async function currentCount(conn: Conn, shopId: string, resource: LimitedResourc
 export async function assertWithinLimit(conn: Conn, input: ShopLimitPayload) {
   const [row] = await conn.select().from(softochainShops).where(eq(softochainShops.shopId, input.shopId))
   if (!row) return
-  const limit = limitsOf(row)[input.resource]
+  const limit = limitOf(limitsOf(row), input.resource)
   if (limit === null) return
-  const current = await currentCount(conn, input.shopId, input.resource)
-  if (exceeds(limit, current, input.adding ?? 1)) {
+  const current = input.current ?? (await currentCount(conn, input.shopId, input.resource))
+  if (!exceeds(limit, current, input.adding ?? 1)) return
+  if (input.resource === 'storage') {
     throw new SoftochainError(
       'LIMIT_REACHED',
-      `Your plan allows ${limit} ${LIMIT_LABEL[input.resource]}. Upgrade the plan to add more.`,
+      `Your plan includes ${formatBytes(limit)} of storage and ${formatBytes(current)} is used, so this file does not fit. ` +
+        'Delete images you no longer use, or upgrade the plan for more storage.',
     )
   }
+  throw new SoftochainError(
+    'LIMIT_REACHED',
+    `Your plan allows ${limit} ${LIMIT_LABEL[input.resource]}. Upgrade the plan to add more.`,
+  )
 }
 
 let registered = false

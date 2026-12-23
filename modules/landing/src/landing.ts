@@ -3,6 +3,7 @@
 // prices, images, variants and stock live, so a page always shows what the shop sells now.
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import { type Conn } from '@shopnex/db'
+import { defineHook } from '@shopnex/kit'
 import { productService, sanitizeHtml, slugify, type ProductWithDetails } from '@shopnex/catalog'
 import { shops } from '@shopnex/core/schema'
 import { checkoutService } from '@shopnex/cart'
@@ -151,11 +152,15 @@ export async function createFromTemplate(
   return create(shopId, { title, template: t.id, products: input.products, document }, conn)
 }
 
+// Plan limit (SoftoChain): the listener of hook `shop.limit` throws when the plan's landing pages are used up
+const shopLimit = defineHook<{ shopId: string; resource: 'landingPages'; current: number }, Conn>('shop.limit')
+
 export async function create(shopId: string, raw: LandingPageInput, conn: Conn) {
   const input = landingPageInput.parse(raw)
   await checkProducts(shopId, input.template, input.products, conn)
   const document = input.document ? parseDocument(input.document) : landingDocument.parse({})
   return conn.transaction(async (tx) => {
+    await shopLimit.run(tx, { shopId, resource: 'landingPages', current: await tx.$count(landingPages, eq(landingPages.shopId, shopId)) })
     const slug = input.slug ?? (await freeSlug(tx, shopId, input.title))
     if (input.slug) await assertSlugFree(tx, shopId, slug)
     const published = input.published ?? false

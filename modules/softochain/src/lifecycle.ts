@@ -515,6 +515,9 @@ export async function usage(shopId: string, days: number, now = new Date(), conn
     ai_builds_limit: limits.aiBuildsPerDay,
     ai_edits_today: todayRow?.aiEdits ?? 0,
     ai_edits_limit: limits.aiEditsPerDay,
+    storage_limit_mb: limits.storageMb,
+    landing_pages_limit: limits.landingPages,
+    pos_outlets: limits.posOutlets,
     // Visitor and order counts come from storefront analytics, which this install does not have yet: reported as null, not made up
     visitors_7d: null as number | null,
     orders_7d: null as number | null,
