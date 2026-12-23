@@ -293,7 +293,58 @@ describe('A3 plan limits', () => {
     assert.equal(sc.limitsFor('trial').products, 20)
     assert.equal(sc.limitsFor('trial').domains, 0)
     assert.ok(sc.limitsFor('business').products! < sc.limitsFor('store').products!)
-    assert.ok(sc.limitsFor('store').products! < sc.limitsFor('store_pro').products!)
+    assert.equal(sc.limitsFor('store_pro').products, null) // Store Pro: unlimited products
+    assert.equal(sc.limitsFor('business').storageMb, 5 * 1024) // the basic plan includes 5 GB
+    assert.ok(sc.limitsFor('business').storageMb! < sc.limitsFor('store').storageMb!)
+    assert.ok(sc.limitsFor('store').storageMb! < sc.limitsFor('store_pro').storageMb!)
+    assert.equal(sc.limitsFor('business').posOutlets, 0)
+    assert.equal(sc.limitsFor('store').posOutlets, 1)
+  })
+
+  test('storage quota: an upload that would pass the plan storage is refused with a clear message; no file is kept', async () => {
+    const fs = await import('node:fs/promises')
+    const os = await import('node:os')
+    const dir = await fs.mkdtemp(`${os.tmpdir()}/sc-files-`)
+    process.env.FILES_DIR = dir
+    // 1 MB plan storage so the test stays small
+    process.env.SOFTOCHAIN_PLAN_LIMITS = '{"business":{"storageMb":1}}'
+    try {
+      const files = await import('../../files/src/files')
+      const { files: filesTable } = await import('@shopnex/files/schema')
+      const v = await preview({ project_no: 90811 })
+      await life.activate(v.shop_id, { plan: 'business' }, NOW)
+      // A 1x1 PNG, padded to 600 KB after its IEND chunk (image sniffing reads the header only)
+      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+      const big = () => new File([png, new Uint8Array(600 * 1024)], 'big.png', { type: 'image/png' })
+      await files.upload(v.shop_id, big(), {}, db) // 600 KB of 1 MB: allowed
+      await assert.rejects(files.upload(v.shop_id, big(), {}, db), (e: { code?: string; message?: string }) => {
+        assert.equal(e.code, 'LIMIT_REACHED')
+        assert.match(e.message ?? '', /includes 1 MB of storage/)
+        assert.match(e.message ?? '', /upgrade the plan/)
+        return true
+      })
+      assert.equal(await db.$count(filesTable, eq(filesTable.shopId, v.shop_id)), 1)
+      await life.changePlan(v.shop_id, 'store', NOW)
+      await files.upload(v.shop_id, big(), {}, db) // a bigger plan: allowed at once
+    } finally {
+      delete process.env.SOFTOCHAIN_PLAN_LIMITS
+      delete process.env.FILES_DIR
+      await fs.rm(dir, { recursive: true, force: true })
+    }
+  })
+
+  test('landing page cap uses the count the landing module passes', async () => {
+    const v = await preview({ project_no: 90812 })
+    await life.activate(v.shop_id, { plan: 'business' }, NOW)
+    await sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 9 })
+    await rejects(sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 10 }), 'LIMIT_REACHED')
+    await life.changePlan(v.shop_id, 'store_pro', NOW)
+    await sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 10_000 }) // unlimited
+  })
+
+  test('formatBytes', () => {
+    assert.equal(sc.formatBytes(5 * 1024 ** 3), '5 GB')
+    assert.equal(sc.formatBytes(700 * 1024 ** 2), '700 MB')
   })
 
   test('SOFTOCHAIN_PLAN_LIMITS overrides single numbers', () => {
@@ -341,9 +392,10 @@ describe('A3 plan limits', () => {
     const actor = { userId: ownerMember!.userId, role: 'owner' as const, superAdmin: false }
     // trial: 1 staff (the owner already fills it)
     await rejects(tenancy.staffService.invite(v.shop_id, actor, { email: 'a@sc-test.example', role: 'member' }, 7), 'LIMIT_REACHED')
-    await life.activate(v.shop_id, { plan: 'business' }, NOW) // 2 staff
+    await life.activate(v.shop_id, { plan: 'business' }, NOW) // 3 staff
     await tenancy.staffService.invite(v.shop_id, actor, { email: 'a@sc-test.example', role: 'member' }, 7)
-    await rejects(tenancy.staffService.invite(v.shop_id, actor, { email: 'b@sc-test.example', role: 'member' }, 7), 'LIMIT_REACHED')
+    await tenancy.staffService.invite(v.shop_id, actor, { email: 'b@sc-test.example', role: 'member' }, 7)
+    await rejects(tenancy.staffService.invite(v.shop_id, actor, { email: 'c@sc-test.example', role: 'member' }, 7), 'LIMIT_REACHED')
   })
 
   test('daily AI cap: refused at the cap, counted per day, passes again the next day; usage reports it', async () => {

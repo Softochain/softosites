@@ -4,6 +4,7 @@ import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { and, count as countFn, desc, eq } from 'drizzle-orm'
 import type { Conn } from '@shopnex/db'
+import { defineHook } from '@shopnex/kit'
 import { FilesError } from './files.errors'
 import { IMAGE_TYPES, sniffImage } from './sniff'
 import { activeStorage, providersFor } from './backends'
@@ -14,6 +15,10 @@ import { localRoot, type StorageProvider } from './storage'
 const SHOP_DIR = /^[A-Za-z0-9_-]+$/
 
 export const MAX_FILE_SIZE = 20 * 1024 * 1024
+
+// Plan storage quota (SoftoChain): the listener of hook `shop.limit` throws when the file would take the shop past its
+// plan's storage, in bytes; with no listener (a self-hosted install) nothing happens
+const shopLimit = defineHook<{ shopId: string; resource: 'storage'; adding: number }, Conn>('shop.limit')
 
 export type FileWithUrl = StoredFile & { url: string }
 
@@ -57,6 +62,7 @@ export async function upload(shopId: string, file: File, opts: { alt?: string | 
   const bytes = new Uint8Array(await file.arrayBuffer())
   const mimeType = sniffImage(bytes)
   if (!mimeType) throw new FilesError('UNSUPPORTED_TYPE', 'Upload a JPEG, PNG, GIF, WebP or AVIF image')
+  await shopLimit.run(conn, { shopId, resource: 'storage', adding: bytes.byteLength })
 
   const storage = await activeStorage(shopId, conn)
   const key = `${shopId}/${randomUUID()}.${IMAGE_TYPES[mimeType]}`
