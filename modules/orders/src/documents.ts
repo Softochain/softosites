@@ -6,7 +6,8 @@
 // Who issues the document comes from the shop record (brandingFor): legal name (or shop name), business address, the tax id
 // (shown as the VAT registration number) and the logo URL. The shops table has no BIN, phone or email, so those are read
 // from the shop's metadata JSON when present (keys bin, vatRegNo, phone, email) and can always be passed as overrides.
-import { readFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import PDFDocument from 'pdfkit'
 import { eq } from 'drizzle-orm'
@@ -47,12 +48,26 @@ const FONT_FILES = {
 } as const
 type FontName = keyof typeof FONT_FILES
 
+// Where the fonts are: next to this file when run from source, but the admin server bundles this module into
+// dist/server/assets, where '../assets/fonts' does not exist. Then the module's own folder is found by walking up
+// from the bundle (or the working directory) to the workspace root, which has modules/orders/assets/fonts.
+function fontDir(): string {
+  const tail = join('modules', 'orders', 'assets', 'fonts')
+  const candidates = [process.env.SHOPNEX_PDF_FONTS_DIR, fileURLToPath(new URL('../assets/fonts/', import.meta.url))]
+  for (const start of [dirname(fileURLToPath(import.meta.url)), process.cwd()]) {
+    for (let dir = start, up = 0; up < 8; up++, dir = dirname(dir)) candidates.push(join(dir, tail))
+  }
+  const found = candidates.find((dir) => dir && existsSync(join(dir, FONT_FILES.latin)))
+  if (!found) throw new Error(`PDF fonts not found (looked for ${FONT_FILES.latin} in ${candidates.filter(Boolean).length} places)`)
+  return found
+}
+
 let fontCache: Record<FontName, Buffer> | null = null
 function fonts() {
   if (!fontCache) {
-    const dir = new URL('../assets/fonts/', import.meta.url)
+    const dir = fontDir()
     fontCache = Object.fromEntries(
-      Object.entries(FONT_FILES).map(([name, file]) => [name, readFileSync(fileURLToPath(new URL(file, dir)))]),
+      Object.entries(FONT_FILES).map(([name, file]) => [name, readFileSync(join(dir, file))]),
     ) as Record<FontName, Buffer>
   }
   return fontCache
@@ -593,7 +608,11 @@ export function renderDocumentsPdf(
   branding: DocumentBranding,
 ): Promise<Uint8Array> {
   const t = LABELS[branding.locale ?? 'en']
+  const f = fonts()
   const doc = new PDFDocument({
+    // Our own font from the start: pdfkit's default (Helvetica) is read from __dirname, which a bundled ES module
+    // doesn't have, and every PDF failed with "ReferenceError: __dirname is not defined"
+    font: f.latin as unknown as string,
     size: 'A4',
     margin: 0,
     autoFirstPage: false,
@@ -604,7 +623,6 @@ export function renderDocumentsPdf(
       Creator: 'SoftoSites by SoftoChain',
     },
   })
-  const f = fonts()
   for (const name of Object.keys(FONT_FILES) as FontName[]) doc.registerFont(name, f[name])
   const c = new Canvas(doc)
 
