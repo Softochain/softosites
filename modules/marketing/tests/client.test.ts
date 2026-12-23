@@ -19,7 +19,12 @@ test('a relay signed with the shared key is believed', () => {
 })
 
 test('an unsigned x-softo-client-ip is ignored: the proxy-observed address is used', () => {
-  const h = new Headers({ 'x-softo-client-ip': '1.2.3.4', 'x-softo-client-ua': 'spoof', 'x-real-ip': '203.0.113.50', 'user-agent': 'curl/8' })
+  const h = new Headers({
+    'x-softo-client-ip': '1.2.3.4',
+    'x-softo-client-ua': 'spoof',
+    'x-real-ip': '203.0.113.50',
+    'user-agent': 'curl/8',
+  })
   assert.deepEqual(eventClient(h, env), { ip: '203.0.113.50', userAgent: 'curl/8', relayed: false })
 })
 
@@ -32,7 +37,12 @@ test('a wrong, malformed or replayed-for-another-IP signature is ignored', () =>
     ['198.51.100.7', 'ua', 'zz'],
     ['198.51.100.7', 'ua', ''],
   ]) {
-    const h = new Headers({ 'x-softo-client-ip': ip!, 'x-softo-client-ua': ua!, 'x-softo-client-sig': sig!, 'x-real-ip': '203.0.113.50' })
+    const h = new Headers({
+      'x-softo-client-ip': ip!,
+      'x-softo-client-ua': ua!,
+      'x-softo-client-sig': sig!,
+      'x-real-ip': '203.0.113.50',
+    })
     assert.equal(eventClient(h, env).ip, '203.0.113.50', `${ip} ${ua} ${sig}`)
     assert.equal(eventClient(h, env).relayed, false)
   }
@@ -52,7 +62,12 @@ test('MARKETING_PROXY_TOKEN, when set, is the key', () => {
 test('proxy address: only the entries our proxy added, never the visitor-written leftmost X-Forwarded-For', () => {
   const h = new Headers({ 'x-forwarded-for': '6.6.6.6, 203.0.113.50' })
   assert.equal(proxiedIp(h, {}), '203.0.113.50')
-  assert.equal(proxiedIp(new Headers({ 'x-forwarded-for': '6.6.6.6, 198.51.100.1, 203.0.113.50' }), { VISITORS_TRUSTED_HOPS: '2' }), '198.51.100.1')
+  assert.equal(
+    proxiedIp(new Headers({ 'x-forwarded-for': '6.6.6.6, 198.51.100.1, 203.0.113.50' }), {
+      VISITORS_TRUSTED_HOPS: '2',
+    }),
+    '198.51.100.1',
+  )
   assert.equal(proxiedIp(new Headers({ 'x-real-ip': 'not-an-ip' }), {}), '')
   assert.equal(proxiedIp(new Headers(), {}), '')
 })
@@ -68,7 +83,10 @@ test('the storefront signs exactly what ShopNex verifies (same key derivation on
 })
 
 test('the storefront takes the buyer IP from nginx, not from what the visitor wrote', () => {
-  assert.equal(buyerIp(new Headers({ 'x-forwarded-for': '6.6.6.6, 203.0.113.50', 'x-real-ip': '203.0.113.50' }), '127.0.0.1', {}), '203.0.113.50')
+  assert.equal(
+    buyerIp(new Headers({ 'x-forwarded-for': '6.6.6.6, 203.0.113.50', 'x-real-ip': '203.0.113.50' }), '127.0.0.1', {}),
+    '203.0.113.50',
+  )
   assert.equal(buyerIp(new Headers({ 'x-real-ip': '203.0.113.50' }), '127.0.0.1', {}), '203.0.113.50')
   assert.equal(buyerIp(new Headers(), '::ffff:192.0.2.4', {}), '192.0.2.4')
 })

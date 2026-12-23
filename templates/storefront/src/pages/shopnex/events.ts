@@ -7,7 +7,8 @@ import type { APIRoute } from 'astro'
 import { shopHeaders } from '../../core/marketing'
 import { buyerIp, relayHeaders } from '../../core/client-relay'
 
-const baseUrl = () => (process.env.SHOPNEX_URL ?? import.meta.env?.SHOPNEX_URL ?? 'http://localhost:3000').replace(/\/$/, '')
+const baseUrl = () =>
+  (process.env.SHOPNEX_URL ?? import.meta.env?.SHOPNEX_URL ?? 'http://localhost:3000').replace(/\/$/, '')
 
 export const POST: APIRoute = async ({ request, clientAddress }) => {
   const body = await request.text()

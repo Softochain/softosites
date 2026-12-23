@@ -14,7 +14,10 @@ export function clientRelayKey(env: Env = process.env): string | null {
 }
 
 const clean = (ip: string | undefined | null) => {
-  const v = (ip ?? '').trim().replace(/^\[|\]$/g, '').replace(/^::ffff:(?=\d+\.)/i, '')
+  const v = (ip ?? '')
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .replace(/^::ffff:(?=\d+\.)/i, '')
   return isIP(v) ? v : ''
 }
 

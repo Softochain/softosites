@@ -25,7 +25,8 @@ async function shopOf(c: Context) {
 
 const originOf = (c: Context) => {
   const host = c.req.header('x-forwarded-host')?.split(',')[0]?.trim() || c.req.header('host') || 'localhost'
-  const proto = c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() || (host.startsWith('localhost') ? 'http' : 'https')
+  const proto =
+    c.req.header('x-forwarded-proto')?.split(',')[0]?.trim() || (host.startsWith('localhost') ? 'http' : 'https')
   return `${proto}://${host}`
 }
 
@@ -68,4 +69,3 @@ marketingRoutes.post('/marketing/events', async (c) => {
     throw error
   }
 })
-

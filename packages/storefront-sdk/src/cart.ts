@@ -108,7 +108,9 @@ export async function addToCart(merchandiseId: string, quantity = 1) {
   try {
     const line = $cart.get()?.lines?.find((l) => l?.merchandise?.id === merchandiseId)
     if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
-      document.dispatchEvent(new CustomEvent('shopnex:cart-add', { detail: { merchandiseId, quantity, line, cart: $cart.get() } }))
+      document.dispatchEvent(
+        new CustomEvent('shopnex:cart-add', { detail: { merchandiseId, quantity, line, cart: $cart.get() } }),
+      )
     }
   } catch {
     // ignore: analytics only

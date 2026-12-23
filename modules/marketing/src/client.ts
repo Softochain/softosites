@@ -25,7 +25,10 @@ export function signClient(key: string, ip: string, userAgent: string): string {
 }
 
 const clean = (ip: string | undefined | null) => {
-  const v = (ip ?? '').trim().replace(/^\[|\]$/g, '').replace(/^::ffff:(?=\d+\.)/i, '')
+  const v = (ip ?? '')
+    .trim()
+    .replace(/^\[|\]$/g, '')
+    .replace(/^::ffff:(?=\d+\.)/i, '')
   return isIP(v) ? v : ''
 }
 
@@ -55,13 +58,17 @@ function sameHex(a: string, b: string) {
 }
 
 /** The buyer behind an event: the relayed values when the storefront signed them, else what the proxy saw */
-export function eventClient(headers: Headers, env: Env = process.env): { ip: string; userAgent: string; relayed: boolean } {
+export function eventClient(
+  headers: Headers,
+  env: Env = process.env,
+): { ip: string; userAgent: string; relayed: boolean } {
   const ip = headers.get('x-softo-client-ip')
   const sig = headers.get('x-softo-client-sig')
   const key = clientRelayKey(env)
   if (ip != null && sig && key) {
     const userAgent = headers.get('x-softo-client-ua') ?? ''
-    if (sameHex(sig.trim().toLowerCase(), signClient(key, ip, userAgent))) return { ip: clean(ip), userAgent, relayed: true }
+    if (sameHex(sig.trim().toLowerCase(), signClient(key, ip, userAgent)))
+      return { ip: clean(ip), userAgent, relayed: true }
   }
   return { ip: proxiedIp(headers, env), userAgent: headers.get('user-agent') ?? '', relayed: false }
 }

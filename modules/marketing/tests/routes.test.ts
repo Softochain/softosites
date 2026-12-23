@@ -41,15 +41,23 @@ before(async () => {
     },
     { metaAccessToken: META_TOKEN, tiktokAccessToken: TT_TOKEN, ga4ApiSecret: GA_SECRET },
   )
-  await createSnippet(db, shopId, { name: 'Chat widget', location: 'body_end', code: '<script>chat()</script>', consent: 'analytics' })
+  await createSnippet(db, shopId, {
+    name: 'Chat widget',
+    location: 'body_end',
+    code: '<script>chat()</script>',
+    consent: 'analytics',
+  })
   clearPageCache()
 })
 
 test('GET /marketing/page: public settings only', async () => {
-  const res = await marketingRoutes.request('/marketing/page?path=/&template=index', { headers: { host: 'demo.example' } })
+  const res = await marketingRoutes.request('/marketing/page?path=/&template=index', {
+    headers: { host: 'demo.example' },
+  })
   assert.equal(res.status, 200)
   const text = await res.text()
-  for (const secret of [META_TOKEN, TT_TOKEN, GA_SECRET, 'TEST12345', 'TEST67890']) assert.ok(!text.includes(secret), `leaked ${secret}`)
+  for (const secret of [META_TOKEN, TT_TOKEN, GA_SECRET, 'TEST12345', 'TEST67890'])
+    assert.ok(!text.includes(secret), `leaked ${secret}`)
   const page = JSON.parse(text)
   assert.equal(page.tracking, true)
   assert.match(page.head, /google-site-verification" content="demo-google"/)
@@ -65,11 +73,24 @@ test('GET /marketing/redirect: the target and status of a saved redirect', async
 })
 
 test('POST /marketing/events: size, JSON and shape are checked', async () => {
-  const post = (body: string) => marketingRoutes.request('/marketing/events', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-softo-client-ip': '203.0.113.9' } })
+  const post = (body: string) =>
+    marketingRoutes.request('/marketing/events', {
+      method: 'POST',
+      body,
+      headers: { 'content-type': 'application/json', 'x-softo-client-ip': '203.0.113.9' },
+    })
   assert.equal((await post('x'.repeat(17_000))).status, 413)
   assert.equal((await post('{nope')).status, 400)
   assert.equal((await post('{"event":"Purchase"}')).status, 400)
-  const ok = await post(JSON.stringify({ event: 'AddToCart', eventId: 'ev_route_0001', consent: { analytics: true, marketing: true }, value: 5, currency: 'BDT' }))
+  const ok = await post(
+    JSON.stringify({
+      event: 'AddToCart',
+      eventId: 'ev_route_0001',
+      consent: { analytics: true, marketing: true },
+      value: 5,
+      currency: 'BDT',
+    }),
+  )
   assert.equal(ok.status, 200)
   assert.deepEqual(await ok.json(), { ok: true, queued: 2 })
 })
@@ -78,23 +99,49 @@ test('POST /marketing/events: a direct caller cannot choose the buyer IP; the si
   const send = (cart: string, headers: Record<string, string>) =>
     marketingRoutes.request('/marketing/events', {
       method: 'POST',
-      body: JSON.stringify({ event: 'ViewContent', eventId: `ev_ip_${cart}`, consent: { analytics: true, marketing: true }, cart }),
+      body: JSON.stringify({
+        event: 'ViewContent',
+        eventId: `ev_ip_${cart}`,
+        consent: { analytics: true, marketing: true },
+        cart,
+      }),
       headers: { 'content-type': 'application/json', ...headers },
     })
   const storedIp = async (cart: string) =>
-    (await db.select().from(marketingBrowserContext).where(and(eq(marketingBrowserContext.shopId, shopId), eq(marketingBrowserContext.cartHash, cartHash(cart)))))[0]?.ip
+    (
+      await db
+        .select()
+        .from(marketingBrowserContext)
+        .where(and(eq(marketingBrowserContext.shopId, shopId), eq(marketingBrowserContext.cartHash, cartHash(cart))))
+    )[0]?.ip
 
   // Spoofed header straight at the API (through nginx, which sets X-Real-IP to the real peer)
-  assert.equal((await send('cart_spoofed_1', { 'x-softo-client-ip': '6.6.6.6', 'x-real-ip': '203.0.113.77' })).status, 200)
+  assert.equal(
+    (await send('cart_spoofed_1', { 'x-softo-client-ip': '6.6.6.6', 'x-real-ip': '203.0.113.77' })).status,
+    200,
+  )
   assert.equal(await storedIp('cart_spoofed_1'), '203.0.113.77')
 
   // Forged signature
-  assert.equal((await send('cart_spoofed_2', { 'x-softo-client-ip': '6.6.6.6', 'x-softo-client-sig': 'a'.repeat(64), 'x-real-ip': '203.0.113.77' })).status, 200)
+  assert.equal(
+    (
+      await send('cart_spoofed_2', {
+        'x-softo-client-ip': '6.6.6.6',
+        'x-softo-client-sig': 'a'.repeat(64),
+        'x-real-ip': '203.0.113.77',
+      })
+    ).status,
+    200,
+  )
   assert.equal(await storedIp('cart_spoofed_2'), '203.0.113.77')
 
   // The storefront server's relay, signed with the key derived from SHOPNEX_SECRET
   const key = clientRelayKey()!
-  const ok = await send('cart_relayed_1', { 'x-softo-client-ip': '198.51.100.7', 'x-softo-client-ua': 'Buyer UA', 'x-softo-client-sig': signClient(key, '198.51.100.7', 'Buyer UA') })
+  const ok = await send('cart_relayed_1', {
+    'x-softo-client-ip': '198.51.100.7',
+    'x-softo-client-ua': 'Buyer UA',
+    'x-softo-client-sig': signClient(key, '198.51.100.7', 'Buyer UA'),
+  })
   assert.equal(ok.status, 200)
   assert.equal(await storedIp('cart_relayed_1'), '198.51.100.7')
 })
