@@ -27,6 +27,7 @@ export const LOGIN_CODE_TTL_S = 10 * 60
 export const LOGIN_CODE_ATTEMPTS = 5
 const SESSION_TTL_MS = 7 * 24 * 60 * 60_000
 
+// INVALID_PHONE and SMS_OFF: SoftoChain phone sign-in (phone-login.ts)
 export type AccountErrorCode =
   | 'INVALID_EMAIL'
   | 'TOO_MANY_REQUESTS'
@@ -36,6 +37,8 @@ export type AccountErrorCode =
   | 'WEAK_PASSWORD'
   | 'INVALID_ADDRESS'
   | 'NOT_FOUND'
+  | 'INVALID_PHONE'
+  | 'SMS_OFF'
 
 export class AccountError extends Error {
   constructor(

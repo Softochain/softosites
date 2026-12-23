@@ -4,6 +4,7 @@ import { describe, test } from 'node:test'
 import { flattenMessages } from '@shopnex/storefront-sdk/i18n'
 import { buyerIn } from '../src/screens/checkout/buyer-schema'
 import { bundledCheckoutText, checkoutKeys, checkoutLanguage, checkoutText } from '../src/screens/checkout/i18n'
+import bn from '../src/screens/checkout/locales/bn.json'
 import de from '../src/screens/checkout/locales/de.json'
 import en from '../src/screens/checkout/locales/en.json'
 import es from '../src/screens/checkout/locales/es.json'
@@ -31,7 +32,7 @@ describe('the checkout language', () => {
 describe('the checkout text', () => {
   test('every translation has exactly the English keys', () => {
     const keys = Object.keys(flattenMessages(en)).sort()
-    for (const [name, locale] of Object.entries({ fr, de, es }))
+    for (const [name, locale] of Object.entries({ fr, de, es, bn }))
       assert.deepEqual(Object.keys(flattenMessages(locale)).sort(), keys, name)
   })
 
@@ -41,7 +42,7 @@ describe('the checkout text', () => {
         .match(/\{\{\s*\w+\s*\}\}/g)
         ?.sort() ?? []
     const source = flattenMessages(en)
-    for (const [name, locale] of Object.entries({ fr, de, es }))
+    for (const [name, locale] of Object.entries({ fr, de, es, bn }))
       for (const [key, text] of Object.entries(flattenMessages(locale)))
         assert.deepEqual(names(text), names(source[key]), `${name}: ${key}`)
   })
@@ -97,5 +98,50 @@ describe('the checkout text', () => {
     const zip = buyerIn(checkoutText('fr')).safeParse({ ...ok, zip: '1' })
     assert.deepEqual(zip.success ? [] : zip.error.issues.map((i) => i.message), ['Saisissez un code postal valide'])
     assert.ok(messages('en').includes('Enter a last name'))
+  })
+})
+
+describe('the buyer form in Bangladesh (SoftoChain)', () => {
+  const base = {
+    email: '',
+    firstName: '',
+    lastName: 'Uddin',
+    company: '',
+    address1: 'House 12, Road 5',
+    address2: '',
+    city: '',
+    province: '',
+    countryCode: 'BD',
+    zip: '',
+    phone: '01712345678',
+    bdDivision: '6',
+    bdDistrict: '47',
+    bdThana: 'd47-dhanmondi',
+    bdArea: '',
+    allowDuplicate: '',
+    paymentMethodId: '00000000-0000-4000-8000-000000000000',
+    note: '',
+  }
+  const issues = (value: Record<string, string>) => {
+    const parsed = buyerIn(checkoutText('en')).safeParse(value)
+    return parsed.success ? [] : parsed.error.issues.map((i) => String(i.path[0])).sort()
+  }
+  test('a mobile number and the picked area are enough: no email, no city', () => {
+    assert.deepEqual(issues(base), [])
+  })
+  test('the mobile number must be a Bangladeshi one, and the area must be picked', () => {
+    assert.deepEqual(issues({ ...base, phone: '12345' }), ['phone'])
+    assert.deepEqual(issues({ ...base, phone: '' }), ['phone'])
+    assert.deepEqual(issues({ ...base, bdDistrict: '', bdThana: '' }), ['bdDistrict', 'bdThana'])
+  })
+  test('an email typed must still be valid', () => {
+    assert.deepEqual(issues({ ...base, email: 'nope' }), ['email'])
+  })
+  test('elsewhere the email and city stay required', () => {
+    assert.deepEqual(issues({ ...base, countryCode: 'FR', zip: '75001' }), ['city', 'email'])
+  })
+  test('the checkout reads in Bangla', () => {
+    assert.equal(checkoutText('bn')('form.placeOrder'), 'অর্ডার করুন')
+    assert.equal(checkoutText('bn-BD')('form.mobile'), 'মোবাইল নম্বর')
   })
 })

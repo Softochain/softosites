@@ -59,6 +59,11 @@ function fromCart(error: CartError) {
     case 'PICKUP_POINT_REQUIRED':
     case 'CHECKOUT_FIELD_REQUIRED':
     case 'GIFT_CARD_NOT_APPLICABLE':
+    case 'CONTACT_REQUIRED':
+    case 'INVALID_PHONE':
+    case 'INVALID_EMAIL':
+    case 'INVALID_ADDRESS':
+    case 'DUPLICATE_ORDER':
       return badRequest(error)
   }
 }
@@ -76,9 +81,12 @@ function fromAccount(error: AccountError) {
     case 'NOT_FOUND':
       return defined('NOT_FOUND', error.message)
     case 'INVALID_EMAIL':
+    case 'INVALID_PHONE':
     case 'WEAK_PASSWORD':
     case 'INVALID_ADDRESS':
       return badRequest(error)
+    case 'SMS_OFF':
+      return defined('CUSTOMER_LOGIN_UNAVAILABLE', 'Sign-in is not available right now')
   }
 }
 

@@ -44,6 +44,8 @@ export type MailingAddress = {
   countryCode: string
   zip: string | null
   phone: string | null
+  /** SoftoChain: the Bangladesh address picked from the bundled dataset (province = division, city = district) */
+  bd?: { divisionId: string; districtId: string; thanaId: string | null; area: string | null }
 }
 
 // Shopify TaxLine, order level (one per rate charged)

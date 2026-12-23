@@ -50,7 +50,21 @@
     "placeOrder": "Passer la commande",
     "couldNotPlace": "Impossible de passer la commande.",
     "checkFields": "Vérifiez les champs en surbrillance.",
-    "expired": "Ce panier a expiré."
+    "expired": "Ce panier a expiré.",
+    "mobile": "Numéro de mobile",
+    "mobileHint": "Le livreur appelle ce numéro pour votre livraison",
+    "emailOptional": "E-mail (facultatif)",
+    "division": "Division",
+    "district": "District",
+    "thana": "Upazila / Thana",
+    "area": "Quartier",
+    "addressBd": "Maison, rue, village",
+    "loadingAreas": "Chargement des zones…",
+    "searchPlaceholder": "Tapez pour chercher",
+    "noMatches": "Aucun résultat",
+    "freeGap": "Encore {{ amount }} pour la livraison gratuite",
+    "duplicate": "Vous avez passé cette même commande il y a quelques minutes. La passer à nouveau ?",
+    "placeAgain": "Oui, la passer à nouveau"
   },
   "pickup": {
     "title": "Point relais",
@@ -76,7 +90,11 @@
     "postalInvalid": "Saisissez un code postal valide",
     "phone": "Saisissez un numéro de téléphone",
     "company": "Saisissez une société",
-    "address2": "Saisissez le complément d'adresse"
+    "address2": "Saisissez le complément d'adresse",
+    "mobile": "Saisissez un numéro de mobile valide (01XXXXXXXXX)",
+    "division": "Choisissez une division",
+    "district": "Choisissez un district",
+    "thana": "Choisissez un upazila ou thana"
   },
   "code": {
     "placeholder": "Code promo ou carte cadeau",
@@ -104,7 +122,8 @@
     "reference": "Utilisez {{ name }} comme référence de paiement. Votre commande est expédiée dès réception du paiement.",
     "shippingTo": "Livraison à",
     "continueShopping": "Continuer mes achats",
-    "pickupAt": "Point relais"
+    "pickupAt": "Point relais",
+    "confirmedPhone": "Votre commande est confirmée. Nous appellerons le {{ phone }} pour la livraison."
   },
   "offsite": {
     "waiting": "En attente de la confirmation de votre paiement. Cette page se met à jour toute seule. Si vous n'avez pas terminé de payer, continuez ci-dessous.",

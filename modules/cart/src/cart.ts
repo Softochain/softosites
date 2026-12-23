@@ -364,11 +364,14 @@ export async function markCompleted(
   conn: Conn,
   cartId: string,
   order: { id: string; customerId: string | null; email: string },
+  checkoutFingerprint: string | null = null,
 ) {
   await conn
     .update(carts)
     .set({
       status: 'completed',
+      checkoutFingerprint,
+      completedAt: sql`now()`,
       orderId: order.id,
       customerId: order.customerId,
       email: order.email,

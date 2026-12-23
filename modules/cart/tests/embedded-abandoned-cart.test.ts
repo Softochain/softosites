@@ -54,7 +54,7 @@ before(async () => {
     },
     active: true,
   })
-  await db.insert(abandonedCartSettings).values({ shopId: SHOP, enabled: true, delayMinutes: 0 })
+  await db.insert(abandonedCartSettings).values({ shopId: SHOP, enabled: true, delayMinutes: 0, stepsMinutes: [0] })
 
   const channel = await channelService.resolve(SHOP, undefined, db)
   const cart = await cartService.create(SHOP, channel.id, db, [{ variantId: product.variants[0]!.id, quantity: 2 }])

@@ -6,7 +6,9 @@ export type CartErrorData = {
   variantId?: string
   available?: number
   /** CHECKOUT_FIELD_REQUIRED: the empty field */
-  field?: 'phone' | 'company' | 'address2'
+  field?: 'phone' | 'company' | 'address2' | 'email' | 'division' | 'district' | 'thana'
+  /** DUPLICATE_ORDER: the order placed a moment ago with the same contact and items */
+  orderNumber?: number
 }
 
 // Each code's status is the one the Admin API answers with; the Storefront maps the same errors to its typed ones
@@ -27,6 +29,14 @@ const CartErrorBase = defineError('CartError', {
   CHECKOUT_FIELD_REQUIRED: 'BAD_REQUEST',
   // checkout: the gift card code can't be used (unknown, disabled, expired, empty)
   GIFT_CARD_NOT_APPLICABLE: 'BAD_REQUEST',
+  // SoftoChain checkout: the buyer gave no way to reach them, a phone that isn't a Bangladeshi mobile, a malformed email,
+  // or a division/district/thana that don't belong together (details.field says which)
+  CONTACT_REQUIRED: 'BAD_REQUEST',
+  INVALID_PHONE: 'BAD_REQUEST',
+  INVALID_EMAIL: 'BAD_REQUEST',
+  INVALID_ADDRESS: 'BAD_REQUEST',
+  // SoftoChain checkout: the same contact ordered the same items minutes ago (details.orderNumber); pass allowDuplicate
+  DUPLICATE_ORDER: 'CONFLICT',
   // a carrier service: not an installed app, or a rates URL outside the app's origin
   NOT_A_CARRIER_APP: 'FORBIDDEN',
   INVALID_RATES_URL: 'BAD_REQUEST',

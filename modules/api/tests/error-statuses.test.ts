@@ -108,11 +108,16 @@ const cases: Case[] = [
       'GIFT_CARD_NOT_APPLICABLE',
       'NOT_A_CARRIER_APP',
       'INVALID_RATES_URL',
+      'CONTACT_REQUIRED',
+      'INVALID_PHONE',
+      'INVALID_EMAIL',
+      'INVALID_ADDRESS',
+      'DUPLICATE_ORDER',
     ],
     status: (code) =>
       code === 'CART_NOT_FOUND' || code === 'VARIANT_NOT_FOUND'
         ? 'NOT_FOUND'
-        : code === 'CART_COMPLETED'
+        : code === 'CART_COMPLETED' || code === 'DUPLICATE_ORDER'
           ? 'CONFLICT'
           : code === 'NOT_A_CARRIER_APP'
             ? 'FORBIDDEN'

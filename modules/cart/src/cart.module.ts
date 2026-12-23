@@ -4,8 +4,9 @@ import {
   carrierServices as carrierServiceRoutes,
   carrierServicesApp as carrierAppRoutes,
   shippingRates as shippingRateRoutes,
+  shippingZones as shippingZoneRoutes,
 } from './cart.router'
-import { cartLines, carts, carrierServices, shippingRates } from './cart.schema'
+import { cartLines, carts, carrierServices, shippingRates, shippingZones } from './cart.schema'
 
 // email_deliveries points at carts, so email sits above this
 export const cartModule = defineModule({
@@ -24,9 +25,10 @@ export const cartModule = defineModule({
     'pricing',
     'rpc',
   ],
-  tables: { cartLines, carts, carrierServices, shippingRates },
+  tables: { cartLines, carts, carrierServices, shippingRates, shippingZones },
   router: {
     shippingRates: shippingRateRoutes,
+    shippingZones: shippingZoneRoutes,
     carrierServices: carrierServiceRoutes,
     carrierServicesApp: carrierAppRoutes,
   },

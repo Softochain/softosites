@@ -1,10 +1,11 @@
 // Business logic only — no HTTP / oRPC / Hono imports in this module.
 // Every query is scoped by shopId; there is deliberately no unscoped variant.
-import { and, count, desc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm'
+import { and, asc, count, desc, eq, ilike, inArray, or, type SQL } from 'drizzle-orm'
 import { type Conn } from '@shopnex/db'
 import { customFieldService, type CustomFieldUpdates } from '@shopnex/custom-fields'
 import { emit } from '@shopnex/webhooks'
 import { customers, type NewCustomer } from './customers.schema'
+import { bdMobile, placeholderEmail } from './phone'
 
 type CustomerInput = Pick<NewCustomer, 'email' | 'name' | 'phone' | 'userId'> & { customFields?: CustomFieldUpdates }
 
@@ -114,4 +115,28 @@ export async function findOrCreateByEmail(shopId: string, input: CustomerInput, 
   const found = await getByEmail(shopId, input.email, conn)
   if (!found) throw new Error('The customer was neither created nor found')
   return found
+}
+
+/**
+ * SoftoChain: checkout without an email. A Bangladeshi buyer is matched by mobile number within the shop (their own
+ * customer row, whether it was made with a real email or the phone's placeholder address); a new one is filed under the
+ * placeholder address, so the email-unique index also keeps two checkouts at once from making two customers.
+ * Returns null when the phone isn't a Bangladeshi mobile number.
+ */
+export async function findOrCreateByPhone(
+  shopId: string,
+  input: { phone: string; name?: string | null; email?: string | null },
+  conn: Conn,
+) {
+  const phone = bdMobile(input.phone)
+  if (!phone) return null
+  const placeholder = placeholderEmail(phone)
+  const [found] = await conn
+    .select()
+    .from(customers)
+    .where(and(eq(customers.shopId, shopId), or(eq(customers.phone, phone), eq(customers.email, placeholder))))
+    .orderBy(asc(customers.createdAt))
+    .limit(1)
+  if (found) return found
+  return findOrCreateByEmail(shopId, { email: placeholder, name: input.name ?? null, phone }, conn)
 }

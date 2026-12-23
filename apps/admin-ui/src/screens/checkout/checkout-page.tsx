@@ -1,6 +1,7 @@
 // Hosted checkout: any storefront (Next, Astro, …) creates a cart through the Storefront API and redirects
 // here. Buyer gives contact + shipping address, picks a shipping rate and a payment method; after placing
 // the order the same URL shows the confirmation (with payment instructions for manual methods).
+import { isPlaceholderEmail } from '@shopnex/customers/phone'
 import { Fragment, type ReactNode } from 'react'
 import { AddressLines, PickupPointLines } from '@/components/admin/address'
 import { Button } from '@/components/ui/button'
@@ -153,7 +154,9 @@ function Confirmation({
                 : say('confirmation.cancelled')
               : awaitingPayment && offsite
                 ? say('confirmation.reserved', { total: money(order.totalCents) })
-                : say('confirmation.confirmed', { email: order.email })}
+                : isPlaceholderEmail(order.email)
+                  ? say('confirmation.confirmedPhone', { phone: order.phone ?? '' })
+                  : say('confirmation.confirmed', { email: order.email })}
           </p>
         </div>
 

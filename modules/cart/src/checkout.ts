@@ -2,7 +2,8 @@
 // Manual payment methods leave the order `pending` (financially) until staff mark it as paid; a payments app
 // method (Stripe…) also starts a payment session, and the buyer is sent to its paymentUrl to pay.
 import { variantService } from '@shopnex/catalog'
-import { eq, inArray } from 'drizzle-orm'
+import { createHash } from 'node:crypto'
+import { and, eq, gt, inArray, isNull, sql } from 'drizzle-orm'
 import { all, type Conn } from '@shopnex/db'
 import { customFieldService } from '@shopnex/custom-fields'
 import { orderService } from '@shopnex/orders'
@@ -19,9 +20,18 @@ import { shops, type CheckoutFieldRule } from '@shopnex/core/schema'
 import { products } from '@shopnex/catalog/schema'
 import { checkoutCredit, type CheckoutCredit } from './cart.hooks'
 import { type MailingAddress, orders } from '@shopnex/orders/schema'
+import { customerService } from '@shopnex/customers'
+import { bdMobile, placeholderEmail } from '@shopnex/customers/phone'
+import { carts } from './cart.schema'
+import { bdAddressFields, checkBdAddress } from './bd/geo'
+import * as zoneService from './shipping-zones'
 
 export type CheckoutInput = {
-  email: string
+  /**
+   * SoftoChain: optional when the order ships to Bangladesh, where the buyer's mobile number is the contact (orders
+   * without an email get a placeholder address that is never mailed). Required for other countries.
+   */
+  email?: string | null
   name?: string
   phone?: string
   shippingAddress?: MailingAddress
@@ -37,6 +47,8 @@ export type CheckoutInput = {
   note?: string
   /** A gift card code: pays what it can of the order (see checkoutCredit) */
   giftCardCode?: string
+  /** SoftoChain: place it even though the same contact ordered the same items minutes ago (DUPLICATE_ORDER) */
+  allowDuplicate?: boolean
 }
 
 type AddressFields = {
@@ -50,6 +62,7 @@ type AddressFields = {
   countryCode: string
   zip?: string
   phone?: string
+  bd?: { divisionId: string; districtId: string; thanaId?: string | null; area?: string | null } | null
 }
 
 // Form/API input → stored MailingAddress (blank optional fields become null)
@@ -66,7 +79,97 @@ export function toMailingAddress(a: AddressFields): MailingAddress {
     countryCode: a.countryCode.toUpperCase(),
     zip: opt(a.zip),
     phone: opt(a.phone),
+    ...(a.bd
+      ? {
+          bd: {
+            divisionId: a.bd.divisionId,
+            districtId: a.bd.districtId,
+            thanaId: a.bd.thanaId || null,
+            area: a.bd.area?.trim() || null,
+          },
+        }
+      : {}),
   }
+}
+
+// ——— SoftoChain: phone-first contact for Bangladesh ———
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
+export type BuyerContact = {
+  /** What the order and customer are stored with: the buyer's email, or the placeholder for their phone */
+  email: string
+  /** 01XXXXXXXXX when the buyer gave a Bangladeshi mobile number */
+  phone: string | null
+  /** No real email: the customer is found by phone and no email is ever sent */
+  phoneOnly: boolean
+}
+
+/**
+ * Who the buyer is and how to reach them. Shipping to Bangladesh, a valid mobile number (01XXXXXXXXX, from the buyer
+ * or the address) is required and email is optional. Elsewhere email is required, as before. Without any address,
+ * either works.
+ */
+export function buyerContact(input: {
+  email?: string | null
+  phone?: string | null
+  shippingAddress?: { countryCode: string; phone?: string | null } | null
+}): BuyerContact {
+  const email = input.email?.trim().toLowerCase() || null
+  if (email && !EMAIL.test(email)) throw new CartError('INVALID_EMAIL', 'Enter a valid email address', { field: 'email' })
+  const rawPhone = input.phone?.trim() || input.shippingAddress?.phone?.trim() || null
+  const phone = rawPhone ? bdMobile(rawPhone) : null
+  const country = input.shippingAddress?.countryCode.toUpperCase() ?? null
+  if (country === 'BD' || (!country && !email)) {
+    if (!rawPhone) {
+      throw new CartError(
+        'CONTACT_REQUIRED',
+        country ? 'Enter your mobile number' : 'Enter your mobile number or email',
+        { field: 'phone' },
+      )
+    }
+    if (!phone) {
+      throw new CartError('INVALID_PHONE', 'Enter a valid Bangladeshi mobile number (01XXXXXXXXX)', { field: 'phone' })
+    }
+  } else if (!email) {
+    throw new CartError('CONTACT_REQUIRED', 'Enter your email', { field: 'email' })
+  }
+  return { email: email ?? placeholderEmail(phone!), phone, phoneOnly: !email }
+}
+
+/**
+ * A Bangladeshi address picked from the dataset: the ids must belong together, and the plain fields (province =
+ * division, city = district, zip = the area's postcode) are filled from them so couriers and emails can read it.
+ * Other addresses pass through.
+ */
+export function normalizeAddress(address: MailingAddress | undefined): MailingAddress | undefined {
+  if (!address) return address
+  const phone = address.phone ? (bdMobile(address.phone) ?? address.phone) : null
+  if (address.countryCode.toUpperCase() !== 'BD' || !address.bd) return { ...address, phone }
+  const problem = checkBdAddress(address.bd)
+  if (problem) throw new CartError('INVALID_ADDRESS', problem.message, { field: problem.field })
+  const fields = bdAddressFields(address.bd)
+  return {
+    ...address,
+    phone,
+    countryCode: 'BD',
+    province: fields.province,
+    city: fields.city ?? address.city,
+    address2: address.address2 ?? fields.address2,
+    zip: address.zip ?? fields.zip,
+  }
+}
+
+const DUPLICATE_WINDOW_MS = 10 * 60_000
+
+/** Same contact + same items (order-independent) = same fingerprint */
+export function orderFingerprint(shopId: string, contact: BuyerContact, items: { variantId: string; quantity: number }[]) {
+  const who = contact.phone ?? contact.email
+  const what = items
+    .map((i) => `${i.variantId}:${i.quantity}`)
+    .sort()
+    .join(',')
+  return createHash('sha256').update(`${shopId}\n${who}\n${what}`).digest('hex')
 }
 
 /** Where the cart ships to, as far as the buyer has said. Carrier services need at least the country. */
@@ -77,6 +180,8 @@ export type QuoteAddress = {
   zip?: string | null
   address1?: string | null
   address2?: string | null
+  /** SoftoChain: the Bangladeshi district/thana picked, for shipping zones */
+  bd?: { districtId?: string | null; thanaId?: string | null } | null
 }
 
 // What a carrier service is told about the cart and where it goes (and, when the order is placed, the point chosen)
@@ -114,7 +219,9 @@ export async function options(
   conn: Conn,
   quote?: { cart: CartView; address?: QuoteAddress },
 ) {
-  const [rates, methods, carrierServices, carrierRates, fields] = await all(conn, [
+  const bdDestination =
+    quote?.address?.countryCode?.toUpperCase() === 'BD' && quote.address.bd ? quote.address.bd : null
+  const [rates, methods, carrierServices, carrierRates, fields, zoneQuote] = await all(conn, [
     () => listShippingRates(shopId, { activeOnly: true }, conn),
     () => paymentMethodService.list(shopId, { activeOnly: true }, conn),
     () => carrierService.list(shopId, { usableOnly: true }, conn),
@@ -123,16 +230,37 @@ export async function options(
         ? carrierService.quote(shopId, quoteInput(quote.cart, quote.address), conn)
         : Promise.resolve([]),
     () => checkoutFields(shopId, conn),
+    async () =>
+      bdDestination && quote
+        ? zoneService.quote(shopId, bdDestination, { subtotalCents, lines: quote.cart.lines }, conn)
+        : Promise.resolve(null),
   ])
   return {
     // Which of the buyer's optional fields the checkout shows, and which it needs (Settings → General)
     fields,
     // Carrier services quote once the buyer's address is known: the checkout asks again as they type it
     liveRates: carrierServices.length > 0,
-    // When a carrier app prices the cart, only its rates are on offer. Otherwise (no carrier, no address yet, or the
-    // carrier can't price this cart or destination) the shop's own flat rates are.
+    // SoftoChain: the zone's delivery estimate and how far the cart is from free shipping, for the BD address picked
+    shippingNote:
+      carrierRates.length === 0 && zoneQuote
+        ? { estimate: zoneQuote.estimate, freeShippingGapCents: zoneQuote.freeShippingGapCents }
+        : null,
+    // When a carrier app prices the cart, only its rates are on offer. Otherwise a shipping zone that covers the BD
+    // address picked (SoftoChain), and otherwise (no address yet, nothing covers it) the shop's own flat rates are.
     shippingRates:
-      carrierRates.length > 0
+      carrierRates.length === 0 && zoneQuote
+        ? [
+            {
+              id: zoneService.zoneRateId(zoneQuote.zoneId),
+              title: zoneQuote.name,
+              priceCents: zoneQuote.priceCents,
+              freeAboveCents: null as number | null,
+              description: zoneQuote.estimate,
+              carrier: null as string | null,
+              pickupPoint: false,
+            },
+          ]
+        : carrierRates.length > 0
         ? carrierRates.map((r) => ({
             id: r.id,
             title: r.title,
@@ -352,7 +480,11 @@ export async function complete(shopId: string, token: string, input: CheckoutInp
 // One transaction: lock cart → create order (prices snapshotted, stock reserved) → mark cart completed.
 // Idempotent: completing an already-completed cart returns the same order instead of creating another.
 // A shop without shipping rates charges no shipping; a shop with payment methods requires one.
-async function placeOrder(shopId: string, token: string, input: CheckoutInput, conn: Conn) {
+async function placeOrder(shopId: string, token: string, rawInput: CheckoutInput, conn: Conn) {
+  // SoftoChain: the contact and a BD address are checked before anything else, so a bad number fails fast
+  const shippingAddress = normalizeAddress(rawInput.shippingAddress)
+  const input = { ...rawInput, shippingAddress }
+  const contact = buyerContact(input)
   // The rule of `options` applies here too: when a carrier app prices the cart only its rates are on offer, and the
   // price is its answer now (asked again here, outside the transaction since it calls another server), whatever the
   // browser showed
@@ -375,7 +507,7 @@ async function placeOrder(shopId: string, token: string, input: CheckoutInput, c
           throw new CartError('PICKUP_POINT_REQUIRED', 'Choose a pickup point from the list for this shipping method')
       }
     }
-    if (!carrierRate && chose && carrierService.isCarrierRateId(chose)) {
+    if (!carrierRate && chose && carrierService.isCarrierRateId(chose) && !zoneService.isZoneRateId(chose)) {
       throw new CartError(
         'INVALID_SHIPPING_RATE',
         input.shippingAddress
@@ -403,6 +535,34 @@ async function placeOrder(shopId: string, token: string, input: CheckoutInput, c
 
     const items = await cartService.lineInputs(tx, cart.id)
     if (items.length === 0) throw new CartError('EMPTY_CART', 'Cart is empty')
+
+    // SoftoChain duplicate-order protection: the same contact ordering the same items again within minutes (a double
+    // tap, a reload, a second tab: each has its own cart) is refused unless the buyer confirms. The advisory lock makes
+    // two simultaneous attempts queue, so the second one sees the first.
+    const fingerprint = orderFingerprint(shopId, contact, items)
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${fingerprint}))`)
+    if (!input.allowDuplicate) {
+      const [dup] = await tx
+        .select({ orderNumber: orders.orderNumber })
+        .from(carts)
+        .innerJoin(orders, eq(orders.id, carts.orderId))
+        .where(
+          and(
+            eq(carts.shopId, shopId),
+            eq(carts.checkoutFingerprint, fingerprint),
+            gt(carts.completedAt, new Date(Date.now() - DUPLICATE_WINDOW_MS)),
+            isNull(orders.cancelledAt),
+          ),
+        )
+        .limit(1)
+      if (dup) {
+        throw new CartError(
+          'DUPLICATE_ORDER',
+          `You placed this same order a few minutes ago (#${dup.orderNumber}). Place it again?`,
+          { orderNumber: dup.orderNumber },
+        )
+      }
+    }
 
     // A product may have been unpublished (from this channel) or archived since it was added
     const sellable = new Set(
@@ -445,9 +605,32 @@ async function placeOrder(shopId: string, token: string, input: CheckoutInput, c
       () => listShippingRates(shopId, { activeOnly: true }, tx),
       () => paymentMethodService.list(shopId, { activeOnly: true }, tx),
     ])
+    // SoftoChain: a zone covering the BD address prices the order (after carrier apps, before flat rates); the price
+    // is worked out again here from the zone, whatever the browser showed
+    let zoneRate: { name: string; id: string; priceCents: number; freeAboveCents: null } | null = null
+    if (!carrierRate && input.shippingAddress?.countryCode.toUpperCase() === 'BD' && input.shippingAddress.bd) {
+      const view = await cartService.view(cart, tx)
+      const zone = await zoneService.quote(
+        shopId,
+        input.shippingAddress.bd,
+        { subtotalCents: view.subtotalCents, lines: items },
+        tx,
+      )
+      if (zone) {
+        zoneRate = { name: zone.name, id: zoneService.zoneRateId(zone.zoneId), priceCents: zone.priceCents, freeAboveCents: null }
+      }
+    }
+    if (chose && zoneService.isZoneRateId(chose) && zoneRate?.id !== chose) {
+      throw new CartError('INVALID_SHIPPING_RATE', 'Choose an available shipping method')
+    }
+    if (zoneRate && chose && chose !== zoneRate.id) {
+      throw new CartError('INVALID_SHIPPING_RATE', 'Choose an available shipping method')
+    }
     const rate = carrierRate
       ? { name: carrierRate.title, id: carrierRate.id, priceCents: carrierRate.priceCents, freeAboveCents: null }
-      : input.shippingRateId
+      : zoneRate
+        ? zoneRate
+        : input.shippingRateId
         ? rates.find((r) => r.id === input.shippingRateId)
         : rates[0]
     if (input.shippingRateId && !rate)
@@ -461,12 +644,17 @@ async function placeOrder(shopId: string, token: string, input: CheckoutInput, c
     if (input.paymentMethodId && !method)
       throw new CartError('INVALID_PAYMENT_METHOD', 'Choose an available payment method')
 
+    // A phone-only buyer is found by their number (guest orders by phone share one customer)
+    const phoneCustomer = contact.phoneOnly
+      ? await customerService.findOrCreateByPhone(shopId, { phone: contact.phone!, name: input.name ?? null }, tx)
+      : null
     const order = await orderService.create(
       shopId,
       {
-        email: input.email,
+        ...(phoneCustomer ? { customerId: phoneCustomer.id } : {}),
+        email: contact.email,
         name: input.name,
-        phone: input.phone,
+        phone: contact.phone ?? input.phone,
         shippingAddress: input.shippingAddress,
         note: input.note,
         items,
@@ -505,7 +693,7 @@ async function placeOrder(shopId: string, token: string, input: CheckoutInput, c
       })
       if (spend.error) throw new CartError('GIFT_CARD_NOT_APPLICABLE', spend.error)
     }
-    await cartService.markCompleted(tx, cart.id, order)
+    await cartService.markCompleted(tx, cart.id, order, fingerprint)
     return {
       orderId: order.id,
       orderNumber: order.orderNumber,

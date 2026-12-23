@@ -5,7 +5,7 @@ import { carrierService, cartService, checkoutService } from '@shopnex/cart'
 import { publicationService } from '@shopnex/channels'
 import { collectionService, productService } from '@shopnex/catalog'
 import { menuService, pageService } from '@shopnex/content'
-import { accountService } from '@shopnex/customers'
+import { accountService, phoneLoginService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
 import { languageService } from '@shopnex/languages'
 import { accountMailer, sendLoginCode } from '@shopnex/email'
@@ -307,6 +307,16 @@ export const storefrontRouter = storefront.router({
       if (created) await accountMailer(context.shop.id, db, languageOf(context)).welcome(customer)
       return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
     }),
+    requestPhoneCode: storefront.customer.requestPhoneCode.handler(async ({ input, context }) => {
+      await phoneLoginService.requestPhoneCode(context.shop.id, input.phone, db, { ip: clientIp(context.headers) })
+      return { success: true as const }
+    }),
+    signInWithPhone: storefront.customer.signInWithPhone.handler(async ({ input, context }) => {
+      const { token, customer } = await phoneLoginService.verifyPhoneCode(context.shop.id, input.phone, input.code, db, {
+        ip: clientIp(context.headers),
+      })
+      return { token, customer: toCustomer(customer, await fieldsView(context.shop.id, 'customer')) }
+    }),
     register: storefront.customer.register.handler(async ({ input, context }) => {
       const shopId = context.shop.id
       await accountService.register(shopId, input, accountMailer(shopId, db, languageOf(context)), db, {
@@ -399,6 +409,7 @@ export const storefrontRouter = storefront.router({
             city: input.city,
             zip: input.zip,
             address1: input.address1,
+            bd: input.districtId || input.thanaId ? { districtId: input.districtId, thanaId: input.thanaId } : null,
           }
         : undefined
       const [options, cost] = await Promise.all([
@@ -432,6 +443,13 @@ export const storefrontRouter = storefront.router({
         })),
         paymentMethods: options.paymentMethods,
         fields: options.fields,
+        shippingNote: options.shippingNote && {
+          estimate: options.shippingNote.estimate,
+          freeShippingGap:
+            options.shippingNote.freeShippingGapCents == null
+              ? null
+              : money(options.shippingNote.freeShippingGapCents, cart.currency),
+        },
       }
     }),
     pickupPoints: storefront.checkout.pickupPoints.handler(async ({ input, context }) => {

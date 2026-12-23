@@ -77,6 +77,7 @@ export const router = {
     email: tagged('Admin · Email').router(emailModule.router.email),
     notifications: tagged('Admin · Email').router(emailModule.router.notifications),
     shippingRates: tagged('Admin · Shipping').router(cartModule.router.shippingRates),
+    shippingZones: tagged('Admin · Shipping').router(cartModule.router.shippingZones),
     carrierServices: tagged('Admin · Shipping').router(cartModule.router.carrierServices),
     carrierServicesApp: tagged('Admin · Carrier apps').router(cartModule.router.carrierServicesApp),
     paymentMethods: tagged('Admin · Payments').router(paymentsModule.router.paymentMethods),
