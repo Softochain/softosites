@@ -1,14 +1,14 @@
-# SoftoSites pricing (set 2026-12-23)
+# SoftoSites pricing (set 2026-12-23, revised 2026-12-24)
 
 Three plans, BDT, paid by bKash / Nagad / Rocket / Upay through PiPra. Every plan: **0% transaction fee, unlimited
 orders**, the AI site builder, ad landing pages, BD couriers (Pathao, Steadfast, RedX) and COD + mobile-wallet checkout.
 
 |                           | **Business Site**            | **Online Store**              | **Store Pro**                   |
 | ------------------------- | ---------------------------- | ----------------------------- | ------------------------------- |
-| Monthly                   | ৳499                         | ৳1,199                        | ৳2,499                          |
-| 3 months                  | ৳1,349 (save 10%)            | ৳3,249 (save 10%)             | ৳6,749 (save 10%)               |
-| Yearly                    | ৳4,788 (= ৳399/mo, save 20%) | ৳10,788 (= ৳899/mo, save 25%) | ৳23,988 (= ৳1,999/mo, save 20%) |
-| Storage                   | **5 GB**                     | 25 GB                         | 100 GB                          |
+| Monthly                   | ৳499                         | ৳999                          | ৳1,499                          |
+| 3 months                  | ৳1,349 (save 10%)            | ৳2,699 (save 10%)             | ৳4,049 (save 10%)               |
+| Yearly                    | ৳4,788 (= ৳399/mo, save 20%) | ৳9,588 (= ৳799/mo, save 20%)  | ৳14,388 (= ৳1,199/mo, save 20%) |
+| Storage                   | **5 GB**                     | 10 GB                         | 15 GB                           |
 | Products                  | 500                          | 5,000                         | Unlimited                       |
 | Orders / transaction fee  | Unlimited / 0%               | Unlimited / 0%                | Unlimited / 0%                  |
 | Staff accounts            | 3                            | 10                            | 25                              |
@@ -19,6 +19,10 @@ orders**, the AI site builder, ad landing pages, BD couriers (Pathao, Steadfast,
 | Support                   | Chat & email                 | Chat & email                  | Priority                        |
 
 Free preview (trial, 24 h): 20 products, 1 staff, no custom domain, 500 MB, 2 landing pages, 5 builds / 20 edits.
+
+**Revision 2026-12-24 (owner decision):** Online Store ৳999/mo · ৳2,699/3 mo · ৳9,588/yr with 10 GB; Store Pro
+৳1,499/mo · ৳4,049/3 mo · ৳14,388/yr with 15 GB. Other limits unchanged. The competitor notes below were written for the
+earlier ৳1,199 / ৳2,499 prices; the new prices are lower still.
 
 ## Why these numbers (competitors read 2026-12-23, USD at 124.975 BDT, Wise mid-market)
 
@@ -34,8 +38,7 @@ higher, Stripe/PayPal only.
 
 **POS:** included in Online Store (1 outlet) and Store Pro (unlimited). BitCommerz SME has no built-in POS, so
 including it in the mid plan is the clearest single win against the most-shopped tier; one outlet keeps the cost
-small and gives multi-outlet shops a reason to move to Pro. The POS app is still being built: the pricing page must
-say "POS — coming soon" until it ships.
+small and gives multi-outlet shops a reason to move to Pro. The POS app shipped in apps/pos (2026-12-23).
 
 **Ladder vs hosting:** Hosting Starter ৳2,628/yr, Pro ৳4,788/yr, Turbo ৳11,880/yr. Business Site yearly = Hosting
 Pro yearly: same price, but the site is built and managed for the customer. Online Store sits just under Turbo.

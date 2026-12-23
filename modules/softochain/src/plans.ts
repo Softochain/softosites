@@ -1,5 +1,5 @@
-// Plan limits (A3). Set with the prices on 2026-12-23 (docs/softochain/PRICING.md): Business Site ৳499/mo, Online Store
-// ৳1,199/mo, Store Pro ৳2,499/mo. Override them without a code change with SOFTOCHAIN_PLAN_LIMITS, a JSON object like
+// Plan limits (A3). Set with the prices on 2026-12-24 (docs/softochain/PRICING.md): Business Site ৳499/mo (5 GB), Online
+// Store ৳999/mo (10 GB), Store Pro ৳1,499/mo (15 GB). Override them without a code change with SOFTOCHAIN_PLAN_LIMITS, a JSON object like
 //   {"store":{"products":1000},"trial":{"aiEditsPerDay":30}}
 // A limit of null means unlimited. `pos` is a plan feature (true: included), e.g. {"business":{"pos":true,"posOutlets":1}};
 // POS counts as off while posOutlets is 0 (posOf). A shop with no softochain row has no limits at all.
@@ -59,26 +59,26 @@ export const DEFAULT_LIMITS: Record<LimitKey, Limits> = {
     pos: false,
     posOutlets: 0,
   },
-  // Online Store ৳1,199/mo · ৳3,249/3 mo · ৳10,788/yr
+  // Online Store ৳999/mo · ৳2,699/3 mo · ৳9,588/yr
   store: {
     products: 5000,
     staff: 10,
     domains: 2,
     aiBuildsPerDay: 20,
     aiEditsPerDay: 200,
-    storageMb: 25 * GB,
+    storageMb: 10 * GB,
     landingPages: 50,
     pos: true,
     posOutlets: 1,
   },
-  // Store Pro ৳2,499/mo · ৳6,749/3 mo · ৳23,988/yr
+  // Store Pro ৳1,499/mo · ৳4,049/3 mo · ৳14,388/yr
   store_pro: {
     products: null,
     staff: 25,
     domains: 5,
     aiBuildsPerDay: 50,
     aiEditsPerDay: 500,
-    storageMb: 100 * GB,
+    storageMb: 15 * GB,
     landingPages: null,
     pos: true,
     posOutlets: null,

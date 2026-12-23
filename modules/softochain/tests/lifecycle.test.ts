@@ -320,6 +320,8 @@ describe('A3 plan limits', () => {
     assert.ok(sc.limitsFor('business').products! < sc.limitsFor('store').products!)
     assert.equal(sc.limitsFor('store_pro').products, null) // Store Pro: unlimited products
     assert.equal(sc.limitsFor('business').storageMb, 5 * 1024) // the basic plan includes 5 GB
+    assert.equal(sc.limitsFor('store').storageMb, 10 * 1024) // Online Store 10 GB (2026-12-24)
+    assert.equal(sc.limitsFor('store_pro').storageMb, 15 * 1024) // Store Pro 15 GB (2026-12-24)
     assert.ok(sc.limitsFor('business').storageMb! < sc.limitsFor('store').storageMb!)
     assert.ok(sc.limitsFor('store').storageMb! < sc.limitsFor('store_pro').storageMb!)
     assert.equal(sc.limitsFor('business').posOutlets, 0)
