@@ -104,9 +104,14 @@ export async function addToCart(merchandiseId: string, quantity = 1) {
     }
   }
   // For analytics (SoftoChain tracking, docs/softochain/TRACKING-EVENTS.md): which line was added, after it was
-  const line = $cart.get()?.lines.find((l) => l.merchandise.id === merchandiseId)
-  if (typeof document !== 'undefined') {
-    document.dispatchEvent(new CustomEvent('shopnex:cart-add', { detail: { merchandiseId, quantity, line, cart: $cart.get() } }))
+  // Tracking must never break add-to-cart: tolerate partial lines and environments without CustomEvent
+  try {
+    const line = $cart.get()?.lines?.find((l) => l?.merchandise?.id === merchandiseId)
+    if (typeof document !== 'undefined' && typeof CustomEvent === 'function') {
+      document.dispatchEvent(new CustomEvent('shopnex:cart-add', { detail: { merchandiseId, quantity, line, cart: $cart.get() } }))
+    }
+  } catch {
+    // ignore: analytics only
   }
   $cartOpen.set(true)
 }

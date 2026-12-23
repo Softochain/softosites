@@ -289,6 +289,34 @@ describe('Storefront SDK Cart Helpers', () => {
       assert.equal(storageStore['shopnex-cart'], 'new_cart_100')
     })
 
+    test('dispatches shopnex:cart-add with the added line for tracking', async () => {
+      const added = { id: 'line_9', merchandise: { id: 'merch_track' }, quantity: 3 }
+      fetchHandler = () => ({ status: 200, body: mockCart({ id: 'cart_track', lines: [added] }), ok: true })
+      const events: { type: string; detail: any }[] = []
+      ;(globalThis.document as any).dispatchEvent = (e: any) => {
+        events.push({ type: e.type, detail: e.detail })
+        return true
+      }
+
+      const { addToCart } = await getFreshCartModule()
+      await addToCart('merch_track', 3)
+
+      assert.equal(events.length, 1)
+      assert.equal(events[0].type, 'shopnex:cart-add')
+      assert.equal(events[0].detail.merchandiseId, 'merch_track')
+      assert.equal(events[0].detail.quantity, 3)
+      assert.deepEqual(events[0].detail.line, added)
+    })
+
+    test('a failing tracking listener never breaks addToCart', async () => {
+      ;(globalThis.document as any).dispatchEvent = () => {
+        throw new Error('listener blew up')
+      }
+      const { $cartOpen, addToCart } = await getFreshCartModule()
+      await addToCart('merch_abc')
+      assert.equal($cartOpen.get(), true)
+    })
+
     test('defaults quantity to 1 when omitted', async () => {
       const { addToCart } = await getFreshCartModule()
       await addToCart('merch_default')
