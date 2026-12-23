@@ -83,10 +83,13 @@ render() {
 
 take_lock() {
   is_dry && return 0
+  # A child script started by sync runs under its parent's lock: taking it again would wait on itself.
+  [ "${SOSN_LOCK_HELD:-}" = "$LOCK_FILE" ] && return 0
   command -v flock >/dev/null 2>&1 || { log "flock not found: running without a lock"; return 0; }
   mkdir -p "$(dirname "$LOCK_FILE")" 2>/dev/null || true
   exec 9>"$LOCK_FILE" || die "cannot open lock $LOCK_FILE"
   flock -w 120 9 || die "another softosites nginx script holds the lock"
+  export SOSN_LOCK_HELD="$LOCK_FILE"
 }
 
 nginx_test() { local -a c; read -r -a c <<<"$NGINX_TEST_CMD"; "${c[@]}" >&2; }

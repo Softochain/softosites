@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { DownloadIcon } from 'lucide-react'
-import { useState, type ReactNode } from 'react'
+import { useState, useSyncExternalStore, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { cn } from 'cn'
 import { useListParams } from '@/components/admin/list-params'
@@ -35,10 +35,17 @@ type Tab = (typeof TABS)[number]['key']
 
 const PAGE_SIZE = 50
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/
-const timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+const browserTimezone = () => Intl.DateTimeFormat().resolvedOptions().timeZone
+const noSubscribe = () => () => {}
+/**
+ * The browser's time zone. The server renders (and hydrates) with UTC, then the client switches to its own zone right
+ * after hydration, so the first client render matches the server HTML (React #418 otherwise: the server runs in UTC,
+ * the shop owner usually does not).
+ */
+const useTimezone = () => useSyncExternalStore(noSubscribe, browserTimezone, () => 'UTC')
 
 // en-CA formats as YYYY-MM-DD
-const todayHere = () => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date())
+const todayHere = (timezone: string) => new Intl.DateTimeFormat('en-CA', { timeZone: timezone }).format(new Date())
 function addDays(day: string, n: number) {
   const d = new Date(`${day}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + n)
@@ -48,8 +55,9 @@ function addDays(day: string, n: number) {
 /** The days the page shows: a preset ending today, or the custom from/to in the URL */
 function useRange() {
   const { filter, setFilter } = useListParams()
+  const timezone = useTimezone()
   const preset = PRESETS.find((p) => p.key === filter('range'))?.key ?? '30'
-  const today = todayHere()
+  const today = todayHere(timezone)
   const days = PRESETS.find((p) => p.key === preset)!.days
   let from = addDays(today, -(days - 1))
   let to = today
@@ -60,7 +68,7 @@ function useRange() {
     to = DAY_RE.test(t) ? t : today
     if (to < from) [from, to] = [to, from]
   }
-  return { preset, from, to, filter, setFilter }
+  return { preset, from, to, timezone, filter, setFilter }
 }
 
 /** Saves text as a file in the browser (with a BOM so spreadsheets read it as UTF-8) */
@@ -74,7 +82,7 @@ function saveCsv(csv: string, filename: string) {
 }
 
 export function Reports({ currency }: { currency: string }) {
-  const { preset, from, to, filter, setFilter } = useRange()
+  const { preset, from, to, timezone, filter, setFilter } = useRange()
   const tab: Tab = TABS.find((t) => t.key === filter('report'))?.key ?? 'day'
   const money = (cents: number) => formatMoney(Math.round(cents), currency)
   const range = { from, to, timezone }
