@@ -66,6 +66,10 @@ after(() => {
 describe('two-factor sign-in', () => {
   test('the plugin is on, named for SoftoSites, with the routes the admin uses', () => {
     assert.equal(TWO_FACTOR_ISSUER, 'SoftoSites')
+    // Google, ID-token and One Tap sign-ins ask for the code too (tests/two-factor-social.test.ts)
+    const ids = (auth.options.plugins ?? []).map((plugin) => plugin.id)
+    assert.ok(ids.indexOf('shopnex-two-factor-all-sign-ins') > ids.indexOf('two-factor'), ids.join(','))
+    assert.ok(ids.includes('two-factor'))
     for (const route of [
       'enableTwoFactor',
       'disableTwoFactor',
@@ -78,72 +82,90 @@ describe('two-factor sign-in', () => {
     }
   })
 
-  test('enable with the password, verify a code, then a password alone asks for the second step', { timeout: 60_000 }, async () => {
-    const email = 'two-factor@example.com'
-    const signedUp = await auth.api.signUpEmail({
-      body: { name: 'Tia Two', email, password: PASSWORD },
-      returnHeaders: true,
-    })
-    const userId = signedUp.response.user.id
-    let session = new Headers({ cookie: cookiesOf(signedUp.headers) })
+  test(
+    'enable with the password, verify a code, then a password alone asks for the second step',
+    { timeout: 60_000 },
+    async () => {
+      const email = 'two-factor@example.com'
+      const signedUp = await auth.api.signUpEmail({
+        body: { name: 'Tia Two', email, password: PASSWORD },
+        returnHeaders: true,
+      })
+      const userId = signedUp.response.user.id
+      let session = new Headers({ cookie: cookiesOf(signedUp.headers) })
 
-    // A wrong password does not start it
-    await assert.rejects(auth.api.enableTwoFactor({ body: { password: 'wrong-password-123' }, headers: session }))
+      // A wrong password does not start it
+      await assert.rejects(auth.api.enableTwoFactor({ body: { password: 'wrong-password-123' }, headers: session }))
 
-    const { totpURI, backupCodes } = await auth.api.enableTwoFactor({ body: { password: PASSWORD }, headers: session })
-    assert.equal(backupCodes.length, 10)
-    const uri = new URL(totpURI)
-    assert.equal(uri.protocol, 'otpauth:')
-    assert.equal(uri.searchParams.get('issuer'), 'SoftoSites')
-    // Not on until a code proves the authenticator has the secret
-    let [account] = await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId))
-    assert.notEqual(account!.on, true)
+      const { totpURI, backupCodes } = await auth.api.enableTwoFactor({
+        body: { password: PASSWORD },
+        headers: session,
+      })
+      assert.equal(backupCodes.length, 10)
+      const uri = new URL(totpURI)
+      assert.equal(uri.protocol, 'otpauth:')
+      assert.equal(uri.searchParams.get('issuer'), 'SoftoSites')
+      // Not on until a code proves the authenticator has the secret
+      let [account] = await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId))
+      assert.notEqual(account!.on, true)
 
-    const secret = secretOf(totpURI)
-    await assert.rejects(auth.api.verifyTOTP({ body: { code: '000000' === totp(secret) ? '111111' : '000000' }, headers: session }))
-    const enabled = await auth.api.verifyTOTP({ body: { code: totp(secret) }, headers: session, returnHeaders: true })
-    // Turning it on replaces the session with a verified one
-    session = new Headers({ cookie: cookiesOf(enabled.headers) })
-    ;[account] = await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId))
-    assert.equal(account!.on, true)
-    await settle()
-    assert.deepEqual(events.filter((e) => e.userId === userId).map((e) => e.action), ['two_factor.enabled'])
+      const secret = secretOf(totpURI)
+      await assert.rejects(
+        auth.api.verifyTOTP({ body: { code: '000000' === totp(secret) ? '111111' : '000000' }, headers: session }),
+      )
+      const enabled = await auth.api.verifyTOTP({ body: { code: totp(secret) }, headers: session, returnHeaders: true })
+      // Turning it on replaces the session with a verified one
+      session = new Headers({ cookie: cookiesOf(enabled.headers) })
+      ;[account] = await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId))
+      assert.equal(account!.on, true)
+      await settle()
+      assert.deepEqual(
+        events.filter((e) => e.userId === userId).map((e) => e.action),
+        ['two_factor.enabled'],
+      )
 
-    // The password is no longer enough
-    const signIn = await auth.api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
-    const answer = signIn.response as { twoFactorRedirect?: boolean; token?: string }
-    assert.equal(answer.twoFactorRedirect, true)
-    assert.equal(answer.token, undefined)
+      // The password is no longer enough
+      const signIn = await auth.api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
+      const answer = signIn.response as { twoFactorRedirect?: boolean; token?: string }
+      assert.equal(answer.twoFactorRedirect, true)
+      assert.equal(answer.token, undefined)
 
-    // The second step: a code from the app finishes the sign-in
-    const pending = new Headers({ cookie: cookiesOf(signIn.headers) })
-    const verified = await auth.api.verifyTOTP({ body: { code: totp(secret) }, headers: pending, returnHeaders: true })
-    assert.equal((verified.response as { user?: { id: string } }).user?.id, userId)
-    assert.match(cookiesOf(verified.headers), /session_token=/)
+      // The second step: a code from the app finishes the sign-in
+      const pending = new Headers({ cookie: cookiesOf(signIn.headers) })
+      const verified = await auth.api.verifyTOTP({
+        body: { code: totp(secret) },
+        headers: pending,
+        returnHeaders: true,
+      })
+      assert.equal((verified.response as { user?: { id: string } }).user?.id, userId)
+      assert.match(cookiesOf(verified.headers), /session_token=/)
 
-    // Or a recovery code, once each
-    const again = await auth.api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
-    const pendingAgain = new Headers({ cookie: cookiesOf(again.headers) })
-    const recovered = await auth.api.verifyBackupCode({ body: { code: backupCodes[0]! }, headers: pendingAgain })
-    assert.equal((recovered as { user?: { id: string } }).user?.id, userId)
-    const third = await auth.api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
-    await assert.rejects(
-      auth.api.verifyBackupCode({ body: { code: backupCodes[0]! }, headers: new Headers({ cookie: cookiesOf(third.headers) }) }),
-    )
+      // Or a recovery code, once each
+      const again = await auth.api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
+      const pendingAgain = new Headers({ cookie: cookiesOf(again.headers) })
+      const recovered = await auth.api.verifyBackupCode({ body: { code: backupCodes[0]! }, headers: pendingAgain })
+      assert.equal((recovered as { user?: { id: string } }).user?.id, userId)
+      const third = await auth.api.signInEmail({ body: { email, password: PASSWORD }, returnHeaders: true })
+      await assert.rejects(
+        auth.api.verifyBackupCode({
+          body: { code: backupCodes[0]! },
+          headers: new Headers({ cookie: cookiesOf(third.headers) }),
+        }),
+      )
 
-    // New recovery codes, then off again with the password: both are security events
-    const fresh = await auth.api.generateBackupCodes({ body: { password: PASSWORD }, headers: session })
-    assert.equal(fresh.backupCodes.length, 10)
-    await auth.api.disableTwoFactor({ body: { password: PASSWORD }, headers: session })
-    ;[account] = await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId))
-    assert.equal(account!.on, false)
-    await settle()
-    assert.deepEqual(events.filter((e) => e.userId === userId).map((e) => e.action), [
-      'two_factor.enabled',
-      'two_factor.recovery_codes_regenerated',
-      'two_factor.disabled',
-    ])
-    const plain = await auth.api.signInEmail({ body: { email, password: PASSWORD } })
-    assert.equal((plain as { twoFactorRedirect?: boolean }).twoFactorRedirect, undefined)
-  })
+      // New recovery codes, then off again with the password: both are security events
+      const fresh = await auth.api.generateBackupCodes({ body: { password: PASSWORD }, headers: session })
+      assert.equal(fresh.backupCodes.length, 10)
+      await auth.api.disableTwoFactor({ body: { password: PASSWORD }, headers: session })
+      ;[account] = await db.select({ on: user.twoFactorEnabled }).from(user).where(eq(user.id, userId))
+      assert.equal(account!.on, false)
+      await settle()
+      assert.deepEqual(
+        events.filter((e) => e.userId === userId).map((e) => e.action),
+        ['two_factor.enabled', 'two_factor.recovery_codes_regenerated', 'two_factor.disabled'],
+      )
+      const plain = await auth.api.signInEmail({ body: { email, password: PASSWORD } })
+      assert.equal((plain as { twoFactorRedirect?: boolean }).twoFactorRedirect, undefined)
+    },
+  )
 })

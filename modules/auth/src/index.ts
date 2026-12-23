@@ -9,6 +9,7 @@ import { isMultiTenant, isOpenSignup, staffSecurityEvent, type StaffSecurityActi
 import type { SocialProvider } from './providers'
 import { account, session, twoFactor as twoFactorTable, verification } from './auth.schema'
 import { APIError, createAuthMiddleware, getOAuthState } from 'better-auth/api'
+import { twoFactorAllSignIns } from './two-factor-all-sign-ins'
 import { assertSignUpAllowed, assertSignUpMatchesIntent, createShopForNewAccount } from './sign-up-policy'
 import { INTENT_HEADER, INVITATION_HEADER, isSignInIntent, type SignInIntent } from './intent'
 import { SIGNUP_LIMIT_MESSAGE, checkSignupRate, clientIpHeaders } from './signup-limit'
@@ -175,8 +176,11 @@ export const auth = betterAuth({
     oneTap(),
     // Two-step sign-in for staff: an authenticator app (TOTP) and 10 single-use recovery codes. Asked after a password
     // sign-in (/sign-in/email answers { twoFactorRedirect: true } and no session until /two-factor/verify-totp or
-    // /two-factor/verify-backup-code). Enabling needs the password and a first code (verify-totp turns it on).
-    twoFactor({ issuer: TWO_FACTOR_ISSUER, backupCodeOptions: { amount: 10 } }),
+    // /two-factor/verify-backup-code). Enabling needs a first code (verify-totp turns it on) and the password when the
+    // account has one; a Google-only account has none, so it can still turn 2FA on (allowPasswordless).
+    twoFactor({ issuer: TWO_FACTOR_ISSUER, allowPasswordless: true, backupCodeOptions: { amount: 10 } }),
+    // ... and the same second step after Google (OAuth redirect, ID token, One Tap), which the plugin above skips
+    twoFactorAllSignIns(),
     // Staff only: customers are not users here (@shopnex/customers has their own codes and sessions), and there is no
     // bearer or emailOTP plugin, so no token or code a customer holds can become a staff session
     // Platform role on the user: 'superadmin' can access every shop (plus ban/impersonate users)

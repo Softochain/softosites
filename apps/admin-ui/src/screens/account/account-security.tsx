@@ -38,13 +38,20 @@ export function AccountSecurity() {
   const queryClient = useQueryClient()
   const me = useQuery(orpc.admin.staff.me.queryOptions())
   const enabled = me.data?.twoFactorEnabled ?? false
+  // A Google-only account has no password: then 2FA is turned on and off without one (the server checks the same)
+  const accounts = useQuery({
+    queryKey: ['auth', 'accounts'],
+    queryFn: async () => (await authClient.listAccounts()).data ?? null,
+  })
+  const hasPassword = accounts.data ? accounts.data.some((a) => a.providerId === 'credential') : true
   const [setup, setSetup] = useState<Setup | null>(null)
   const [codes, setCodes] = useState<string[] | null>(null)
   const [asking, setAsking] = useState<'enable' | 'disable' | 'regenerate' | null>(null)
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: orpc.admin.staff.key() })
 
-  async function withPassword(password: string) {
+  async function withPassword(typed: string) {
+    const password = hasPassword ? typed : undefined
     if (asking === 'enable') {
       const { data, error } = await authClient.twoFactor.enable({ password })
       if (error || !data || !('totpURI' in data)) return error?.message ?? 'Could not start the setup'
@@ -128,11 +135,16 @@ export function AccountSecurity() {
         }
         description={
           asking === 'disable'
-            ? 'Your password alone will sign you in again.'
+            ? hasPassword
+              ? 'Your password alone will sign you in again.'
+              : 'Signing in with Google will no longer ask for a code.'
             : asking === 'regenerate'
               ? 'The codes you have now stop working.'
-              : 'Enter your password to start.'
+              : hasPassword
+                ? 'Enter your password to start.'
+                : 'You sign in with Google, so no password is needed.'
         }
+        needsPassword={hasPassword}
         confirm={asking === 'disable' ? 'Turn off' : 'Continue'}
         destructive={asking === 'disable'}
         onSubmit={withPassword}
@@ -304,6 +316,7 @@ function PasswordDialog({
   description,
   confirm,
   destructive,
+  needsPassword = true,
   onSubmit,
   onClose,
 }: {
@@ -312,6 +325,8 @@ function PasswordDialog({
   description: string
   confirm: string
   destructive?: boolean
+  /** false for an account without a password (Google only): no password field */
+  needsPassword?: boolean
   /** Returns an error message, or null when done */
   onSubmit: (password: string) => Promise<string | null>
   onClose: () => void
@@ -345,18 +360,22 @@ function PasswordDialog({
             <DialogDescription>{description}</DialogDescription>
           </DialogHeader>
           <FieldGroup className="my-4">
-            <Field>
-              <FieldLabel htmlFor="confirm-password">Password</FieldLabel>
-              <Input
-                id="confirm-password"
-                name="password"
-                type="password"
-                autoComplete="current-password"
-                required
-                autoFocus
-              />
-              {error && <FieldDescription className="text-destructive">{error}</FieldDescription>}
-            </Field>
+            {needsPassword ? (
+              <Field>
+                <FieldLabel htmlFor="confirm-password">Password</FieldLabel>
+                <Input
+                  id="confirm-password"
+                  name="password"
+                  type="password"
+                  autoComplete="current-password"
+                  required
+                  autoFocus
+                />
+                {error && <FieldDescription className="text-destructive">{error}</FieldDescription>}
+              </Field>
+            ) : (
+              error && <FieldDescription className="text-destructive">{error}</FieldDescription>
+            )}
           </FieldGroup>
           <DialogFooter>
             <DialogClose render={<Button type="button" variant="ghost" />}>Cancel</DialogClose>

@@ -48,7 +48,15 @@ export function GoogleOneTap({
           onError: (ctx) => {
             toast.error(ctx.error.message || 'Could not sign in with Google')
           },
-          onSuccess: async () => {
+          onSuccess: async (ctx) => {
+            // Staff with two-step verification on: no session yet, the login page asks for the code first
+            if ((ctx.data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+              await navigate({
+                href: `/admin/login?step=two-factor&next=${encodeURIComponent(callbackURL)}`,
+                replace: true,
+              })
+              return
+            }
             clearAdminContext(router)
             await navigate({ href: callbackURL, replace: true })
             await router.invalidate()
