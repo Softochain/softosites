@@ -1,0 +1,109 @@
+{
+  "blog": {
+    "all_posts": "সব পোস্ট",
+    "back_to_blog": "ব্লগে ফিরে যান",
+    "by_author": "লিখেছেন {{ author }}",
+    "categories": "ক্যাটাগরি",
+    "newest_posts": "নতুন পোস্ট",
+    "no_posts": "এখানে এখনো কোনো পোস্ট নেই।",
+    "older_posts": "পুরোনো পোস্ট",
+    "read_more": "আরও পড়ুন",
+    "rss_feed": "RSS ফিড",
+    "tagged": "“{{ tag }}” ট্যাগ করা",
+    "tags": "ট্যাগ",
+    "title": "ব্লগ"
+  },
+  "cart": {
+    "acquisition_bag": "কেনাকাটার ব্যাগ",
+    "proceed_to_checkout": "চেকআউট করুন",
+    "shipping_and_taxes_are_calculated_at": "ডেলিভারি চার্জ ও ট্যাক্স চেকআউটে হিসাব করা হবে।",
+    "title_bag": "আপনার ব্যাগ",
+    "total": "মোট"
+  },
+  "collection": {
+    "all_products": "সব পণ্য",
+    "apply": "প্রয়োগ করুন",
+    "clear_all": "সব মুছুন",
+    "clear_filters": "ফিল্টার মুছুন",
+    "collection": "কালেকশন",
+    "collections": "কালেকশনসমূহ",
+    "filter_availability": "প্রাপ্যতা",
+    "filter_price": "দাম",
+    "filter_product_type": "পণ্যের ধরন",
+    "filter_tag": "ট্যাগ",
+    "filter_vendor": "ব্র্যান্ড",
+    "filters": "ফিল্টার",
+    "first_page": "প্রথম পাতা",
+    "grid": "গ্রিড",
+    "highest_price": "সর্বোচ্চ দাম",
+    "in_stock": "স্টকে আছে",
+    "list": "তালিকা",
+    "lowest_price": "সর্বনিম্ন দাম",
+    "next_page": "পরের পাতা",
+    "no_products_found": "কোনো পণ্য পাওয়া যায়নি",
+    "no_products_match_these_filters": "এই ফিল্টারের সাথে কোনো পণ্য মেলেনি",
+    "nothing_in_the_archive_yet": "আর্কাইভে এখনো কিছু নেই",
+    "on_this_page": "এই পাতায়",
+    "price_from": "{{ amount }} থেকে",
+    "price_up_to": "{{ amount }} পর্যন্ত",
+    "remove": "সরান",
+    "search_for_something": "কিছু খুঁজুন",
+    "search_the_archive": "আর্কাইভে খুঁজুন",
+    "see_all_products": "সব পণ্য দেখুন",
+    "sort": "সাজান",
+    "sort_alphabetical": "বর্ণানুক্রমে, A–Z",
+    "sort_featured": "বাছাই করা",
+    "sort_latest_arrivals": "নতুন এসেছে",
+    "sort_price_high_low": "দাম: বেশি থেকে কম",
+    "sort_price_low_high": "দাম: কম থেকে বেশি",
+    "the_archive": "আর্কাইভ",
+    "the_whole_archive": "পুরো আর্কাইভ →"
+  },
+  "error": {
+    "back_to_the_house": "হোমে ফিরে যান",
+    "error_404": "ত্রুটি ৪০৪",
+    "not_in_the_archive": "আর্কাইভে নেই",
+    "the_page_youre_looking_for_doesnt": "আপনি যে পাতাটি খুঁজছেন সেটি নেই অথবা সরিয়ে নেওয়া হয়েছে।"
+  },
+  "general": {
+    "account": "অ্যাকাউন্ট",
+    "archive": "আর্কাইভ",
+    "bag": "ব্যাগ",
+    "breadcrumb": "ব্রেডক্রাম্ব",
+    "home": "হোম",
+    "main_navigation": "প্রধান",
+    "no": "না",
+    "search": "খুঁজুন",
+    "yes": "হ্যাঁ"
+  },
+  "js": {
+    "cart": {
+      "adding": "যোগ হচ্ছে…",
+      "empty": "ব্যাগ খালি। আর্কাইভ থেকে কোনো পণ্য যোগ করুন, সেটি এখানে অপেক্ষা করবে।",
+      "not_enough_stock": "পর্যাপ্ত স্টক নেই",
+      "one_fewer": "একটি কমান",
+      "one_more": "আরেকটি যোগ করুন",
+      "remove": "সরান"
+    },
+    "product": {
+      "add_to_bag": "ব্যাগে যোগ করুন",
+      "available": "পাওয়া যাচ্ছে",
+      "sold_out": "স্টক শেষ",
+      "unavailable": "পাওয়া যাচ্ছে না"
+    }
+  },
+  "product": {
+    "add_to_bag": "ব্যাগে যোগ করুন",
+    "also_in_the_archive": "আর্কাইভে আরও আছে",
+    "availability": "প্রাপ্যতা",
+    "available": "পাওয়া যাচ্ছে",
+    "choose_options": "অপশন বেছে নিন",
+    "from": "শুরু",
+    "reference": "রেফারেন্স",
+    "sold_out": "স্টক শেষ",
+    "specifications": "স্পেসিফিকেশন",
+    "the_record": "বিবরণ",
+    "type": "ধরন",
+    "view_file": "ফাইল দেখুন"
+  }
+}

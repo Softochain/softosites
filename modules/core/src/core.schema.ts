@@ -19,6 +19,8 @@ export const user = pgTable('user', {
   banned: boolean('banned').default(false),
   banReason: text('ban_reason'),
   banExpires: timestamp('ban_expires'),
+  // two-factor plugin (SoftoChain WS-8): TOTP is on for this account once a code was verified
+  twoFactorEnabled: boolean('two_factor_enabled').default(false),
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 })
@@ -38,6 +40,8 @@ export const shops = pgTable('shops', {
   // The language of this shop's storefront, a BCP 47 tag (en, fr, pt-BR). It decides how prices and dates are formatted,
   // the page's lang attribute, and (as themes gain locale files) which text a theme shows. Default English.
   language: text('language').notNull().default('en'),
+  // SoftoChain: show prices with Bangla digits (৳১,২৫০) on the storefront when the language is Bangla. Off: ৳1,250.
+  banglaDigits: boolean('bangla_digits').notNull().default(false),
   // Where the storefront lives (e.g. https://shop.acme.com): checkout links back to it
   storefrontUrl: text('storefront_url'),
   // Homepage <title> and meta description (Shopify: Online store → Preferences); null = shop name, none

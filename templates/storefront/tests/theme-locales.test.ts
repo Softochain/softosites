@@ -81,5 +81,24 @@ for (const theme of themes) {
         }
       }
     })
+
+    test('speaks Bangla: bn.json has text for every key of the default language', () => {
+      assert.ok(others.includes('bn.json'), `${theme} has no bn.json`)
+      const bangla = locale(theme, 'bn.json')
+      assert.deepEqual(
+        Object.keys(english)
+          .filter((key) => !(key in bangla))
+          .sort(),
+        [],
+        'keys bn.json has no text for',
+      )
+      for (const [key, message] of Object.entries(bangla)) {
+        const forms = typeof message === 'string' ? [message] : Object.values(message)
+        assert.ok(
+          forms.every((m) => typeof m === 'string' && m.trim() !== ''),
+          `bn.json: ${key} is empty`,
+        )
+      }
+    })
   })
 }

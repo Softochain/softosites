@@ -29,7 +29,14 @@ export {
   updateShop,
   withStorefrontUrl,
 } from './shops'
-export { shopLimit, storefrontGate, type StorefrontRefusal } from './hooks'
+export {
+  shopLimit,
+  staffAccessChanged,
+  staffSecurityEvent,
+  storefrontGate,
+  type StaffSecurityAction,
+  type StorefrontRefusal,
+} from './hooks'
 export { getOpenInvitation, userExists } from './invitations'
 export { createShop, NEW_SHOP_NAME } from './provisioning'
 export * as staffService from './staff'

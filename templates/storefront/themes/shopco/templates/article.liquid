@@ -1,0 +1,37 @@
+{%- comment -%}
+  /blog/{handle}: one post (article.title, .content, .author, .published_at, .image, .tags) and the way back
+  to the blog (the content is sanitized HTML from ShopNex)
+{%- endcomment -%}
+<main class="mx-auto max-w-[1240px] px-4 xl:px-0">
+  <hr class="m-0 border-line" />
+  {% render 'breadcrumbs', parent: blog, current: article.title %}
+  <article class="mx-auto max-w-[760px] pt-4">
+    {%- if article.category %}
+      <a href="{{ article.category.url }}" class="mb-3 inline-block rounded-full bg-surface px-3.5 py-1.5 text-[14px] text-soft transition hover:text-ink">{{ article.category.title }}</a>
+    {%- endif %}
+    <h1 class="font-display m-0 mb-3 text-[32px] md:text-[48px]">{{ article.title }}</h1>
+    <p class="m-0 mb-8 text-[14px] text-soft md:text-[16px]">
+      <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+      {%- if article.author != blank %} · {{ 'blog.by_author' | t: author: article.author }}{% endif %}
+    </p>
+    {%- if article.image %}
+      <div class="mb-8 aspect-[3/2] overflow-hidden rounded-[20px] bg-surface">
+        <img src="{{ article.image | image_url: width: 1400 }}" alt="{{ article.image.alt | default: article.title }}" class="h-full w-full object-cover" />
+      </div>
+    {%- endif %}
+    <div class="rte">{{ article.content }}</div>
+    {%- if article.tags.size > 0 %}
+      <footer class="mt-10 border-t border-line pt-6">
+        <h2 class="m-0 mb-3 flex items-center gap-2 text-[16px] font-bold">{% render 'icon', name: 'tag', class: 'ico-sm' %} {{ 'blog.tags' | t }}</h2>
+        <ul class="m-0 flex list-none flex-wrap gap-2 p-0">
+          {%- for tag in article.tag_links %}
+            <li><a href="{{ tag.url }}" class="inline-block rounded-full bg-surface px-3.5 py-1.5 text-[14px] text-soft transition hover:text-ink">{{ tag.title }}</a></li>
+          {%- endfor %}
+        </ul>
+      </footer>
+    {%- endif %}
+    <p class="m-0 pt-10">
+      <a href="{{ blog.root_url }}" class="btn-line inline-flex items-center gap-2">{% render 'icon', name: 'arrow-left', class: 'ico-sm' %} {{ 'blog.back_to_blog' | t }}</a>
+    </p>
+  </article>
+</main>

@@ -43,8 +43,13 @@ export type StaffSession = Register extends { session: infer S }
 export interface Resolvers {
   /** The signed-in staff member of the request, or null */
   session(headers: Headers): Promise<StaffSession | null>
-  /** The shop that member acts on (their active one), or null when they are not a member of it */
-  adminShop(session: StaffSession): Promise<{ shop: Shop; role: ShopRole; superAdmin: boolean } | null>
+  /**
+   * The shop that member acts on (their active one), or null when they are not a member of it. `permissions`: the areas a
+   * plain member may open (null = all); left out when the resolver does not know, and a gate then looks them up itself.
+   */
+  adminShop(
+    session: StaffSession,
+  ): Promise<{ shop: Shop; role: ShopRole; superAdmin: boolean; permissions?: readonly string[] | null } | null>
   /** An API token or an app's access token (the bearer): its shop and token, or null when invalid or revoked */
   token(bearer: string): Promise<{ shop: Shop; token: ApiToken } | null>
   /** Whether a token's scopes allow what a route needs (write includes read) */
@@ -88,6 +93,12 @@ export interface RouteGateInfo {
   superAdmin?: boolean
   /** Called with an API token or an app's access token rather than a staff session */
   viaToken?: boolean
+  /** The signed-in staff member; null for a token (tokens are governed by their scopes) */
+  userId?: string | null
+  /** Their role in the shop (a super admin acts as owner); null for a token */
+  role?: ShopRole | null
+  /** The areas a plain member may open, when the resolver already knows them (null = all; undefined = not known) */
+  permissions?: readonly string[] | null
 }
 export type RouteGate = (info: RouteGateInfo) => Promise<void> | void
 const GATES = Symbol.for('shopnex.rpc.route-gates')
@@ -107,6 +118,46 @@ export async function checkRouteGates(
 }
 
 const READS = new Set(['GET', 'HEAD', 'OPTIONS'])
+
+/**
+ * Admin route listeners: told after an admin route that writes (not a read) succeeded, with who did it and what was
+ * sent. The audit log is one. A listener that throws is logged and ignored: it never fails the request.
+ */
+export interface AdminRouteEvent {
+  shopId: string
+  path: readonly string[]
+  method: string
+  /** The staff member; null for a token */
+  userId: string | null
+  superAdmin: boolean
+  viaToken: boolean
+  /** The API token or app token used, when it was one */
+  tokenId?: string | null
+  /** The input as the client sent it (before validation): a listener must pick what it keeps */
+  input: unknown
+  headers: Headers
+}
+export type AdminRouteListener = (event: AdminRouteEvent) => Promise<void> | void
+const LISTENERS = Symbol.for('shopnex.rpc.admin-route-listeners')
+const listeners = () =>
+  ((globalThis as Record<symbol, Map<string, AdminRouteListener> | undefined>)[LISTENERS] ??= new Map())
+
+/** Registered by name, so a dev server that loads the module twice still has one listener */
+export function addAdminRouteListener(name: string, listener: AdminRouteListener) {
+  listeners().set(name, listener)
+}
+
+/** Runs the listeners for a route that wrote; reads run none. Never throws. */
+export async function notifyAdminRoute(event: AdminRouteEvent) {
+  if (READS.has(event.method.toUpperCase())) return
+  for (const [name, listener] of listeners()) {
+    try {
+      await listener(event)
+    } catch (error) {
+      console.error(`admin route listener ${name} failed`, error)
+    }
+  }
+}
 
 /**
  * After an admin route that writes succeeded for a shop: its storefront pages may have changed (a product, the theme, a
@@ -168,12 +219,29 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
   }
 
   // Admin procedures: signed-in member of the active shop, or a super admin
-  const admin = authed.use(async ({ context, next, path, procedure }) => {
+  const admin = authed.use(async ({ context, next, path, procedure }, input) => {
     const tenant = await staffTenant(context)
     const method = methodOf(procedure)
-    await checkRouteGates(tenant.shop.id, path, { method, superAdmin: tenant.superAdmin, viaToken: false })
+    await checkRouteGates(tenant.shop.id, path, {
+      method,
+      superAdmin: tenant.superAdmin,
+      viaToken: false,
+      userId: context.user.id,
+      role: tenant.role,
+      ...(tenant.permissions !== undefined && { permissions: tenant.permissions }),
+    })
     const result = await next({ context: { shop: tenant.shop, role: tenant.role, superAdmin: tenant.superAdmin } })
     afterAdminRoute(tenant.shop.id, method)
+    await notifyAdminRoute({
+      shopId: tenant.shop.id,
+      path,
+      method,
+      userId: context.user.id,
+      superAdmin: tenant.superAdmin,
+      viaToken: false,
+      input,
+      headers: context.headers,
+    })
     return result
   })
 
@@ -191,9 +259,11 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
   // Admin API for apps: a staff session (same access as `admin`) or a bearer token, which only gets what
   // `scoped()` allows: an API token (sk_…) or an app's 1-hour access token (a JWT from /oauth/token). A bearer
   // header wins over the cookie.
-  const adminOrToken = pub.use(async ({ context, next, path, procedure }) => {
+  const adminOrToken = pub.use(async ({ context, next, path, procedure }, input) => {
     const bearer = context.headers.get('authorization')?.match(BEARER)?.[1]
     let caller: ApiCaller
+    // What the resolver said a plain member may open (gates only; not part of the route's context)
+    let permissions: readonly string[] | null | undefined
     if (bearer) {
       const resolved = await resolvers().token(bearer)
       if (!resolved) throw new ORPCError('UNAUTHORIZED', { message: 'Invalid or revoked API token' })
@@ -209,15 +279,30 @@ export function createProcedures(mapError: ErrorMapper = () => undefined) {
         superAdmin: tenant.superAdmin,
         userId: session.user.id,
       }
+      permissions = tenant.permissions
     }
     const method = methodOf(procedure)
     await checkRouteGates(caller.shop.id, path, {
       method,
       superAdmin: caller.superAdmin,
       viaToken: caller.token !== null,
+      userId: caller.userId,
+      role: caller.role,
+      ...(permissions !== undefined && { permissions }),
     })
     const result = await next({ context: caller })
     afterAdminRoute(caller.shop.id, method)
+    await notifyAdminRoute({
+      shopId: caller.shop.id,
+      path,
+      method,
+      userId: caller.userId,
+      superAdmin: caller.superAdmin,
+      viaToken: caller.token !== null,
+      tokenId: caller.token?.id ?? null,
+      input,
+      headers: context.headers,
+    })
     return result
   })
 

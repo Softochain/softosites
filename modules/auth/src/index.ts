@@ -1,13 +1,13 @@
 import { betterAuth, type BetterAuthOptions } from 'better-auth'
 import { drizzleAdapter } from 'better-auth/adapters/drizzle'
-import { admin, oneTap, organization } from 'better-auth/plugins'
+import { admin, oneTap, organization, twoFactor } from 'better-auth/plugins'
 import { createAccessControl } from 'better-auth/plugins/access'
 import { adminAc, defaultStatements, userAc } from 'better-auth/plugins/admin/access'
 import { db } from '@shopnex/db'
 import { sessionSecret } from '@shopnex/db/secrets'
-import { isMultiTenant, isOpenSignup } from '@shopnex/tenancy'
+import { isMultiTenant, isOpenSignup, staffSecurityEvent, type StaffSecurityAction } from '@shopnex/tenancy'
 import type { SocialProvider } from './providers'
-import { account, session, verification } from './auth.schema'
+import { account, session, twoFactor as twoFactorTable, verification } from './auth.schema'
 import { APIError, createAuthMiddleware, getOAuthState } from 'better-auth/api'
 import { assertSignUpAllowed, assertSignUpMatchesIntent, createShopForNewAccount } from './sign-up-policy'
 import { INTENT_HEADER, INVITATION_HEADER, isSignInIntent, type SignInIntent } from './intent'
@@ -84,6 +84,27 @@ const OPEN_ORGANIZATION_ROUTES = new Set([
   '/organization/has-permission',
 ])
 
+/** The issuer authenticator apps show next to the code */
+export const TWO_FACTOR_ISSUER = 'SoftoSites'
+
+// The 2FA routes that change a staff member's account security; written to the audit log of their shops
+const TWO_FACTOR_EVENTS: Record<string, StaffSecurityAction> = {
+  '/two-factor/verify-totp': 'two_factor.enabled',
+  '/two-factor/disable': 'two_factor.disabled',
+}
+
+/**
+ * Tells the listeners (the audit log) about a change to a staff member's 2FA. After the response and never awaited: it
+ * must not fail the request, and on the embedded database a query while Better Auth holds the connection would wait.
+ */
+function securityEvent(userId: string, action: StaffSecurityAction, headers: Headers | undefined) {
+  setImmediate(() => {
+    staffSecurityEvent.run(db, { userId, action, headers }).catch((error: unknown) => {
+      console.error('staff security event listener failed', error)
+    })
+  })
+}
+
 export const auth = betterAuth({
   basePath: '/api/auth',
   secret: sessionSecret(),
@@ -95,6 +116,7 @@ export const auth = betterAuth({
       session,
       account,
       verification,
+      twoFactor: twoFactorTable,
       shops: shopsTable,
       shopMembers: shopMembers,
       shopInvitations: shopInvitations,
@@ -116,6 +138,14 @@ export const auth = betterAuth({
       if (isOpenSignup && ctx.path === '/sign-up/email' && ctx.request && !checkSignupRate(ctx.request.headers).ok)
         throw new APIError('TOO_MANY_REQUESTS', { message: SIGNUP_LIMIT_MESSAGE })
     }),
+    // eslint-disable-next-line @typescript-eslint/require-await
+    after: createAuthMiddleware(async (ctx) => {
+      // New recovery codes: the old ones stop working, which the shop's audit log records
+      if (ctx.path !== '/two-factor/generate-backup-codes') return
+      const userId = ctx.context.session?.user.id
+      if (userId && !(ctx.context.returned instanceof APIError))
+        securityEvent(userId, 'two_factor.recovery_codes_regenerated', ctx.request?.headers ?? ctx.headers)
+    }),
   },
   socialProviders,
   databaseHooks: {
@@ -128,6 +158,14 @@ export const auth = betterAuth({
         },
         after: async (user) => createShopForNewAccount(user),
       },
+      // 2FA switched on (the first code verified) or off: the only user updates these two routes make
+      update: {
+        // eslint-disable-next-line @typescript-eslint/require-await
+        after: async (user, ctx) => {
+          const action = ctx?.path ? TWO_FACTOR_EVENTS[ctx.path] : undefined
+          if (action) securityEvent(user.id, action, ctx?.request?.headers ?? ctx?.headers)
+        },
+      },
     },
   },
   plugins: [
@@ -135,6 +173,10 @@ export const auth = betterAuth({
     // through the same user hooks as every other sign-up (invitation / open sign-up policy, shop creation). Always
     // registered (a conditional entry would lose the plugin types); without Google credentials the callback just fails.
     oneTap(),
+    // Two-step sign-in for staff: an authenticator app (TOTP) and 10 single-use recovery codes. Asked after a password
+    // sign-in (/sign-in/email answers { twoFactorRedirect: true } and no session until /two-factor/verify-totp or
+    // /two-factor/verify-backup-code). Enabling needs the password and a first code (verify-totp turns it on).
+    twoFactor({ issuer: TWO_FACTOR_ISSUER, backupCodeOptions: { amount: 10 } }),
     // Staff only: customers are not users here (@shopnex/customers has their own codes and sessions), and there is no
     // bearer or emailOTP plugin, so no token or code a customer holds can become a staff session
     // Platform role on the user: 'superadmin' can access every shop (plus ban/impersonate users)

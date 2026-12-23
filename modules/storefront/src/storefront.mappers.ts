@@ -12,6 +12,8 @@ import {
   type ProductWithDetails,
 } from '@shopnex/catalog'
 import type {
+  Article,
+  BlogCategory,
   Cart,
   Collection,
   Customer,
@@ -24,7 +26,12 @@ import type {
   Product,
   ProductVariant,
 } from '@shopnex/storefront-sdk'
-import { type Page as PageRow, type ResolvedMenuItem } from '@shopnex/content'
+import {
+  type BlogCategory as BlogCategoryRow,
+  type Page as PageRow,
+  type PublishedPost,
+  type ResolvedMenuItem,
+} from '@shopnex/content'
 import { customFieldService, type CustomFieldResource, type CustomFieldValues } from '@shopnex/custom-fields'
 import { accountService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
@@ -133,6 +140,37 @@ export function toPage(p: PageRow): Page {
     seo: { title: p.seoTitle, description: p.seoDescription },
     createdAt: p.createdAt.toISOString(),
     updatedAt: p.updatedAt.toISOString(),
+  }
+}
+
+export function toArticle(p: PublishedPost): Article {
+  return {
+    id: p.id,
+    handle: p.handle,
+    title: p.title,
+    body: p.bodyHtml,
+    excerpt: p.excerpt || summarize(p.bodyHtml),
+    image: p.imageUrl ? image({ url: p.imageUrl, alt: p.imageAlt }) : null,
+    authorName: p.authorName,
+    tags: p.tags,
+    category: p.category,
+    seo: { title: p.seoTitle, description: p.seoDescription },
+    // Only live posts reach the storefront, so the date is set
+    publishedAt: (p.publishedAt ?? p.createdAt).toISOString(),
+    createdAt: p.createdAt.toISOString(),
+    updatedAt: p.updatedAt.toISOString(),
+  }
+}
+
+export function toBlogCategory(c: BlogCategoryRow): BlogCategory {
+  return {
+    id: c.id,
+    handle: c.handle,
+    title: c.title,
+    description: c.description,
+    seo: { title: c.seoTitle, description: c.seoDescription },
+    createdAt: c.createdAt.toISOString(),
+    updatedAt: c.updatedAt.toISOString(),
   }
 }
 

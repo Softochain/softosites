@@ -4,6 +4,7 @@ import {
   BellIcon,
   BlocksIcon,
   BookOpenIcon,
+  ChartColumnIcon,
   CodeIcon,
   CreditCardIcon,
   DownloadIcon,
@@ -17,9 +18,11 @@ import {
   MailIcon,
   MegaphoneIcon,
   MenuIcon,
+  NewspaperIcon,
   NotebookTextIcon,
   PackageIcon,
   PercentIcon,
+  ScrollTextIcon,
   ServerIcon,
   Share2Icon,
   ShoppingCartIcon,
@@ -88,6 +91,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
         // The item itself is the theme page (with the picker and editor); these are its other pages
         children: [
           { href: '/admin/online-store/pages', label: 'Pages', icon: NotebookTextIcon },
+          { href: '/admin/online-store/blog', label: 'Blog', icon: NewspaperIcon },
           { href: '/admin/online-store/navigation', label: 'Navigation', icon: MenuIcon },
           { href: '/admin/online-store/landing-pages', label: 'Landing pages', icon: MegaphoneIcon },
         ],
@@ -95,6 +99,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
       { href: '/admin/translations', label: 'Translations', icon: LanguagesIcon, needsLanguage: true },
       { href: '/admin/apps', label: 'Apps', icon: BlocksIcon, exact: true },
       { href: '/admin/automations', label: 'Automations', icon: WorkflowIcon },
+      { href: '/admin/analytics/reports', label: 'Analytics', icon: ChartColumnIcon, feature: 'ecommerce' },
       { href: '/admin/visitors', label: 'Visitors', icon: ActivityIcon },
     ],
   },
@@ -111,6 +116,7 @@ export const settingsNav: { label: string; items: (NavItem | ExternalNavItem)[] 
     items: [
       { href: '/admin/settings/general', label: 'General', icon: StoreIcon },
       { href: '/admin/settings/staff', label: 'Staff', icon: UserCogIcon },
+      { href: '/admin/settings/audit-log', label: 'Audit log', icon: ScrollTextIcon },
       { href: '/admin/settings/ai', label: 'AI', icon: SparklesIcon },
       { href: '/admin/settings/domains', label: 'Domains', icon: GlobeIcon },
       { href: '/admin/settings/features', label: 'Features', icon: ToggleRightIcon },

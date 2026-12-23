@@ -4,7 +4,7 @@ import { clientIp } from '@shopnex/auth'
 import { carrierService, cartService, checkoutService } from '@shopnex/cart'
 import { publicationService } from '@shopnex/channels'
 import { collectionService, productService } from '@shopnex/catalog'
-import { menuService, pageService } from '@shopnex/content'
+import { blogService, menuService, pageService } from '@shopnex/content'
 import { accountService, phoneLoginService } from '@shopnex/customers'
 import { db } from '@shopnex/db'
 import { languageService } from '@shopnex/languages'
@@ -24,6 +24,8 @@ import {
   toCollection,
   toCustomer,
   toCustomerOrder,
+  toArticle,
+  toBlogCategory,
   toMenuItems,
   toPage,
   toProduct,
@@ -59,6 +61,7 @@ export const storefrontRouter = storefront.router({
       languages: (await languageService.list(context.shop.id, db)).languages,
       cookieBanner: context.shop.cookieBanner,
       customerAccounts: context.shop.customerAccounts,
+      banglaDigits: context.shop.banglaDigits,
       shipToCountries: context.shop.shipToCountries,
       scripts: await appService.storefrontScripts(context.shop.id, db),
     })),
@@ -174,6 +177,29 @@ export const storefrontRouter = storefront.router({
       const page = await pageService.getPublishedByHandle(context.shop.id, input.handle, db)
       if (!page) throw new ORPCError('NOT_FOUND')
       return translatePage(context, toPage(page))
+    }),
+  },
+  articles: {
+    list: storefront.articles.list.handler(async ({ input, context }) => {
+      const page = await paginate(input, (limit, offset) =>
+        blogService.listPublished(context.shop.id, { limit, offset, category: input.category, tag: input.tag }, db),
+      )
+      return { ...page, nodes: page.nodes.map(toArticle) }
+    }),
+    getByHandle: storefront.articles.getByHandle.handler(async ({ input, context }) => {
+      const post = await blogService.getPublishedByHandle(context.shop.id, input.handle, db)
+      if (!post) throw new ORPCError('NOT_FOUND')
+      return toArticle(post)
+    }),
+  },
+  blogCategories: {
+    list: storefront.blogCategories.list.handler(async ({ context }) =>
+      (await blogService.listCategories(context.shop.id, db)).map(toBlogCategory),
+    ),
+    getByHandle: storefront.blogCategories.getByHandle.handler(async ({ input, context }) => {
+      const category = await blogService.getCategoryByHandle(context.shop.id, input.handle, db)
+      if (!category) throw new ORPCError('NOT_FOUND')
+      return toBlogCategory(category)
     }),
   },
   menu: {

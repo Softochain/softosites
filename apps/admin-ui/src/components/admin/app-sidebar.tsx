@@ -8,6 +8,7 @@ import {
   MoonIcon,
   SearchIcon,
   SettingsIcon,
+  ShieldCheckIcon,
   StoreIcon,
   SunIcon,
 } from 'lucide-react'
@@ -454,6 +455,10 @@ function UserMenu({ user, superAdmin }: { user: SidebarUser; superAdmin: boolean
               </DropdownMenuRadioGroup>
             </DropdownMenuGroup>
             <DropdownMenuSeparator />
+            <DropdownMenuItem render={<Link to="/admin/account" />}>
+              <ShieldCheckIcon />
+              Account security
+            </DropdownMenuItem>
             <DropdownMenuItem onClick={signOut}>
               <LogOutIcon />
               Sign out

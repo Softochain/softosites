@@ -60,6 +60,17 @@ describe('reading shops', () => {
     assert.equal(await tenancy.updateShop('nope', { name: 'x' }), null)
   })
 
+  test('Bangla digits for prices: off for a new shop, the settings form may send it, and updateShop saves it', async () => {
+    const { shopInput } = await import('../src/tenancy.contract')
+    const s = await fx.shop()
+    assert.equal(s.banglaDigits, false)
+    assert.deepEqual(shopInput.partial().parse({ banglaDigits: true }), { banglaDigits: true })
+    assert.equal(shopInput.partial().safeParse({ banglaDigits: 'yes' }).success, false)
+    assert.equal((await tenancy.updateShop(s.id, { language: 'bn', banglaDigits: true }))?.banglaDigits, true)
+    assert.equal((await tenancy.getShopById(s.id))?.language, 'bn')
+    assert.equal((await tenancy.updateShop(s.id, { banglaDigits: false }))?.banglaDigits, false)
+  })
+
   test('there is no shop switcher in this mode', async () => {
     const u = await fx.user()
     assert.deepEqual(await tenancy.listSwitchableShops(u.id, false), [])

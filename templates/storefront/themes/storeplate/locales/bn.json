@@ -1,0 +1,113 @@
+{
+  "blog": {
+    "all_posts": "সব পোস্ট",
+    "back_to_blog": "ব্লগে ফিরে যান",
+    "by_author": "লিখেছেন {{ author }}",
+    "categories": "ক্যাটাগরি",
+    "newest_posts": "নতুন পোস্ট",
+    "no_posts": "এখানে এখনো কোনো পোস্ট নেই।",
+    "older_posts": "পুরোনো পোস্ট",
+    "read_more": "আরও পড়ুন",
+    "rss_feed": "RSS ফিড",
+    "tagged": "“{{ tag }}” ট্যাগ করা",
+    "tags": "ট্যাগ",
+    "title": "ব্লগ"
+  },
+  "collection": {
+    "all_products": "সব পণ্য",
+    "apply": "প্রয়োগ করুন",
+    "clear_all": "সব মুছুন",
+    "clear_filters": "ফিল্টার মুছুন",
+    "collections": "কালেকশনসমূহ",
+    "filter_availability": "প্রাপ্যতা",
+    "filter_price": "দাম",
+    "filter_product_type": "পণ্যের ধরন",
+    "filter_tag": "ট্যাগ",
+    "filter_vendor": "ব্র্যান্ড",
+    "filters": "ফিল্টার",
+    "first_page": "প্রথম পাতা",
+    "highest_price": "সর্বোচ্চ দাম",
+    "in_stock": "স্টকে আছে",
+    "lowest_price": "সর্বনিম্ন দাম",
+    "next_page": "পরের পাতা",
+    "no_products_found": "কোনো পণ্য পাওয়া যায়নি",
+    "no_products_here_yet": "এখানে এখনো কোনো পণ্য নেই",
+    "no_products_match_these_filters": "এই ফিল্টারের সাথে কোনো পণ্য মেলেনি",
+    "price_from": "{{ amount }} থেকে",
+    "price_up_to": "{{ amount }} পর্যন্ত",
+    "remove": "সরান",
+    "search_for_something": "কিছু খুঁজুন",
+    "search_products": "পণ্য খুঁজুন",
+    "see_all_products": "সব পণ্য দেখুন",
+    "sort_alphabetical": "বর্ণানুক্রমে, A–Z",
+    "sort_colon": "সাজান:",
+    "sort_featured": "বাছাই করা",
+    "sort_latest_arrivals": "নতুন এসেছে",
+    "sort_price_high_low": "দাম: বেশি থেকে কম",
+    "sort_price_low_high": "দাম: কম থেকে বেশি"
+  },
+  "error": {
+    "back_to_home": "হোমে ফিরে যান",
+    "page_not_found": "পাতাটি পাওয়া যায়নি",
+    "the_page_youre_looking_for_doesnt": "আপনি যে পাতাটি খুঁজছেন সেটি নেই অথবা সরিয়ে নেওয়া হয়েছে।"
+  },
+  "general": {
+    "account": "অ্যাকাউন্ট",
+    "all_of": "সব {{ title }}",
+    "announcements": "ঘোষণা",
+    "close_menu": "মেনু বন্ধ করুন",
+    "home": "হোম",
+    "next_announcement": "পরের ঘোষণা",
+    "no": "না",
+    "open_menu": "মেনু খুলুন",
+    "pause_announcements": "ঘোষণা থামান",
+    "play_announcements": "ঘোষণা চালু করুন",
+    "previous_announcement": "আগের ঘোষণা",
+    "products": "পণ্য",
+    "search": "খুঁজুন",
+    "yes": "হ্যাঁ"
+  },
+  "js": {
+    "cart": {
+      "browse": "পণ্য দেখুন",
+      "calculated_at_checkout": "চেকআউটে হিসাব করা হবে",
+      "checkout": "চেকআউট করুন",
+      "close": "কার্ট বন্ধ করুন",
+      "discount": "ডিসকাউন্ট ({{ code }})",
+      "empty": "আপনার কার্ট খালি।",
+      "increase_quantity": "পরিমাণ বাড়ান",
+      "label": "আপনার কার্ট",
+      "not_enough_stock": "পর্যাপ্ত স্টক নেই",
+      "open": "কার্ট খুলুন",
+      "open_count": {
+        "one": "কার্ট খুলুন, {{ count }}টি পণ্য",
+        "other": "কার্ট খুলুন, {{ count }}টি পণ্য"
+      },
+      "reduce_quantity": "পরিমাণ কমান",
+      "remove_item": "পণ্যটি সরান",
+      "shipping_taxes": "ডেলিভারি চার্জ ও ট্যাক্স",
+      "title": "আপনার কার্ট",
+      "total": "মোট"
+    },
+    "product": {
+      "add_to_cart": "কার্টে যোগ করুন",
+      "option_out_of_stock": "{{ name }} {{ value }} (স্টকে নেই)",
+      "out_of_stock": "স্টকে নেই",
+      "unavailable": "পাওয়া যাচ্ছে না"
+    }
+  },
+  "product": {
+    "add_to_cart": "কার্টে যোগ করুন",
+    "add_to_cart_button": "কার্টে যোগ করুন",
+    "description": "বিবরণ",
+    "details": "বিস্তারিত",
+    "from": "শুরু",
+    "next_image": "পরের ছবি",
+    "out_of_stock": "স্টকে নেই",
+    "previous_image": "আগের ছবি",
+    "related_products": "সম্পর্কিত পণ্য",
+    "select_options": "অপশন বেছে নিন",
+    "tags": "ট্যাগ:",
+    "view_file": "ফাইল দেখুন"
+  }
+}

@@ -1,0 +1,75 @@
+{%- comment -%}
+  /blog, /blog/category/{handle} and /blog/tag/{tag}: the journal, newest first, with its categories and
+  paging (blog.articles, blog.categories, paginate)
+{%- endcomment -%}
+<main class="mx-auto max-w-[1240px] px-2 sm:px-6">
+  <section class="flex flex-col border-b border-line pt-7 pb-4 sm:pt-12 sm:pb-8">
+    <div class="eti mb-[18px] text-acc" style="letter-spacing:0.18em">{{ 'blog.title' | t }}</div>
+    <h1 class="font-sf m-0 text-[clamp(30px,4.4vw,46px)] leading-[1.1] tracking-[-0.01em]">
+      {%- if blog.current_tag %}{{ 'blog.tagged' | t: tag: blog.current_tag }}{% else %}{{ blog.title }}{% endif -%}
+    </h1>
+    {%- if blog.description != blank %}
+      <p class="m-0 mt-5 max-w-[62ch] text-[14.5px] leading-[1.7] text-soft">{{ blog.description }}</p>
+    {%- endif %}
+  </section>
+  <div class="flex flex-wrap items-start gap-x-[52px] gap-y-6 pt-8">
+    {%- if blog.categories.size > 0 %}
+      <aside class="min-w-0 basis-full lg:sticky lg:top-[86px] lg:max-w-[260px] lg:flex-[1_1_220px] lg:basis-auto">
+        <div class="eti mb-[11px] text-muted">{{ 'blog.categories' | t }}</div>
+        <ul class="flex flex-wrap gap-x-5 gap-y-[9px] lg:flex-col">
+          <li>
+            <a href="{{ blog.root_url }}" class="flex min-h-[22px] items-baseline gap-2.5 text-[13.5px] transition hover:text-acc {% if blog.current_category or blog.current_tag %}text-ink{% else %}text-acc{% endif %}">
+              {{- 'blog.all_posts' | t -}}
+            </a>
+          </li>
+          {%- for c in blog.categories %}
+            <li>
+              <a href="{{ c.url }}" class="flex min-h-[22px] items-baseline gap-2.5 text-[13.5px] transition hover:text-acc {% if c.active %}text-acc{% else %}text-ink{% endif %}">{{ c.title }}</a>
+            </li>
+          {%- endfor %}
+        </ul>
+      </aside>
+    {%- endif %}
+    <section class="min-w-0 flex-[999_1_480px]">
+      {%- if blog.articles.size == 0 %}
+        <p class="m-0 py-10 text-[14.5px] text-soft">{{ 'blog.no_posts' | t }}</p>
+      {%- else %}
+        <div class="grid grid-cols-1 gap-x-6 gap-y-10 sm:grid-cols-2">
+          {%- for article in blog.articles %}
+            <article class="flex flex-col gap-3.5">
+              {%- if article.image %}
+                <a href="{{ article.url }}" class="hatch relative block aspect-[3/2] w-full overflow-hidden border border-line">
+                  <img src="{{ article.image | image_url: width: 800 }}" alt="{{ article.image.alt | default: article.title }}" loading="lazy" class="absolute inset-0 h-full w-full object-cover" />
+                </a>
+              {%- endif %}
+              <div class="flex flex-col gap-1.5">
+                <span class="eti text-faint" style="font-size:10px">
+                  <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+                  {%- if article.category %} · <a href="{{ article.category.url }}" class="transition hover:text-acc">{{ article.category.title }}</a>{% endif %}
+                </span>
+                <a href="{{ article.url }}" class="font-sf text-[22px] leading-[1.25] transition hover:text-acc">{{ article.title }}</a>
+                {%- if article.excerpt != blank %}
+                  <p class="m-0 text-[14px] leading-[1.7] text-soft">{{ article.excerpt }}</p>
+                {%- endif %}
+                <a href="{{ article.url }}" class="mt-1 text-[13px] text-acc underline-offset-4 hover:underline">{{ 'blog.read_more' | t }}</a>
+              </div>
+            </article>
+          {%- endfor %}
+        </div>
+      {%- endif %}
+
+      {%- if paginate.next or paginate.first %}
+        <div class="flex justify-center gap-4 pt-10">
+          {%- if paginate.first %}
+            <a class="btn-keeper px-5 py-3" href="{{ paginate.first.url }}">{{ 'blog.newest_posts' | t }}</a>
+          {%- endif %}
+          {%- if paginate.next %}
+            <a class="btn-keeper px-5 py-3" href="{{ paginate.next.url }}">{{ 'blog.older_posts' | t }}</a>
+          {%- endif %}
+        </div>
+      {%- endif %}
+
+      <p class="m-0 pt-10 text-[13px] text-muted"><a href="{{ blog.rss_url }}" class="transition hover:text-acc">{{ 'blog.rss_feed' | t }}</a></p>
+    </section>
+  </div>
+</main>

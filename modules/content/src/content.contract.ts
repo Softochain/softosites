@@ -3,7 +3,7 @@
 import { createSelectSchema } from 'drizzle-zod'
 import { z } from 'zod'
 import { SLUG_PATTERN } from '@shopnex/core/slug'
-import { MENU_ITEM_TYPES, menus, pages, type StoredMenuItem } from './content.schema'
+import { MENU_ITEM_TYPES, blogCategories, blogPosts, menus, pages, type StoredMenuItem } from './content.schema'
 
 // The same handle and search engine fields as products and collections have in the api schemas (written out here until catalog is a
 // module and this one can import them from it)
@@ -77,3 +77,41 @@ export const pageInput = z.object({
 
 export const pageOutput = createSelectSchema(pages)
 export const menuOutput = createSelectSchema(menus).extend({ items: z.custom<StoredMenuItem[]>() })
+
+// Online store → Blog. Handles are generated from the title when omitted.
+export const blogCategoryInput = z.object({
+  title: z.string().trim().min(1, 'Enter a title').max(255),
+  handle: slug.optional(),
+  description: z.string().max(5000).optional(),
+  seo: seoInput.optional(),
+})
+
+// An image is a URL: an upload (/api/files/…) or a full https:// address
+const imageUrl = z
+  .string()
+  .trim()
+  .max(2000)
+  .regex(/^(\/|https?:\/\/)/i, 'Use an uploaded image or a full https:// address')
+
+export const blogPostInput = z.object({
+  title: z.string().trim().min(1, 'Enter a title').max(255),
+  handle: slug.optional(),
+  bodyHtml: z.string().max(500_000).optional(),
+  excerpt: z.string().max(1000).optional(),
+  imageUrl: z
+    .union([imageUrl, z.literal('')])
+    .nullable()
+    .optional(),
+  imageAlt: z.string().max(500).nullable().optional(),
+  authorName: z.string().max(255).nullable().optional(),
+  categoryId: z.uuid().nullable().optional(),
+  // Normalised by the service (lowercase, trimmed, no repeats, the first 30)
+  tags: z.array(z.string().max(100)).max(100).optional(),
+  seo: seoInput.optional(),
+  published: z.boolean().optional(),
+  // A future date schedules the post; null makes it a draft
+  publishedAt: z.coerce.date().nullable().optional(),
+})
+
+export const blogCategoryOutput = createSelectSchema(blogCategories)
+export const blogPostOutput = createSelectSchema(blogPosts)

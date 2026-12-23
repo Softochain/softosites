@@ -2,6 +2,7 @@ import { os } from '@orpc/server'
 import { automationFields } from './automation-fields'
 import { pub, type Context } from './orpc'
 import { aiModule } from '@shopnex/ai/module'
+import { auditModule } from '@shopnex/audit/module'
 import { cartModule } from '@shopnex/cart/module'
 import { catalogModule } from '@shopnex/catalog/module'
 import { appsModule } from '@shopnex/apps/module'
@@ -66,12 +67,16 @@ export const router = {
     themes: tagged('Admin · Themes').router(themeModule.router),
     menus: tagged('Admin · Navigation').router(contentModule.router.menus),
     pages: tagged('Admin · Pages').router(contentModule.router.pages),
+    blogPosts: tagged('Admin · Blog').router(contentModule.router.blogPosts),
+    blogCategories: tagged('Admin · Blog').router(contentModule.router.blogCategories),
     landingPages: tagged('Admin · Landing pages').router(landingModule.router.landingPages),
     files: tagged('Admin · Files').router(filesModule.router.files),
     channels: tagged('Admin · Channels').router(channelsModule.router.channels),
     domains: tagged('Admin · Domains').router(tenancyModule.router.domains),
     storefrontKeys: tagged('Admin · Storefront keys').router(channelsModule.router.storefrontKeys),
-    staff: tagged('Admin · Staff').router(tenancyModule.router.staff),
+    // SoftoChain: staff.me (the signed-in person's areas and 2FA) and staff.updatePermissions come from the audit module
+    staff: tagged('Admin · Staff').router({ ...tenancyModule.router.staff, ...auditModule.router.staff }),
+    auditLog: tagged('Admin · Audit log').router(auditModule.router.auditLog),
     platform: tagged('Admin · Platform').router(tenancyModule.router.platform),
     storage: tagged('Admin · Storage').router(filesModule.router.storage),
     email: tagged('Admin · Email').router(emailModule.router.email),

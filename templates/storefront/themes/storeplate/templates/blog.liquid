@@ -1,0 +1,85 @@
+{%- comment -%}
+  /blog, /blog/category/{handle} and /blog/tag/{tag}: categories on the side, the posts newest first and
+  paging (blog.articles, blog.categories, paginate)
+{%- endcomment -%}
+<section class="section-sm pt-4!">
+  <div class="container">
+    <div class="mb-10 text-center">
+      <h1 class="mb-4">{% if blog.current_tag %}{{ 'blog.tagged' | t: tag: blog.current_tag }}{% else %}{{ blog.title }}{% endif %}</h1>
+      {%- if blog.description != blank %}
+        <p class="mx-auto max-w-2xl text-text-light">{{ blog.description }}</p>
+      {%- endif %}
+    </div>
+    <div class="row">
+      {%- if blog.categories.size > 0 %}
+        <aside class="col-12 mb-8 lg:col-3 lg:mb-0">
+          <h3 class="h5 mb-4">{{ 'blog.categories' | t }}</h3>
+          <ul class="flex flex-wrap gap-2 lg:flex-col lg:gap-0 lg:space-y-1">
+            <li>
+              <a
+                href="{{ blog.root_url }}"
+                class="block rounded-md px-3 py-1 transition hover:text-text-dark max-lg:border max-lg:border-border {% if blog.current_category or blog.current_tag %}text-text-light{% else %}font-semibold text-text-dark{% endif %}"
+              >
+                {{ 'blog.all_posts' | t }}
+              </a>
+            </li>
+            {%- for c in blog.categories %}
+              <li>
+                <a
+                  href="{{ c.url }}"
+                  class="block rounded-md px-3 py-1 transition hover:text-text-dark max-lg:border max-lg:border-border {% if c.active %}font-semibold text-text-dark{% else %}text-text-light{% endif %}"
+                >
+                  {{ c.title }}
+                </a>
+              </li>
+            {%- endfor %}
+          </ul>
+        </aside>
+      {%- endif %}
+      <div class="col-12 {% if blog.categories.size > 0 %}lg:col-9{% endif %}">
+        {%- if blog.articles.size == 0 %}
+          <p class="py-10 text-center text-text-light">{{ 'blog.no_posts' | t }}</p>
+        {%- else %}
+          <div class="grid gap-8 sm:grid-cols-2 md:grid-cols-3">
+            {%- for article in blog.articles %}
+              <article class="flex flex-col">
+                {%- if article.image %}
+                  <a href="{{ article.url }}" class="mb-4 block overflow-hidden rounded-md">
+                    <img
+                      src="{{ article.image | image_url: width: 800 }}"
+                      alt="{{ article.image.alt | default: article.title }}"
+                      loading="lazy"
+                      class="aspect-[3/2] w-full rounded-md border border-border object-cover"
+                    />
+                  </a>
+                {%- endif %}
+                <p class="mb-2 text-sm text-text-light">
+                  <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+                  {%- if article.category %} · <a href="{{ article.category.url }}" class="hover:text-text-dark">{{ article.category.title }}</a>{% endif %}
+                </p>
+                <h2 class="h5 mb-3"><a href="{{ article.url }}" class="hover:underline">{{ article.title }}</a></h2>
+                {%- if article.excerpt != blank %}
+                  <p class="mb-4 text-text-light">{{ article.excerpt }}</p>
+                {%- endif %}
+                <a href="{{ article.url }}" class="mt-auto font-medium text-text-dark hover:underline">{{ 'blog.read_more' | t }}</a>
+              </article>
+            {%- endfor %}
+          </div>
+        {%- endif %}
+
+        {%- if paginate.next or paginate.first %}
+          <div class="flex justify-center gap-4 pt-10">
+            {%- if paginate.first %}
+              <a class="btn btn-outline-primary" href="{{ paginate.first.url }}">{{ 'blog.newest_posts' | t }}</a>
+            {%- endif %}
+            {%- if paginate.next %}
+              <a class="btn btn-primary" href="{{ paginate.next.url }}">{{ 'blog.older_posts' | t }}</a>
+            {%- endif %}
+          </div>
+        {%- endif %}
+
+        <p class="pt-10 text-center text-sm text-text-light"><a href="{{ blog.rss_url }}" class="hover:text-text-dark hover:underline">{{ 'blog.rss_feed' | t }}</a></p>
+      </div>
+    </div>
+  </div>
+</section>

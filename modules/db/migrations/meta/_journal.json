@@ -519,6 +519,13 @@
       "when": 1797972672774,
       "tag": "0073_ws4_checkout",
       "breakpoints": true
+    },
+    {
+      "idx": 74,
+      "version": "7",
+      "when": 1797972673774,
+      "tag": "0074_ws78_content_security",
+      "breakpoints": true
     }
   ]
 }

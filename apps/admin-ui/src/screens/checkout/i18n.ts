@@ -1,4 +1,4 @@
-// The checkout's text in the buyer's language. Locale files (locales/en.json is the source, fr/de/es translate it) in the
+// The checkout's text in the buyer's language. Locale files (locales/en.json is the source, fr/de/es/bn translate it) in the
 // format themes use (see @shopnex/storefront-sdk/i18n); a key a language has no text for reads in English.
 import {
   flattenMessages,

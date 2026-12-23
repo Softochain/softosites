@@ -11,7 +11,8 @@ process.env.APP_URL = 'http://admin.example.test:3000'
 const fx = await import('./fixtures')
 
 const { db, eq } = fx
-const { staffService, StaffError, platformService, domainService, DomainError } = await import('../src')
+const { staffService, StaffError, platformService, domainService, DomainError, staffAccessChanged } =
+  await import('../src')
 
 const refused = (Err: typeof StaffError | typeof DomainError, code: string) => (e: unknown) =>
   e instanceof Err && (e as { code: string }).code === code
@@ -46,7 +47,18 @@ describe('the staff list', () => {
       members.map((m) => m.name),
       ['Olive Owner', 'Bob', 'Amy', 'Zed'],
     )
-    assert.deepEqual(Object.keys(members[0]!).sort(), ['createdAt', 'email', 'id', 'name', 'role', 'userId'])
+    assert.deepEqual(Object.keys(members[0]!).sort(), [
+      'createdAt',
+      'email',
+      'id',
+      'name',
+      'permissions',
+      'role',
+      'twoFactorEnabled',
+      'userId',
+    ])
+    assert.equal(members[0]!.permissions, null)
+    assert.equal(members[0]!.twoFactorEnabled, false)
   })
 })
 
@@ -160,6 +172,46 @@ describe('changing a member', () => {
       (await staffService.updateRole(shopId, actor('boss', 'member', true), plain.id, 'admin')).role,
       'admin',
     )
+  })
+
+  test('a member’s areas: set by an owner or admin, deduplicated, null for everything; never on owners, admins or yourself', async () => {
+    const changed: { shopId: string; userId: string }[] = []
+    staffAccessChanged.on('test.access-changed', (_conn, event) => {
+      changed.push(event)
+    })
+    const updated = await staffService.updatePermissions(shopId, ownerActor, plain.id, ['orders', 'products', 'orders'])
+    assert.deepEqual(updated.permissions, ['orders', 'products'])
+    assert.deepEqual(changed, [{ shopId, userId: plain.userId }])
+    const listed = (await staffService.listMembers(shopId)).find((m) => m.id === plain.id)
+    assert.deepEqual(listed?.permissions, ['orders', 'products'])
+    assert.equal(
+      (await staffService.updatePermissions(shopId, actor(admin.id, 'admin'), plain.id, null)).permissions,
+      null,
+    )
+    // Owners and admins always have every area
+    await assert.rejects(
+      staffService.updatePermissions(shopId, ownerActor, adminMember.id, ['orders']),
+      refused(StaffError, 'FORBIDDEN'),
+    )
+    await assert.rejects(
+      staffService.updatePermissions(shopId, actor(admin.id, 'admin'), ownerMember.id, ['orders']),
+      refused(StaffError, 'FORBIDDEN'),
+    )
+    // Nobody changes their own (members never reach this: the route is for owners and admins)
+    await assert.rejects(
+      staffService.updatePermissions(shopId, actor(plain.userId, 'member'), plain.id, null),
+      refused(StaffError, 'FORBIDDEN'),
+    )
+    const theirs = await fx.member((await fx.shop()).id, (await fx.user()).id, 'member')
+    await assert.rejects(
+      staffService.updatePermissions(shopId, ownerActor, theirs.id, ['orders']),
+      refused(StaffError, 'NOT_FOUND'),
+    )
+    // A role change or removal also tells the permissions cache
+    changed.length = 0
+    await staffService.updateRole(shopId, ownerActor, plain.id, 'admin')
+    await staffService.removeMember(shopId, ownerActor, plain.id)
+    assert.equal(changed.length, 2)
   })
 
   test('removing takes the member off and returns them; one from another shop is not found', async () => {

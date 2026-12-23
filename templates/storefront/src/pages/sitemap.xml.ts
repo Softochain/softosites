@@ -1,7 +1,8 @@
-// /sitemap.xml: every page search engines should find (home, catalog, collections, products, pages), with
-// when it last changed. One file: the sitemap protocol allows 50,000 addresses, far beyond a typical shop.
+// /sitemap.xml: every page search engines should find (home, catalog, collections, products, pages, blog posts and
+// categories), with when it last changed. One file: the sitemap protocol allows 50,000 addresses, far beyond a typical shop.
 import type { APIRoute } from 'astro'
 import { ORPCError, type PageInfo } from '@shopnex/storefront-sdk'
+import { articlePath, categoryPath, BLOG_PATH } from '../core/blog'
 import { publicOrigin, shopnex } from '../core/shopnex'
 
 const MAX_URLS = 50_000
@@ -28,15 +29,18 @@ async function load(first: number) {
     if (error instanceof ORPCError && error.code === 'NOT_FOUND') return []
     throw error
   }
-  const [collections, pages] = await Promise.all([
+  const [collections, pages, articles, categories] = await Promise.all([
     all((after) => shopnex.collections.list({ first, after }), MAX_URLS).catch(noEcommerce),
     all((after) => shopnex.pages.list({ first, after }), MAX_URLS),
+    // A ShopNex without the blog API answers NOT_FOUND for it: no posts
+    all((after) => shopnex.articles.list({ first, after }), MAX_URLS).catch(noEcommerce),
+    shopnex.blogCategories.list().catch(noEcommerce),
   ])
   const products = await all(
     (after) => shopnex.products.list({ first, after }),
-    MAX_URLS - 2 - collections.length - pages.length,
+    MAX_URLS - 3 - collections.length - pages.length - articles.length - categories.length,
   ).catch(noEcommerce)
-  return { collections, pages, products }
+  return { collections, pages, products, articles, categories }
 }
 
 export const GET: APIRoute = async ({ url }) => {
@@ -50,7 +54,7 @@ export const GET: APIRoute = async ({ url }) => {
     if (error instanceof ORPCError && error.code === 'NOT_FOUND') return new Response('Not found', { status: 404 })
     throw error
   }
-  const { collections, pages, products } = lists
+  const { collections, pages, products, articles, categories } = lists
 
   const entries: { path: string; lastmod?: string }[] = [
     { path: '/' },
@@ -58,6 +62,9 @@ export const GET: APIRoute = async ({ url }) => {
     ...collections.map((c) => ({ path: `/collections/${encodeURIComponent(c.handle)}`, lastmod: c.updatedAt })),
     ...products.map((p) => ({ path: `/products/${encodeURIComponent(p.handle)}`, lastmod: p.updatedAt })),
     ...pages.map((p) => ({ path: `/pages/${encodeURIComponent(p.handle)}`, lastmod: p.updatedAt })),
+    ...(articles.length ? [{ path: BLOG_PATH, lastmod: articles[0]!.updatedAt }] : []),
+    ...categories.map((c) => ({ path: categoryPath(c.handle), lastmod: c.updatedAt })),
+    ...articles.map((a) => ({ path: articlePath(a.handle), lastmod: a.updatedAt })),
   ]
   const body = [
     '<?xml version="1.0" encoding="UTF-8"?>',

@@ -2,7 +2,8 @@
 // history in modules/db/migrations.
 // Online store content the merchant manages in the admin: pages (About, Shipping policy…) and navigation
 // menus. Storefronts read them through the Storefront API (pages, menu.get), Shopify-style: by handle.
-import { jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
+import { index, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { shops } from '@shopnex/core/schema'
 
 export const pages = pgTable(
@@ -68,3 +69,63 @@ export const menus = pgTable(
 )
 
 export type Menu = typeof menus.$inferSelect
+
+// Blog (SoftoChain WS-7): categories group posts (Shopify's "blogs"), posts carry tags, an author name and their own
+// search engine fields. Storefronts show them at /blog, /blog/{handle}, /blog/category/{handle} and /blog/tag/{tag},
+// with an RSS feed at /blog/rss.xml and the posts in the sitemap.
+export const blogCategories = pgTable(
+  'blog_categories',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    handle: text('handle').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull().default(''),
+    seoTitle: text('seo_title'),
+    seoDescription: text('seo_description'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [uniqueIndex('blog_categories_shop_handle_idx').on(t.shopId, t.handle)],
+)
+
+export type BlogCategory = typeof blogCategories.$inferSelect
+
+export const blogPosts = pgTable(
+  'blog_posts',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    handle: text('handle').notNull(),
+    title: text('title').notNull(),
+    // Sanitized on write, like pages
+    bodyHtml: text('body_html').notNull().default(''),
+    // Shown in lists and as the meta description fallback; plain text
+    excerpt: text('excerpt').notNull().default(''),
+    imageUrl: text('image_url'),
+    imageAlt: text('image_alt'),
+    authorName: text('author_name'),
+    categoryId: uuid('category_id').references(() => blogCategories.id, { onDelete: 'set null' }),
+    // Lowercase, trimmed, unique per post
+    tags: text('tags')
+      .array()
+      .notNull()
+      .default(sql`'{}'::text[]`),
+    seoTitle: text('seo_title'),
+    seoDescription: text('seo_description'),
+    // Null = draft; a future date = scheduled
+    publishedAt: timestamp('published_at'),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex('blog_posts_shop_handle_idx').on(t.shopId, t.handle),
+    index('blog_posts_shop_published_idx').on(t.shopId, t.publishedAt),
+  ],
+)
+
+export type BlogPost = typeof blogPosts.$inferSelect

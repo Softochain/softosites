@@ -1,0 +1,37 @@
+{%- comment -%}
+  /blog/{handle}: one post (article.title, .content, .author, .published_at, .image, .tags) and the way back
+  to the blog (the content is sanitized HTML from ShopNex)
+{%- endcomment -%}
+<main class="grid w-full gap-8 px-6 py-8 md:px-8 lg:px-12">
+  <article class="mx-auto grid w-full max-w-prose-wide gap-6">
+    <header class="grid gap-3">
+      <a href="{{ blog.root_url }}" class="flex items-center gap-2 text-fine font-bold">
+        {% render 'icon', name: 'arrow-left', class: 'icon' %} {{ 'blog.back_to_blog' | t }}
+      </a>
+      {%- if article.category %}
+        <a href="{{ article.category.url }}" class="text-fine uppercase tracking-wide opacity-70">{{ article.category.title }}</a>
+      {%- endif %}
+      <h1 class="font-heading text-heading">{{ article.title }}</h1>
+      <p class="text-fine opacity-70">
+        <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+        {%- if article.author != blank %} · {{ 'blog.by_author' | t: author: article.author }}{% endif %}
+      </p>
+    </header>
+    {%- if article.image %}
+      <div class="aspect-[3/2] overflow-hidden rounded bg-primary/5">
+        <img src="{{ article.image | image_url: width: 1400 }}" alt="{{ article.image.alt | default: article.title }}" class="h-full w-full object-cover object-center" />
+      </div>
+    {%- endif %}
+    <div class="rte">{{ article.content }}</div>
+    {%- if article.tags.size > 0 %}
+      <footer class="grid gap-2 border-t border-primary/10 pt-6">
+        <h2 class="text-fine font-bold">{{ 'blog.tags' | t }}</h2>
+        <ul class="flex flex-wrap gap-2">
+          {%- for tag in article.tag_links %}
+            <li><a href="{{ tag.url }}" class="inline-block rounded border border-primary/10 px-3 py-1 text-fine">{{ tag.title }}</a></li>
+          {%- endfor %}
+        </ul>
+      </footer>
+    {%- endif %}
+  </article>
+</main>

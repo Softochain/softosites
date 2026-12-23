@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="theme-color" content="#f9f9f8" />
+    <title>Offline · SoftoSites Admin</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: #f9f9f8;
+        --fg: #1b1b17;
+        --muted: #6b6b66;
+        --card: #ffffff;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root {
+          --bg: #0f0e0d;
+          --fg: #f1f1ef;
+          --muted: #a3a39e;
+          --card: #1c1b1a;
+        }
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+        padding: 24px;
+        background: var(--bg);
+        color: var(--fg);
+        font:
+          15px/1.5 system-ui,
+          -apple-system,
+          'Segoe UI',
+          Roboto,
+          sans-serif;
+      }
+      main {
+        max-width: 380px;
+        padding: 32px;
+        border-radius: 16px;
+        background: var(--card);
+        box-shadow: 0 1px 3px rgb(0 0 0 / 0.08);
+        text-align: center;
+      }
+      img {
+        width: 48px;
+        height: 48px;
+      }
+      h1 {
+        margin: 16px 0 8px;
+        font-size: 20px;
+      }
+      p {
+        margin: 0 0 20px;
+        color: var(--muted);
+      }
+      button {
+        font: inherit;
+        padding: 8px 16px;
+        border: 0;
+        border-radius: 8px;
+        background: var(--fg);
+        color: var(--bg);
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <img src="/favicon.svg" alt="" />
+      <h1>You’re offline</h1>
+      <p>The SoftoSites admin needs a connection. Your shop keeps running; check your network and try again.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+  </body>
+</html>

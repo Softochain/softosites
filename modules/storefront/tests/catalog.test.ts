@@ -38,6 +38,13 @@ describe('the shop and who is asking', () => {
     await db.update(shops).set({ cookieBanner: false }).where(eq(shops.id, SHOP))
   })
 
+  test('the shop says whether its prices are written in Bangla digits (off unless the merchant turns it on)', async () => {
+    assert.equal((await run<Record<string, unknown>>(sf.shop!.get)).banglaDigits, false)
+    await db.update(shops).set({ banglaDigits: true }).where(eq(shops.id, SHOP))
+    assert.equal((await run<Record<string, unknown>>(sf.shop!.get)).banglaDigits, true)
+    await db.update(shops).set({ banglaDigits: false }).where(eq(shops.id, SHOP))
+  })
+
   test('the scripts installed apps add to the online store are part of the shop, and only while installed', async () => {
     const appUrl = 'http://127.0.0.1:4999'
     const { app } = await appService.registerApp(

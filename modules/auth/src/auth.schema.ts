@@ -2,7 +2,7 @@
 // history in modules/db/migrations. The `user` table is @shopnex/core's: it is one of the foundation tables that
 // every module points at (shops, user, apps, api_tokens).
 // Tables required by Better Auth (drizzle adapter), and the counters for rate limits
-import { index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
+import { boolean, index, integer, pgTable, text, timestamp } from 'drizzle-orm/pg-core'
 import { user } from '@shopnex/core/schema'
 
 export const session = pgTable('session', {
@@ -39,6 +39,24 @@ export const account = pgTable('account', {
   createdAt: timestamp('created_at').notNull().defaultNow(),
   updatedAt: timestamp('updated_at').notNull().defaultNow(),
 })
+
+// two-factor plugin (SoftoChain WS-8): a staff account's TOTP secret and its hashed recovery codes, both encrypted by
+// Better Auth with the session secret. One row per user.
+export const twoFactor = pgTable(
+  'two_factor',
+  {
+    id: text('id').primaryKey(),
+    secret: text('secret').notNull(),
+    backupCodes: text('backup_codes').notNull(),
+    userId: text('user_id')
+      .notNull()
+      .references(() => user.id, { onDelete: 'cascade' }),
+    verified: boolean('verified').default(true),
+    failedVerificationCount: integer('failed_verification_count').default(0),
+    lockedUntil: timestamp('locked_until'),
+  },
+  (t) => [index('two_factor_user_idx').on(t.userId), index('two_factor_secret_idx').on(t.secret)],
+)
 
 export const verification = pgTable('verification', {
   id: text('id').primaryKey(),

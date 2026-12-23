@@ -1,0 +1,74 @@
+{%- comment -%}
+  /blog, /blog/category/{handle} and /blog/tag/{tag}: the posts newest first, the categories to narrow them,
+  and paging (blog.articles, blog.categories, paginate)
+{%- endcomment -%}
+<main class="grid w-full gap-8 px-6 py-8 md:px-8 lg:px-12">
+  <header class="grid gap-4">
+    <h1 class="font-heading text-heading">
+      {%- if blog.current_tag %}{{ 'blog.tagged' | t: tag: blog.current_tag }}{% else %}{{ blog.title }}{% endif -%}
+    </h1>
+    {%- if blog.description != blank %}
+      <p class="max-w-prose-wide text-copy opacity-80">{{ blog.description }}</p>
+    {%- endif %}
+    {%- if blog.categories.size > 0 %}
+      <nav aria-label="{{ 'blog.categories' | t }}">
+        <ul class="flex flex-wrap gap-2">
+          <li>
+            <a href="{{ blog.root_url }}" class="inline-block rounded border border-primary/10 px-3 py-1 text-fine {% if blog.current_category == nil and blog.current_tag == nil %}bg-primary text-contrast{% endif %}">
+              {{- 'blog.all_posts' | t -}}
+            </a>
+          </li>
+          {%- for c in blog.categories %}
+            <li>
+              <a href="{{ c.url }}" class="inline-block rounded border border-primary/10 px-3 py-1 text-fine {% if c.active %}bg-primary text-contrast{% endif %}">{{ c.title }}</a>
+            </li>
+          {%- endfor %}
+        </ul>
+      </nav>
+    {%- endif %}
+  </header>
+
+  {%- if blog.articles.size == 0 %}
+    <p class="text-copy opacity-80">{{ 'blog.no_posts' | t }}</p>
+  {%- else %}
+    <div class="grid grid-cols-1 gap-x-6 gap-y-10 md:grid-cols-2 lg:grid-cols-3">
+      {%- for article in blog.articles %}
+        <article class="grid content-start gap-3">
+          {%- if article.image %}
+            <a href="{{ article.url }}" class="block aspect-[3/2] overflow-hidden rounded bg-primary/5">
+              <img src="{{ article.image | image_url: width: 800 }}" alt="{{ article.image.alt | default: article.title }}" loading="lazy" class="h-full w-full object-cover object-center" />
+            </a>
+          {%- endif %}
+          <p class="text-fine opacity-70">
+            <time datetime="{{ article.published_at }}">{{ article.published_at | date: '%B %-d, %Y' }}</time>
+            {%- if article.category %} · <a href="{{ article.category.url }}" class="underline-offset-4 hover:underline">{{ article.category.title }}</a>{% endif %}
+          </p>
+          <h2 class="font-heading text-lead"><a href="{{ article.url }}">{{ article.title }}</a></h2>
+          {%- if article.excerpt != blank %}
+            <p class="text-copy opacity-80">{{ article.excerpt }}</p>
+          {%- endif %}
+          <a href="{{ article.url }}" class="font-bold underline-offset-4 hover:underline">{{ 'blog.read_more' | t }}</a>
+        </article>
+      {%- endfor %}
+    </div>
+  {%- endif %}
+
+  {%- if paginate.next or paginate.first %}
+    <nav aria-label="{{ 'general.pagination' | t }}" class="flex items-center justify-between pt-4">
+      {%- if paginate.first %}
+        <a href="{{ paginate.first.url }}" class="flex items-center gap-2 font-bold">
+          {% render 'icon', name: 'arrow-left', class: 'icon' %} {{ 'blog.newest_posts' | t }}
+        </a>
+      {%- else %}
+        <span></span>
+      {%- endif %}
+      {%- if paginate.next %}
+        <a href="{{ paginate.next.url }}" class="flex items-center gap-2 font-bold">
+          {{ 'blog.older_posts' | t }} {% render 'icon', name: 'arrow-right', class: 'icon' %}
+        </a>
+      {%- endif %}
+    </nav>
+  {%- endif %}
+
+  <p class="text-fine"><a href="{{ blog.rss_url }}" class="underline underline-offset-4">{{ 'blog.rss_feed' | t }}</a></p>
+</main>

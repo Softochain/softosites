@@ -46,6 +46,11 @@ server {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
     }
+    # The installable admin: its service worker, manifest, icons and offline page (apps/admin-ui/public). Admin host only.
+    location ~ ^/((sw\.js|manifest\.webmanifest|offline\.html)$|pwa/) {
+        proxy_pass http://@@ADMIN_UPSTREAM@@;
+        include @@PROXY_SNIPPET@@;
+    }
     # The storefront's purge endpoint is for ShopNex inside the container only
     location ^~ /shopnex/cache/ { return 404; }
     location / {

@@ -30,6 +30,7 @@ const CODES = [
   'vi',
   'id',
   'hi',
+  'bn',
 ]
 
 const label = (code: string) => {

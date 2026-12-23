@@ -70,6 +70,11 @@ export const Shop = z.object({
    * account link. Defaults to on, for a ShopNex that does not send it yet.
    */
   customerAccounts: z.boolean().default(true),
+  /**
+   * Prices are written in Bangla digits (০-৯) when the storefront speaks Bangla (Settings → General). Latin
+   * digits otherwise, and in every other language. Defaults to off, for a ShopNex that does not send it yet.
+   */
+  banglaDigits: z.boolean().default(false),
   /** ISO 3166-1 alpha-2 codes of the countries the shop sells to. Two or more: a storefront can offer a country picker. */
   shipToCountries: z.array(z.string()),
   /**
@@ -174,6 +179,42 @@ export const Page = z.object({
   /** Plain-text start of the body, for listings and meta descriptions */
   bodySummary: z.string(),
   seo: Seo,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
+
+// ── blog ──────────────────────────────────────────────────────────────────────
+
+// Shopify Blog: a category of articles (Online store → Blog → Categories)
+export const BlogCategory = z.object({
+  id: z.uuid(),
+  handle: z.string(),
+  title: z.string(),
+  /** Plain text */
+  description: z.string(),
+  seo: Seo,
+  createdAt: z.iso.datetime(),
+  updatedAt: z.iso.datetime(),
+})
+
+// Shopify Article: a blog post. Only live posts are returned (not drafts, not ones scheduled for later).
+export const Article = z.object({
+  id: z.uuid(),
+  handle: z.string(),
+  title: z.string(),
+  /** HTML (sanitized by ShopNex). Shopify: contentHtml */
+  body: z.string(),
+  /** The merchant's excerpt, else the plain-text start of the body */
+  excerpt: z.string(),
+  image: Image.nullable(),
+  /** Shopify: authorV2.name */
+  authorName: z.string().nullable(),
+  /** Lowercase */
+  tags: z.array(z.string()),
+  /** Shopify: blog */
+  category: z.object({ id: z.uuid(), handle: z.string(), title: z.string() }).nullable(),
+  seo: Seo,
+  publishedAt: z.iso.datetime(),
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 })
@@ -520,6 +561,8 @@ export type Product = z.infer<typeof Product>
 export type Collection = z.infer<typeof Collection>
 export type ProductSortKey = z.infer<typeof ProductSortKey>
 export type Page = z.infer<typeof Page>
+export type BlogCategory = z.infer<typeof BlogCategory>
+export type Article = z.infer<typeof Article>
 export type MenuItemType = z.infer<typeof MenuItemType>
 export type MenuItem = z.infer<typeof MenuItem>
 export type Menu = z.infer<typeof Menu>

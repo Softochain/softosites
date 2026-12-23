@@ -21,6 +21,7 @@ import {
   type ListCounts,
 } from '@/lib/list-counts'
 import { analyticsScript } from '@/lib/analytics'
+import { useServiceWorker } from '@/lib/service-worker'
 import { getAnalyticsConfig } from '@/lib/session.functions'
 import { CreateShopForm } from '@/screens/signup/create-shop-form'
 
@@ -78,7 +79,15 @@ export const Route = createFileRoute('/admin')({
   loader: () => getAnalyticsConfig(),
   // Login, signup, setup and the whole admin stay out of search results. noindex (not a robots.txt block) so crawlers can still read it.
   head: ({ loaderData }) => ({
-    meta: [{ name: 'robots', content: 'noindex, nofollow' }],
+    meta: [
+      { name: 'robots', content: 'noindex, nofollow' },
+      // Installable admin (public/manifest.webmanifest, public/sw.js)
+      { name: 'theme-color', content: '#f9f9f8' },
+    ],
+    links: [
+      { rel: 'manifest', href: '/manifest.webmanifest' },
+      { rel: 'apple-touch-icon', href: '/pwa/apple-touch-icon.png' },
+    ],
     scripts: loaderData ? [{ children: analyticsScript(loaderData) }] : [],
   }),
   component: AdminLayout,
@@ -87,6 +96,7 @@ export const Route = createFileRoute('/admin')({
 function AdminLayout() {
   const { access } = Route.useRouteContext()
   useLoadOtherListCounts(isShopManager(access.tenant))
+  useServiceWorker()
   // Decide from the page that is actually rendered (the router's matches, which is what <Outlet /> shows), never from
   // a location: `location` changes the moment a navigation starts and `resolvedLocation` is updated separately from the
   // matches, so either can disagree with the page on screen and wrap it in the wrong chrome (the welcome step inside
