@@ -548,14 +548,14 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
     const blocks = (s.blocks ?? []).map((b) => ({
       id: b.id,
       type: b.type,
-      settings: settingsObject(definition.blocks[b.type]!.settings, b.settings, loader),
+      settings: settingsObject(definition.blocks[b.type]!.settings, b.settings, loader, { dynamic: true }),
       // What Shopify themes print on a block's element so the editor finds it: {{ block.shopify_attributes }}
       shopify_attributes: new SafeHtml(`${THEME_BLOCK_ATTRIBUTE}="${escapeAttribute(b.id)}"`),
     }))
     return {
       id: s.id,
       type: s.type,
-      settings: settingsObject(definition.settings, s.settings, loader),
+      settings: settingsObject(definition.settings, s.settings, loader, { dynamic: true }),
       blocks,
       block_order: blocks.map((b) => b.id),
     }

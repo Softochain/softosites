@@ -29,7 +29,7 @@ import {
 import { formatMoney, moneyAmount } from '@shopnex/storefront-sdk/money'
 import { THEME_SECTION_ATTRIBUTE } from '@shopnex/storefront-sdk/theme-preview'
 import { THEME_MAIN_SECTION } from '@shopnex/storefront-sdk/theme'
-import { ImageDrop, MoneyDrop, SafeHtml } from './drops'
+import { DynamicSourceRef, ImageDrop, MoneyDrop, SafeHtml } from './drops'
 import { translateKey } from './locales'
 
 /** A block as templates see it, like Shopify's (`block.id`, `block.type`, `block.settings`, `block.shopify_attributes`) */
@@ -335,8 +335,44 @@ function* writeSection(
     if (main !== undefined) emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">${main}</div>`)
     return
   }
+  section = yield* resolveDynamicSources(ctx, section)
   const templates = (yield liquid.parseFile(`sections/${section.type}`)) as Template[]
   emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">`)
   yield liquid.renderer.renderTemplates(templates, ctx.spawn({ section }), emitter)
   emitter.write('</div>')
+}
+
+/**
+ * The section with its connected settings (`{{ product.title }}`) read from the page being rendered: the product page's
+ * product, the collection, the page, the shop. One that reads nothing (no product on the home page) is empty.
+ */
+function* resolveDynamicSources(ctx: Context, section: SectionObject): Generator<unknown, SectionObject, unknown> {
+  const language = ctx.getSync(['localization', 'language', 'iso_code']) ?? ctx.getSync(['shop', 'language'])
+  const formatPrice = (money: MoneyDrop) =>
+    formatMoney(MoneyDrop.unwrap(money)!, typeof language === 'string' && language ? language : 'en')
+  function* resolve(settings: Record<string, unknown>): Generator<unknown, Record<string, unknown>, unknown> {
+    let out = settings
+    for (const [key, value] of Object.entries(settings)) {
+      if (!(value instanceof DynamicSourceRef)) continue
+      if (out === settings) out = { ...settings }
+      let read: unknown
+      try {
+        read = yield* ctx._get(value.path)
+      } catch {
+        read = null
+      }
+      out[key] = value.settle(read, formatPrice)
+    }
+    return out
+  }
+  const settings = yield* resolve(section.settings)
+  let blocks = section.blocks
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!
+    const resolved = yield* resolve(block.settings)
+    if (resolved === block.settings) continue
+    if (blocks === section.blocks) blocks = [...blocks]
+    blocks[i] = { ...block, settings: resolved }
+  }
+  return settings === section.settings && blocks === section.blocks ? section : { ...section, settings, blocks }
 }

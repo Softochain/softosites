@@ -518,3 +518,106 @@ export function activeTemplate(
 export function defaultTemplateSections(definition: ThemeDefinition, base: ThemeTemplateBase): ThemeSection[] {
   return definition.pages[base]?.sections ?? [{ id: THEME_MAIN_SECTION, type: THEME_MAIN_SECTION, settings: {} }]
 }
+
+// ── dynamic sources ───────────────────────────────────────────────────────────
+
+/** Where a dynamic source reads from: the page's product, collection or page, or the shop */
+export const DYNAMIC_SOURCE_ROOTS = ['product', 'collection', 'page', 'shop'] as const
+export type DynamicSourceRoot = (typeof DYNAMIC_SOURCE_ROOTS)[number]
+
+/** Setting field types a dynamic source can fill */
+export const DYNAMIC_SOURCE_FIELD_TYPES = ['text', 'textarea', 'url', 'image'] as const
+export type DynamicSourceFieldType = (typeof DYNAMIC_SOURCE_FIELD_TYPES)[number]
+
+export interface DynamicSource {
+  root: DynamicSourceRoot
+  path: string[]
+}
+
+/** The prefix of a custom field (a metafield, in Shopify's words) path: `product.custom_fields.material` */
+export const DYNAMIC_SOURCE_CUSTOM_FIELDS = 'custom_fields'
+
+const dynamicSourcePattern = /^\{\{\s*([a-z]+)((?:\.[a-z0-9_]+){1,3})\s*\}\}$/
+
+/**
+ * A setting value connected to the page's data, as Shopify's "Connect dynamic source": exactly `{{ product.title }}`
+ * (or `{{ product.custom_fields.material }}`), nothing around it, no filters. Anything else is a plain value.
+ */
+export function parseDynamicSource(value: unknown): DynamicSource | null {
+  if (typeof value !== 'string' || value.length > 200) return null
+  const match = dynamicSourcePattern.exec(value.trim())
+  if (!match) return null
+  const root = match[1] as DynamicSourceRoot
+  if (!DYNAMIC_SOURCE_ROOTS.includes(root)) return null
+  const path = match[2]!.slice(1).split('.')
+  // A custom field needs its key, and nothing goes past it
+  if (path[0] === DYNAMIC_SOURCE_CUSTOM_FIELDS && path.length !== 2) return null
+  if (path[0] !== DYNAMIC_SOURCE_CUSTOM_FIELDS && path.length > 2) return null
+  return { root, path }
+}
+
+export const isDynamicSource = (value: unknown) => parseDynamicSource(value) !== null
+
+/** The value that connects a setting to a source: `{{ product.title }}` */
+export function dynamicSourceValue(source: DynamicSource): string {
+  return `{{ ${[source.root, ...source.path].join('.')} }}`
+}
+
+export interface DynamicSourceOption {
+  /** `product.title` */
+  key: string
+  root: DynamicSourceRoot
+  path: string[]
+  label: string
+  types: readonly DynamicSourceFieldType[]
+}
+
+const TEXT = ['text', 'textarea'] as const
+const option = (key: string, label: string, types: readonly DynamicSourceFieldType[]): DynamicSourceOption => {
+  const [root, ...path] = key.split('.') as [DynamicSourceRoot, ...string[]]
+  return { key, root, path, label, types }
+}
+
+/** The fields the editor offers to connect, per source */
+export const DYNAMIC_SOURCE_OPTIONS: readonly DynamicSourceOption[] = [
+  option('product.title', 'Product title', TEXT),
+  option('product.vendor', 'Product vendor', TEXT),
+  option('product.type', 'Product type', TEXT),
+  option('product.price', 'Product price', TEXT),
+  option('product.compare_at_price', 'Product compare-at price', TEXT),
+  option('product.description', 'Product description', ['textarea']),
+  option('product.featured_image', 'Product image', ['image']),
+  option('product.url', 'Product link', ['url']),
+  option('collection.title', 'Collection title', TEXT),
+  option('collection.description', 'Collection description', ['textarea']),
+  option('collection.image', 'Collection image', ['image']),
+  option('collection.url', 'Collection link', ['url']),
+  option('page.title', 'Page title', TEXT),
+  option('page.summary', 'Page summary', TEXT),
+  option('page.url', 'Page link', ['url']),
+  option('shop.name', 'Store name', TEXT),
+]
+
+/**
+ * What a field on a page can connect to: the page's own item (a product page's product, a collection page's
+ * collection, a page's page) and the shop, which every page has. `base` is the page's template base, or null.
+ */
+export function dynamicSourcesFor(fieldType: string, base: ThemeTemplateBase | null): DynamicSourceOption[] {
+  return DYNAMIC_SOURCE_OPTIONS.filter(
+    (o) => (o.types as readonly string[]).includes(fieldType) && (o.root === 'shop' || o.root === base),
+  )
+}
+
+/** Whether a field on a page of this base can connect a custom field: products have them (`product.custom_fields.material`) */
+export const canConnectCustomFields = (fieldType: string, base: ThemeTemplateBase | null) =>
+  base === 'product' && (DYNAMIC_SOURCE_FIELD_TYPES as readonly string[]).includes(fieldType)
+
+/** A readable name for a connected value: `Product title`, `Product · custom field material` */
+export function dynamicSourceLabel(source: DynamicSource): string {
+  const key = [source.root, ...source.path].join('.')
+  const known = DYNAMIC_SOURCE_OPTIONS.find((o) => o.key === key)
+  if (known) return known.label
+  const root = source.root.charAt(0).toUpperCase() + source.root.slice(1)
+  if (source.path[0] === DYNAMIC_SOURCE_CUSTOM_FIELDS) return `${root} · custom field ${source.path[1]}`
+  return `${root} · ${source.path.join('.')}`
+}

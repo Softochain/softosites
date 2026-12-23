@@ -19,6 +19,12 @@ import type {
   ThemeSettingField,
   ThemeSettings,
 } from '@shopnex/storefront-sdk'
+import {
+  DYNAMIC_SOURCE_FIELD_TYPES,
+  parseDynamicSource,
+  type DynamicSource,
+  type DynamicSourceFieldType,
+} from '@shopnex/storefront-sdk/theme'
 import type { SaidActiveFilter, SaidFilterGroup } from './catalog'
 import { menuItemHref, safeUrl } from './links'
 import { browserBaseUrl, orNull, shopnex } from './shopnex'
@@ -558,13 +564,56 @@ const uploadedFileUrl = (url: string) =>
   url.startsWith('/api/files/') ? browserBaseUrl().replace(/\/$/, '') + url : url
 
 /**
+ * A section or block setting connected to the page's data (`{{ product.title }}`): the section tag reads it from the
+ * render context just before the section renders, so the preview and the storefront show the live value. Unresolved,
+ * it outputs nothing.
+ */
+export class DynamicSourceRef {
+  constructor(
+    readonly source: DynamicSource,
+    readonly type: DynamicSourceFieldType,
+  ) {}
+  get path(): string[] {
+    return [this.source.root, ...this.source.path]
+  }
+  /** The value read from the context, as the field's type has it: links and images only as safe URLs, text as text */
+  settle(value: unknown, formatPrice: (money: MoneyDrop) => string): unknown {
+    if (value instanceof MoneyDrop) value = formatPrice(value)
+    if (this.type === 'url' || this.type === 'image') {
+      const url = value instanceof ImageDrop ? value.src : typeof value === 'string' ? value : ''
+      const safe = safeUrl(url) ?? ''
+      return this.type === 'image' ? uploadedFileUrl(safe) : safe
+    }
+    if (value instanceof SafeHtml) return value
+    if (value instanceof Drop) return value.valueOf()
+    if (typeof value === 'string' || typeof value === 'number' || typeof value === 'boolean') return value
+    return ''
+  }
+  valueOf() {
+    return ''
+  }
+  toString() {
+    return ''
+  }
+}
+
+/**
  * Settings (the theme's, or a section's) as templates see them: `collection` fields are the collection,
  * `url` and `image` fields only safe URLs ('' otherwise: no javascript:), `code` fields output as is.
  */
-export function settingsObject(fields: readonly ThemeSettingField[], values: ThemeSettings, loader: Loader) {
+export function settingsObject(
+  fields: readonly ThemeSettingField[],
+  values: ThemeSettings,
+  loader: Loader,
+  { dynamic = false }: { dynamic?: boolean } = {},
+) {
   return Object.fromEntries(
     fields.map((field) => {
       const value = values[field.id]
+      if (dynamic && (DYNAMIC_SOURCE_FIELD_TYPES as readonly string[]).includes(field.type)) {
+        const source = parseDynamicSource(value)
+        if (source) return [field.id, new DynamicSourceRef(source, field.type as DynamicSourceFieldType)]
+      }
       switch (field.type) {
         case 'collection':
           return [field.id, collectionSetting(value, loader)]

@@ -355,6 +355,9 @@ export function ThemeEditor({
   const ownerSections = isGlobal ? group : sections
   const setOwnerSections = (next: ThemeSection[], key?: string) =>
     setPageSections(isGlobal ? THEME_STATIC_PAGE : page, next, key)
+  // What section and block settings can connect to: the open template's item (a global section shows on every page,
+  // so only the shop)
+  const sources = { base: isGlobal ? null : (openTemplate?.base ?? null) }
   const selectedDefinition = selectedSection ? definition.sections[selectedSection.type] : undefined
 
   function setSectionSetting(id: string, value: ThemeSettingValue) {
@@ -649,6 +652,7 @@ export function ThemeEditor({
                   fields={blockDefinition.settings}
                   values={resolveSettings(blockDefinition.settings, selectedBlock.settings)}
                   onChange={setBlockSetting}
+                  sources={sources}
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
@@ -681,6 +685,7 @@ export function ThemeEditor({
                       fields={selectedDefinition.settings}
                       values={resolveSettings(selectedDefinition.settings, selectedSection.settings)}
                       onChange={setSectionSetting}
+                      sources={sources}
                     />
                   ) : null}
                   {blockTypes.length > 0 && (
