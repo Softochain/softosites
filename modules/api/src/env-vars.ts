@@ -14,6 +14,23 @@ export interface EnvVar {
 
 export const ENV_VARS: EnvVar[] = [
   {
+    name: 'PLATFORM_NAME',
+    required: false,
+    default: 'SoftoSites',
+    description: 'Platform name shown in the admin (sign-in, setup, sidebar, page titles), the API docs title and test webhooks. Up to 60 characters.',
+  },
+  {
+    name: 'PLATFORM_LOGO_URL',
+    required: false,
+    description: 'Logo shown in the admin instead of the built-in mark. An https URL or a same-site path; anything else is ignored.',
+  },
+  {
+    name: 'PLATFORM_FAVICON',
+    required: false,
+    default: '/favicon.svg',
+    description: 'Admin favicon. An https URL or a same-site path; anything else is ignored.',
+  },
+  {
     name: 'DATABASE_URL',
     required: true,
     description:

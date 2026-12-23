@@ -1,0 +1,1 @@
+export { startMarketingWorker } from './queue'

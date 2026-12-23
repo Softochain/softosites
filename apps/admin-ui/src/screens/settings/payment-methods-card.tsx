@@ -24,6 +24,7 @@ import { Field, FieldGroup } from '@/components/ui/field'
 import { orpc, type Outputs } from '@/lib/orpc'
 import { AppIcon, InstallButton } from '../apps/installed-apps-card'
 import { samplePaymentMethod } from './samples'
+import { useBrand } from '@/lib/brand'
 
 type Method = Outputs['admin']['paymentMethods']['list'][number]
 
@@ -142,6 +143,7 @@ function MethodDialog({
   size?: 'sm' | 'default'
   onClose?: () => void
 }) {
+  const { name: platform } = useBrand()
   const queryClient = useQueryClient()
   const [open, setOpen] = useState(false)
   // Editing: the list opens it from a row and closes it. Creating: it has its own button
@@ -211,7 +213,7 @@ function MethodDialog({
           <DialogDescription>
             {appMethod
               ? 'Taken by a payments app. Its settings (keys, accounts) are in the app: Manage.'
-              : 'For payments that happen outside ShopNex.'}
+              : `For payments that happen outside ${platform}.`}
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate>

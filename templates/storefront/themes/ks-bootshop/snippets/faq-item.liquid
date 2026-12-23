@@ -11,11 +11,12 @@
       data-bs-target="#{{ id }}"
       aria-expanded="false"
       aria-controls="{{ id }}"
+      data-faq-question
     >
       {{- question -}}
     </button>
   </h3>
   <div id="{{ id }}" class="accordion-collapse collapse" data-bs-parent="#{{ parent }}">
-    <div class="accordion-body">{{ answer }}</div>
+    <div class="accordion-body" data-faq-answer>{{ answer }}</div>
   </div>
 </div>

@@ -7,6 +7,7 @@
 //   POST /shopnex/cache/purge   authorization: Bearer <token>   {"shopId":"…"} | {"host":"shop.example.com"} | {"all":true}
 import type { APIRoute } from 'astro'
 import { authorizedPurge, pageCache, purgeToken } from '../../../core/page-cache'
+import { clearMarketingCache } from '../../../core/marketing'
 
 export const prerender = false
 
@@ -30,6 +31,7 @@ export const POST: APIRoute = async ({ request }) => {
   const host = typeof body.host === 'string' && body.host ? body.host : undefined
   if (!shopId && !host && body.all !== true) return json(400, { error: 'shopId, host or all is required' })
   const purged = pageCache.purge({ shopId, host })
+  clearMarketingCache()
   return json(200, { purged })
 }
 

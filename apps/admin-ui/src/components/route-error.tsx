@@ -18,7 +18,7 @@ export function RouteError({ error }: ErrorComponentProps) {
 
   return (
     <div className="flex flex-col items-start gap-3 p-6">
-      <h1 className="text-lg font-semibold">A new version of ShopNex is available</h1>
+      <h1 className="text-lg font-semibold">A new version is available</h1>
       <p className="text-muted-foreground text-sm">Reload the page to continue.</p>
       <Button onClick={() => window.location.reload()}>Reload</Button>
     </div>

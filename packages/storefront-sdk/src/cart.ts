@@ -103,6 +103,11 @@ export async function addToCart(merchandiseId: string, quantity = 1) {
       throw error
     }
   }
+  // For analytics (SoftoChain tracking, docs/softochain/TRACKING-EVENTS.md): which line was added, after it was
+  const line = $cart.get()?.lines.find((l) => l.merchandise.id === merchandiseId)
+  if (typeof document !== 'undefined') {
+    document.dispatchEvent(new CustomEvent('shopnex:cart-add', { detail: { merchandiseId, quantity, line, cart: $cart.get() } }))
+  }
   $cartOpen.set(true)
 }
 

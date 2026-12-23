@@ -14,6 +14,7 @@ import {
 import { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
 import { PreviewLoader } from '../preview-loader'
+import { useBrand } from '@/lib/brand'
 
 // Tokens last an hour; renew well before that
 const TOKEN_REFRESH_MS = 45 * 60 * 1000
@@ -61,6 +62,7 @@ export function PreviewFrame({
   path = '/',
   device,
 }: Props) {
+  const { name: platform } = useBrand()
   const frame = useRef<HTMLIFrameElement>(null)
   const origin = new URL(storefrontUrl).origin
   const [token, setToken] = useState<string | null>(null)
@@ -148,7 +150,7 @@ export function PreviewFrame({
     <div className="flex h-full flex-col">
       {noBridge && (
         <p className="border-b bg-amber-50 px-3 py-2 text-xs text-amber-900 dark:bg-amber-950 dark:text-amber-200">
-          The storefront isn&apos;t showing your draft. Check that it is connected to this ShopNex (in the bundled
+          The storefront isn&apos;t showing your draft. Check that it is connected to this {platform} (in the bundled
           template: COMMERCE_PROVIDER=shopnex) and that its theme supports the editor.
         </p>
       )}

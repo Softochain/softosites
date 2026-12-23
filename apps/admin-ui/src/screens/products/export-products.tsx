@@ -3,6 +3,7 @@ import { platformOptions, ExportDialog, FormatSelect } from '@/components/admin/
 import { fetchAll } from '@/lib/csv'
 import { formatMinorInput } from '@/lib/money'
 import { client, type Outputs } from '@/lib/orpc'
+import { useBrand } from '@/lib/brand'
 
 type ExportSource = 'shopify' | 'woocommerce' | 'magento'
 type Product = Outputs['admin']['products']['list']['items'][number]
@@ -304,6 +305,7 @@ const exporters: Record<ExportSource, (products: Product[], currency: string) =>
 const formats = platformOptions<ExportSource>(['shopify', 'woocommerce', 'magento'], 'Products CSV')
 
 export function ExportProductsDialog({ currency }: { currency: string }) {
+  const { name: platform } = useBrand()
   const [source, setSource] = useState<ExportSource>('shopify')
 
   async function build() {
@@ -317,7 +319,7 @@ export function ExportProductsDialog({ currency }: { currency: string }) {
       noun="products"
       filename={`shopnex-products-${source}`}
       build={build}
-      description="Download your ShopNex catalog as a CSV formatted for another commerce platform."
+      description={`Download your ${platform} catalog as a CSV formatted for another commerce platform.`}
     >
       <FormatSelect label="Export format" value={source} options={formats} onChange={setSource} />
     </ExportDialog>
