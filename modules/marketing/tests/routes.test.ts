@@ -14,6 +14,10 @@ const { shops } = await import('@shopnex/core/schema')
 const { marketingRoutes } = await import('../src/routes')
 const { saveSettings } = await import('../src/settings')
 const { createRedirect, createSnippet, clearPageCache } = await import('../src/data')
+const { clientRelayKey, signClient } = await import('../src/client')
+const { marketingBrowserContext } = await import('../src/marketing.schema')
+const { cartHash } = await import('../src/queue')
+const { and, eq } = await import('drizzle-orm')
 
 const META_TOKEN = 'EAAdemoTOKENnotreal123'
 const TT_TOKEN = 'ttDemoToken789'
@@ -68,4 +72,29 @@ test('POST /marketing/events: size, JSON and shape are checked', async () => {
   const ok = await post(JSON.stringify({ event: 'AddToCart', eventId: 'ev_route_0001', consent: { analytics: true, marketing: true }, value: 5, currency: 'BDT' }))
   assert.equal(ok.status, 200)
   assert.deepEqual(await ok.json(), { ok: true, queued: 2 })
+})
+
+test('POST /marketing/events: a direct caller cannot choose the buyer IP; the signed storefront relay can', async () => {
+  const send = (cart: string, headers: Record<string, string>) =>
+    marketingRoutes.request('/marketing/events', {
+      method: 'POST',
+      body: JSON.stringify({ event: 'ViewContent', eventId: `ev_ip_${cart}`, consent: { analytics: true, marketing: true }, cart }),
+      headers: { 'content-type': 'application/json', ...headers },
+    })
+  const storedIp = async (cart: string) =>
+    (await db.select().from(marketingBrowserContext).where(and(eq(marketingBrowserContext.shopId, shopId), eq(marketingBrowserContext.cartHash, cartHash(cart)))))[0]?.ip
+
+  // Spoofed header straight at the API (through nginx, which sets X-Real-IP to the real peer)
+  assert.equal((await send('cart_spoofed_1', { 'x-softo-client-ip': '6.6.6.6', 'x-real-ip': '203.0.113.77' })).status, 200)
+  assert.equal(await storedIp('cart_spoofed_1'), '203.0.113.77')
+
+  // Forged signature
+  assert.equal((await send('cart_spoofed_2', { 'x-softo-client-ip': '6.6.6.6', 'x-softo-client-sig': 'a'.repeat(64), 'x-real-ip': '203.0.113.77' })).status, 200)
+  assert.equal(await storedIp('cart_spoofed_2'), '203.0.113.77')
+
+  // The storefront server's relay, signed with the key derived from SHOPNEX_SECRET
+  const key = clientRelayKey()!
+  const ok = await send('cart_relayed_1', { 'x-softo-client-ip': '198.51.100.7', 'x-softo-client-ua': 'Buyer UA', 'x-softo-client-sig': signClient(key, '198.51.100.7', 'Buyer UA') })
+  assert.equal(ok.status, 200)
+  assert.equal(await storedIp('cart_relayed_1'), '198.51.100.7')
 })

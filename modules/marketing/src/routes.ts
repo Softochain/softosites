@@ -11,6 +11,7 @@ import { findRedirect, pageConfig } from './data'
 import { registerPurchaseHook } from './purchase'
 import { startMarketingWorker } from './queue'
 import { ingestBeacon, BeaconError } from './beacon'
+import { eventClient } from './client'
 
 registerPurchaseHook()
 startMarketingWorker(db)
@@ -57,9 +58,10 @@ marketingRoutes.post('/marketing/events', async (c) => {
   } catch {
     return c.json({ error: 'bad_json' }, 400)
   }
-  const ip = c.req.header('x-softo-client-ip') || c.req.header('x-real-ip') || c.req.header('x-forwarded-for')?.split(',')[0]?.trim() || ''
+  // The relayed buyer IP/UA only with the storefront's signature; otherwise the address our proxy saw (client.ts)
+  const { ip, userAgent } = eventClient(c.req.raw.headers)
   try {
-    const queued = await ingestBeacon(db, shop.id, body, { ip, userAgent: c.req.header('x-softo-client-ua') || c.req.header('user-agent') || '' })
+    const queued = await ingestBeacon(db, shop.id, body, { ip, userAgent })
     return c.json({ ok: true, queued })
   } catch (error) {
     if (error instanceof BeaconError) return c.json({ error: error.code }, error.status as 400)
