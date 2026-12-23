@@ -81,7 +81,4 @@
 .sx-col{padding:var(--sx-col-pad,0);border-radius:12px;background:var(--sx-col-bg,transparent);color:var(--sx-col-fg,inherit);text-align:var(--sx-col-align,left)}
 .sx-col__media{aspect-ratio:var(--sx-ratio,4/3);border-radius:12px;overflow:hidden;margin-bottom:12px}
 .sx-col .sx__h{font-size:clamp(1.15rem,2vw,1.4rem)}
-/* per-device visibility (any section) */
-@media (max-width:749px){.shopnex-hide-mobile{display:none!important}}
-@media (min-width:750px){.shopnex-hide-desktop{display:none!important}}
 @media (prefers-reduced-motion:reduce){.sx *{transition:none!important}}

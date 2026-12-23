@@ -9,6 +9,7 @@ import {
   PaletteIcon,
   Redo2Icon,
   SmartphoneIcon,
+  TabletIcon,
   Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
@@ -36,7 +37,6 @@ import {
 } from '@shopnex/storefront-sdk/theme'
 import { Button } from '@/components/ui/button'
 import { Workspace, WorkspaceBody } from '@/components/admin/workspace'
-import { WorkspaceTabs } from '@/components/admin/workspace-tabs'
 import {
   Dialog,
   DialogClose,
@@ -92,6 +92,85 @@ const stable = (value: unknown): string =>
       : v,
   )
 
+type PreviewDevice = 'desktop' | 'tablet' | 'mobile'
+const DEVICES = [
+  { id: 'desktop', label: 'Desktop', Icon: MonitorIcon },
+  { id: 'tablet', label: 'Tablet', Icon: TabletIcon },
+  { id: 'mobile', label: 'Mobile', Icon: SmartphoneIcon },
+] as const
+
+type Pane = 'sections' | 'preview' | 'settings'
+
+/** The pane switcher: all three panes on a phone; on a tablet the preview is always shown, so sections or settings */
+function EditorTabs({ value, onChange }: { value: Pane; onChange: (pane: Pane) => void }) {
+  const tabs: { id: Pane; label: string; phoneOnly?: boolean }[] = [
+    { id: 'sections', label: 'Sections' },
+    { id: 'preview', label: 'Preview', phoneOnly: true },
+    { id: 'settings', label: 'Settings' },
+  ]
+  // On a tablet "preview" isn't a pane of its own: the sections pane shows beside it
+  const current = value === 'preview' ? 'sections' : value
+  return (
+    <div role="tablist" className="flex shrink-0 border-b lg:hidden">
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={value === tab.id}
+          onClick={() => onChange(tab.id)}
+          className={cn(
+            'min-h-11 flex-1 border-b-2 py-2 text-sm font-medium text-muted-foreground',
+            value === tab.id ? 'border-primary text-foreground' : 'border-transparent',
+            tab.phoneOnly && 'md:hidden',
+            current === tab.id && 'md:border-primary md:text-foreground',
+          )}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Where the section shows: every device, or only desktop or mobile (narrower than 750px), as in Shopify */
+function VisibilityControl({
+  value,
+  onChange,
+}: {
+  value: ThemeSection['visibility']
+  onChange: (value: ThemeSection['visibility']) => void
+}) {
+  const options = [
+    { value: undefined, label: 'All devices' },
+    { value: 'desktop', label: 'Desktop only' },
+    { value: 'mobile', label: 'Mobile only' },
+  ] as const
+  return (
+    <div className="space-y-1.5">
+      <h3 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Show on</h3>
+      <div role="radiogroup" aria-label="Show on" className="grid grid-cols-3 gap-1 rounded-md border p-0.5">
+        {options.map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              'min-h-9 rounded px-2 text-xs font-medium text-muted-foreground',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              value === o.value ? 'bg-secondary text-foreground' : 'hover:bg-accent',
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const newSectionId = () => `s${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`
 const newBlockId = () => `b${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`
 
@@ -112,9 +191,10 @@ export function ThemeEditor({
   const [page, setPage] = useState(HOME in definition.pages ? HOME : (Object.keys(definition.pages)[0] ?? HOME))
   const [selected, setSelected] = useState<string | null>(null) // section id; null = theme settings
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null) // a block of the selected section
-  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')
-  // On a phone one pane is shown at a time; from md up all three are
-  const [pane, setPane] = useState<'sections' | 'preview' | 'settings'>('sections')
+  const [device, setDevice] = useState<PreviewDevice>('desktop')
+  // On a phone one pane is shown at a time; on a tablet the preview and one side pane (sections or settings); from lg up
+  // all three
+  const [pane, setPane] = useState<Pane>('sections')
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [reloadKey, setReloadKey] = useState(0)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
@@ -382,6 +462,17 @@ export function ThemeEditor({
   const sources = { base: isGlobal ? null : (openTemplate?.base ?? null) }
   const selectedDefinition = selectedSection ? definition.sections[selectedSection.type] : undefined
 
+  function setSectionVisibility(visibility: ThemeSection['visibility']) {
+    if (!selectedSection) return
+    setOwnerSections(
+      ownerSections.map((s) => {
+        if (s.id !== selectedSection.id) return s
+        const { visibility: _old, ...rest } = s
+        return visibility ? { ...rest, visibility } : rest
+      }),
+    )
+  }
+
   function setSectionSetting(id: string, value: ThemeSettingValue) {
     if (!selectedSection || !selectedDefinition) return
     const settings = { ...resolveSettings(selectedDefinition.settings, selectedSection.settings), [id]: value }
@@ -531,15 +622,17 @@ export function ThemeEditor({
               </Button>
             </ViewControls>
             <ViewControls className="max-md:hidden">
-              {(['desktop', 'mobile'] as const).map((d) => (
+              {DEVICES.map(({ id: d, label, Icon }) => (
                 <Button
                   key={d}
                   variant={device === d ? 'secondary' : 'ghost'}
                   size="icon-sm"
                   onClick={() => setDevice(d)}
-                  aria-label={d === 'desktop' ? 'Desktop preview' : 'Mobile preview'}
+                  aria-label={`${label} preview`}
+                  aria-pressed={device === d}
+                  title={`${label} preview`}
                 >
-                  {d === 'desktop' ? <MonitorIcon /> : <SmartphoneIcon />}
+                  <Icon />
                 </Button>
               ))}
             </ViewControls>
@@ -559,21 +652,14 @@ export function ThemeEditor({
         }
       />
 
-      <WorkspaceTabs
-        tabs={[
-          { id: 'sections', label: 'Sections' },
-          { id: 'preview', label: 'Preview' },
-          { id: 'settings', label: 'Settings' },
-        ]}
-        value={pane}
-        onChange={setPane}
-      />
+      <EditorTabs value={pane} onChange={setPane} />
 
       <WorkspaceBody>
         <aside
           className={cn(
-            'w-full shrink-0 space-y-4 overflow-y-auto border-r p-3 md:w-64',
+            'w-full shrink-0 space-y-4 overflow-y-auto border-r p-3 md:w-72 lg:w-64',
             pane !== 'sections' && 'max-md:hidden',
+            pane === 'settings' && 'md:max-lg:hidden',
           )}
         >
           <div>
@@ -649,7 +735,11 @@ export function ThemeEditor({
         </main>
 
         <aside
-          className={cn('w-full shrink-0 overflow-y-auto border-l p-4 md:w-80', pane !== 'settings' && 'max-md:hidden')}
+          className={cn(
+            // On a tablet it takes the sections pane's place, left of the preview
+            'w-full shrink-0 overflow-y-auto p-4 md:w-72 md:max-lg:order-first md:max-lg:border-r lg:w-80 lg:border-l',
+            pane !== 'settings' && 'max-lg:hidden',
+          )}
         >
           {selectedSection && selectedBlock ? (
             <div className="space-y-4">
@@ -719,6 +809,7 @@ export function ThemeEditor({
                       sources={sources}
                     />
                   ) : null}
+                  <VisibilityControl value={selectedSection.visibility} onChange={setSectionVisibility} />
                   {blockTypes.length > 0 && (
                     <div className="space-y-2">
                       <h3 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Blocks</h3>

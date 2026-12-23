@@ -28,7 +28,12 @@ import {
 } from 'liquidjs'
 import { formatMoney, moneyAmount } from '@shopnex/storefront-sdk/money'
 import { THEME_SECTION_ATTRIBUTE } from '@shopnex/storefront-sdk/theme-preview'
-import { THEME_MAIN_SECTION, isLibrarySection } from '@shopnex/storefront-sdk/theme'
+import {
+  SECTION_VISIBILITY_CSS,
+  THEME_MAIN_SECTION,
+  isLibrarySection,
+  sectionVisibilityClass,
+} from '@shopnex/storefront-sdk/theme'
 import { DynamicSourceRef, ImageDrop, MoneyDrop, SafeHtml } from './drops'
 import { translateKey } from './locales'
 
@@ -42,6 +47,8 @@ export type SectionObject = {
   settings: Record<string, unknown>
   blocks: BlockObject[]
   block_order: string[]
+  /** Only on desktop or only on mobile; absent on every device */
+  visibility?: 'desktop' | 'mobile'
 }
 
 /** Per-render data for tags and filters, under a symbol key of the globals (templates can't read it) */
@@ -60,6 +67,8 @@ export interface RenderData {
   main?: string
   /** Set once the section library's styles are written on this page */
   libraryStyles?: boolean
+  /** Set once the rules hiding a section on mobile or desktop are written */
+  visibilityStyles?: boolean
 }
 
 const dev = import.meta.env?.DEV ?? false
@@ -356,21 +365,27 @@ function* writeSection(
   emitter: Emitter,
   section: SectionObject,
 ): Generator<unknown, void, unknown> {
+  const data = renderData(ctx)
+  // Shown only on desktop or only on mobile: a class on its element, and the rules for it once a page
+  const hide = sectionVisibilityClass(section.visibility)
+  if (hide && !data.visibilityStyles) {
+    data.visibilityStyles = true
+    emitter.write(`<style data-shopnex-visibility>${SECTION_VISIBILITY_CSS}</style>`)
+  }
+  const open = `<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}"${hide ? ` class="${hide}"` : ''}>`
   if (section.type === THEME_MAIN_SECTION) {
-    const main = renderData(ctx).main
-    if (main !== undefined) emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">${main}</div>`)
+    if (data.main !== undefined) emitter.write(`${open}${data.main}</div>`)
     return
   }
   section = yield* resolveDynamicSources(ctx, section)
   const templates = (yield liquid.parseFile(`sections/${section.type}`)) as Template[]
   // The library's styles, once per page, before its first section
-  const data = renderData(ctx)
   if (isLibrarySection(section.type) && !data.libraryStyles) {
     data.libraryStyles = true
     const css = readLibraryCss()
     if (css) emitter.write(`<style data-shopnex-library>${css}</style>`)
   }
-  emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">`)
+  emitter.write(open)
   yield liquid.renderer.renderTemplates(templates, ctx.spawn({ section }), emitter)
   emitter.write('</div>')
 }

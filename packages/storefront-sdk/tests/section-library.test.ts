@@ -5,7 +5,9 @@ import {
   LIBRARY_SECTION_PREFIX,
   SECTION_LIBRARY,
   ThemeDefinition,
+  ThemeSection,
   ThemeSectionDefinition,
+  sectionVisibilityClass,
   globalGroupSections,
   globalSectionGroup,
   isThemeGlobalSection,
@@ -155,5 +157,17 @@ describe('header and footer groups', () => {
     assert.equal(isThemeGlobalSection(definition, global[0]!), true)
     assert.deepEqual(globalGroupSections(definition, global, global[1]!).after, [])
     assert.deepEqual(globalGroupSections(definition, global, global[3]!).before.map((x) => x.id), ['news'])
+  })
+})
+
+describe('per-device visibility', () => {
+  test('is optional on a section, desktop or mobile only', () => {
+    const base = { id: 'a', type: 'hero', settings: {} }
+    assert.ok(ThemeSection.safeParse(base).success)
+    assert.ok(ThemeSection.safeParse({ ...base, visibility: 'mobile' }).success)
+    assert.equal(ThemeSection.safeParse({ ...base, visibility: 'tv' }).success, false)
+    assert.equal(sectionVisibilityClass('desktop'), 'shopnex-hide-mobile')
+    assert.equal(sectionVisibilityClass('mobile'), 'shopnex-hide-desktop')
+    assert.equal(sectionVisibilityClass(undefined), null)
   })
 })

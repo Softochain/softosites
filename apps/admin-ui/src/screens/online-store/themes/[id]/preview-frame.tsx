@@ -46,7 +46,7 @@ type Props = {
   onAdd?: (sectionId: string, position: ThemeAddPosition) => void
   /** Which page of the storefront to show, e.g. "/collections/all" */
   path?: string
-  device: 'desktop' | 'mobile'
+  device: 'desktop' | 'tablet' | 'mobile'
 }
 
 export function PreviewFrame({
@@ -158,7 +158,7 @@ export function PreviewFrame({
         <div
           className={cn(
             'relative h-full overflow-hidden rounded-md border bg-white shadow-sm transition-[width]',
-            device === 'mobile' ? 'w-[390px] max-w-full' : 'w-full',
+            device === 'mobile' ? 'w-[390px] max-w-full' : device === 'tablet' ? 'w-[820px] max-w-full' : 'w-full',
           )}
         >
           {src && (

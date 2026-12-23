@@ -123,6 +123,8 @@ export const ThemeSection = z.object({
    * theme's own global sections have none: their definition's `group` says where they are.
    */
   group: z.enum(['header', 'footer']).optional(),
+  /** Shown only on desktop or only on mobile (SECTION_VISIBILITY_BREAKPOINT). Absent: on every device. */
+  visibility: z.enum(['desktop', 'mobile']).optional(),
   settings: ThemeSettings,
   /** In the merchant's order. Absent: none (a section whose definition has no block types). */
   blocks: z.array(ThemeBlock).max(MAX_SECTION_BLOCKS).optional(),
@@ -343,6 +345,17 @@ export function resolveGlobalSections(definition: ThemeDefinition, stored?: read
 }
 
 export type ThemeSectionGroup = 'header' | 'footer'
+
+/** Narrower than this (px) is mobile for a section's `visibility`, as in Shopify's themes */
+export const SECTION_VISIBILITY_BREAKPOINT = 750
+
+/** The class a section's wrapper gets for its `visibility`, and the rules that hide it (written once a page) */
+export function sectionVisibilityClass(visibility: ThemeSection['visibility']): string | null {
+  return visibility === 'desktop' ? 'shopnex-hide-mobile' : visibility === 'mobile' ? 'shopnex-hide-desktop' : null
+}
+export const SECTION_VISIBILITY_CSS =
+  `@media (max-width:${String(SECTION_VISIBILITY_BREAKPOINT - 1)}px){.shopnex-hide-mobile{display:none!important}}` +
+  `@media (min-width:${String(SECTION_VISIBILITY_BREAKPOINT)}px){.shopnex-hide-desktop{display:none!important}}`
 
 /** Whether a section on the global page is one of the theme's own (`{% section %}` in its layout) */
 export function isThemeGlobalSection(definition: ThemeDefinition, section: ThemeSection): boolean {

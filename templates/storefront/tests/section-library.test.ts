@@ -111,3 +111,22 @@ describe('header and footer groups', () => {
     assert.ok(top !== -1 && top < own && own < below, html)
   })
 })
+
+describe('per-device visibility', () => {
+  test('a section shown only on desktop or mobile gets its class, and the rules once a page', async () => {
+    const html = await render([
+      { ...sectionOf('lib-rich-text', 'd'), visibility: 'desktop' },
+      { ...sectionOf('lib-faq', 'm'), visibility: 'mobile' },
+      sectionOf('lib-video', 'all'),
+    ])
+    assert.match(html, /<div data-section-id="d" class="shopnex-hide-mobile">/)
+    assert.match(html, /<div data-section-id="m" class="shopnex-hide-desktop">/)
+    assert.match(html, /<div data-section-id="all">/)
+    assert.equal(html.match(/<style data-shopnex-visibility>/g)?.length, 1)
+    assert.match(html, /max-width:749px\)\{\.shopnex-hide-mobile\{display:none!important\}/)
+  })
+
+  test('a page with no device-only section writes no rules', async () => {
+    assert.doesNotMatch(await render([sectionOf('lib-faq')]), /data-shopnex-visibility/)
+  })
+})

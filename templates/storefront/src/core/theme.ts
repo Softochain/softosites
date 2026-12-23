@@ -565,6 +565,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
     return {
       id: s.id,
       type: s.type,
+      ...(s.visibility && { visibility: s.visibility }),
       settings: settingsObject(definition.settings, s.settings, loader, { dynamic: true }),
       blocks,
       block_order: blocks.map((b) => b.id),
