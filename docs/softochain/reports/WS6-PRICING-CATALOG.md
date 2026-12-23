@@ -14,9 +14,11 @@ Branch `feat/ws6-catalog`, migrations 0070 (discounts) and 0071 (catalog). Renum
 - admin-ui discount import/export: defaults for new fields; export lists code discounts of basic types only.
 
 ## Not done
-- Admin UI: spreadsheet bulk editor, Shopify CSV dialogs, low-stock list, discount form fields, collection rules editor, metafields check.
-- Storefront product response does not yet show `showcasePrice`; cart shows `appliedDiscounts` only via cart module.
-- Route order of `/admin/products/export|import|bulk` vs `/admin/products/{id}` unverified over HTTP.
+- Admin UI is written and typechecks but has not been exercised in a browser (no visual check done): discount form (method, title, BXGY, scope picker, min quantity, countries, per-customer limit, combinability), bulk editor, Shopify CSV import/export dialogs and low-stock list on the products page, rules editor on the collection form.
+- Metafields: products already edit custom fields through the existing custom-fields card on the product page; nothing new was added.
+- Storefront product responses now carry discountedPrice / discountLabel per variant and discountedPriceRange.
+- /admin/products/export|import|bulk are not captured by /admin/products/{id}: covered by tests/http-routes.test.ts.
+- Not done: variant form fields for inventory policy, low-stock threshold, barcode and weight (the bulk editor covers policy and threshold); hiding "add product" on automatic collections in the UI (the server refuses it).
 
 ## Tests (embedded DB)
 pricing 68/69, orders 116/117, cart 117/120, catalog 123/123, storefront catalog 22/22. Failures are pre-existing on the base checkout: `module.test` "tables lists every table" (Windows file URL), abandoned-cart reminder, and the cart "carrier service" test in the full run.
