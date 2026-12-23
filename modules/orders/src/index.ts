@@ -1,4 +1,6 @@
 export * as orderService from './orders'
+export * as posService from './pos'
+export * as posMath from './pos-math'
 export * as orderOps from './order-ops'
 export * as draftService from './drafts'
 export * as orderDocuments from './documents'

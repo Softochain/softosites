@@ -6,7 +6,7 @@
 // A few routes every staff member needs to use the admin at all stay open (OPEN_ROUTES), and a few reads are shared by
 // the areas whose pages show them (an order picks products, a customer page lists their orders).
 
-export const STAFF_PERMISSIONS = ['orders', 'products', 'customers', 'marketing', 'reports', 'settings'] as const
+export const STAFF_PERMISSIONS = ['orders', 'products', 'customers', 'marketing', 'reports', 'settings', 'pos'] as const
 export type StaffPermission = (typeof STAFF_PERMISSIONS)[number]
 
 export const PERMISSION_LABELS: Record<StaffPermission, string> = {
@@ -16,6 +16,8 @@ export const PERMISSION_LABELS: Record<StaffPermission, string> = {
   marketing: 'Marketing and online store',
   reports: 'Reports',
   settings: 'Settings',
+  // SoftoChain POS: ring up sales at the counter in the POS app (apps/pos), open and close registers, take returns
+  pos: 'Point of sale',
 }
 
 export const isStaffPermission = (value: unknown): value is StaffPermission =>
@@ -56,6 +58,8 @@ const AREA_OF_KEY: Readonly<Record<string, StaffPermission>> = {
   analytics: 'reports',
   reports: 'reports',
   auditLog: 'reports',
+  // Point of sale (the POS app's core routes, admin.pos)
+  pos: 'pos',
 }
 
 /**
@@ -122,6 +126,20 @@ export function canCallRoute(permissions: readonly string[] | null, path: readon
   if (permissions === null) return true
   const access = routeAccess(path, method)
   return access === 'open' || access.some((area) => permissions.includes(area))
+}
+
+/**
+ * SoftoChain POS: may this person ring up sales in the POS app? Owners, admins, super admins and unrestricted members
+ * always; a restricted member only with the `pos` area. Someone who is not a member of the shop never.
+ */
+export function canUsePos(input: {
+  role: string | null | undefined
+  superAdmin?: boolean
+  permissions: readonly string[] | null | undefined
+}): boolean {
+  if (input.superAdmin) return true
+  if (!input.role) return false
+  return effectivePermissions(input).includes('pos')
 }
 
 /** What a member can open, as a full list: every area for owners, admins, super admins and unrestricted members */

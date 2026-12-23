@@ -1,6 +1,6 @@
 import { defineModule } from '@shopnex/kit'
 import './orders.hooks'
-import { analytics, draftOrders as draftRoutes, invoices, orders as orderRoutes } from './orders.router'
+import { analytics, draftOrders as draftRoutes, invoices, orders as orderRoutes, pos } from './orders.router'
 import {
   discountRedemptions,
   draftOrders,
@@ -41,5 +41,5 @@ export const ordersModule = defineModule({
     orderTransactions,
     orders,
   },
-  router: { orders: orderRoutes, analytics, draftOrders: draftRoutes, invoices },
+  router: { orders: orderRoutes, analytics, draftOrders: draftRoutes, invoices, pos },
 })

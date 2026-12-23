@@ -23,6 +23,7 @@ export {
   areaOfRoute,
   canCallRoute,
   effectivePermissions,
+  canUsePos,
   isStaffPermission,
   routeAccess,
   type StaffPermission,

@@ -1,7 +1,7 @@
 // Plan limits (A3). Set with the prices on 2026-12-23 (docs/softochain/PRICING.md): Business Site ৳499/mo, Online Store
 // ৳1,199/mo, Store Pro ৳2,499/mo. Override them without a code change with SOFTOCHAIN_PLAN_LIMITS, a JSON object like
 //   {"store":{"products":1000},"trial":{"aiEditsPerDay":30}}
-// A limit of null means unlimited. A shop with no softochain row has no limits at all.
+// A limit of null means unlimited. `pos` is a plan feature (true: included), e.g. {"business":{"pos":true}}. A shop with no softochain row has no limits at all.
 import type { Plan, SoftochainShop } from './softochain.schema'
 
 export type LimitedResource = 'products' | 'staff' | 'domains' | 'storage' | 'landingPages'
@@ -16,20 +16,22 @@ export type Limits = {
   landingPages: number | null
   /** POS outlets (registers) the plan includes; 0 = POS not included */
   posOutlets: number | null
+  /** Plan feature: the POS app (apps/pos) may be used */
+  pos: boolean
 }
 export type LimitKey = Plan | 'trial'
 
 const GB = 1024
 export const DEFAULT_LIMITS: Record<LimitKey, Limits> = {
   // The free 24 h preview: "20 AI edits, demo checkout only" (PLAN §6), no custom domain
-  trial: { products: 20, staff: 1, domains: 0, aiBuildsPerDay: 5, aiEditsPerDay: 20, storageMb: 500, landingPages: 2, posOutlets: 0 },
-  none: { products: 20, staff: 1, domains: 0, aiBuildsPerDay: 5, aiEditsPerDay: 20, storageMb: 500, landingPages: 2, posOutlets: 0 },
+  trial: { products: 20, staff: 1, domains: 0, aiBuildsPerDay: 5, aiEditsPerDay: 20, storageMb: 500, landingPages: 2, pos: true, posOutlets: 1 },
+  none: { products: 20, staff: 1, domains: 0, aiBuildsPerDay: 5, aiEditsPerDay: 20, storageMb: 500, landingPages: 2, pos: false, posOutlets: 0 },
   // Business Site ৳499/mo · ৳1,349/3 mo · ৳4,788/yr
-  business: { products: 500, staff: 3, domains: 1, aiBuildsPerDay: 10, aiEditsPerDay: 50, storageMb: 5 * GB, landingPages: 10, posOutlets: 0 },
+  business: { products: 500, staff: 3, domains: 1, aiBuildsPerDay: 10, aiEditsPerDay: 50, storageMb: 5 * GB, landingPages: 10, pos: false, posOutlets: 0 },
   // Online Store ৳1,199/mo · ৳3,249/3 mo · ৳10,788/yr
-  store: { products: 5000, staff: 10, domains: 2, aiBuildsPerDay: 20, aiEditsPerDay: 200, storageMb: 25 * GB, landingPages: 50, posOutlets: 1 },
+  store: { products: 5000, staff: 10, domains: 2, aiBuildsPerDay: 20, aiEditsPerDay: 200, storageMb: 25 * GB, landingPages: 50, pos: true, posOutlets: 1 },
   // Store Pro ৳2,499/mo · ৳6,749/3 mo · ৳23,988/yr
-  store_pro: { products: null, staff: 25, domains: 5, aiBuildsPerDay: 50, aiEditsPerDay: 500, storageMb: 100 * GB, landingPages: null, posOutlets: null },
+  store_pro: { products: null, staff: 25, domains: 5, aiBuildsPerDay: 50, aiEditsPerDay: 500, storageMb: 100 * GB, landingPages: null, pos: true, posOutlets: null },
 }
 
 function overrides(): Partial<Record<LimitKey, Partial<Limits>>> {

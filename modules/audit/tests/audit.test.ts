@@ -247,7 +247,8 @@ describe('staff permissions on the routes', () => {
     await run(productsUpdate, ['admin', 'products', 'update'], { id: 'p' })
     const me = await run<{ restricted: boolean; permissions: string[] }>(staff.me, ['admin', 'staff', 'me'])
     assert.equal(me.restricted, false)
-    assert.equal(me.permissions.length, 6)
+    assert.equal(me.permissions.length, 7)
+    assert.ok(me.permissions.includes('pos'))
   })
 })
 

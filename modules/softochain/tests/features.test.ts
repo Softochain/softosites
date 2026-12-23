@@ -136,6 +136,56 @@ describe('admin routes', () => {
   })
 })
 
+describe('plan feature: point of sale', () => {
+  const onPlan = (shopId: string, plan: string) =>
+    db.update(softochainShops).set({ plan: plan as never, status: 'active' }).where(eq(softochainShops.shopId, shopId))
+  const posCall = (shopId: string) => asOwner(shopId, 'admin.pos.searchVariants', { q: '' })
+
+  test('placeholder plans: store and store pro include POS, business does not; the trial may try it', async () => {
+    const trial = await make()
+    assert.equal(await orpcStatus(posCall(trial.shop_id)), 200)
+    const business = await make()
+    await onPlan(business.shop_id, 'business')
+    await assert.rejects(
+      posCall(business.shop_id),
+      (e: { status?: number; data?: { code?: string; feature?: string } }) =>
+        e.status === 403 && e.data?.code === 'plan_feature' && e.data?.feature === 'pos',
+    )
+    // Orders themselves stay open on that plan
+    assert.equal(await orpcStatus(asOwner(business.shop_id, 'admin.orders.list', {})), 200)
+    const store = await make()
+    await onPlan(store.shop_id, 'store')
+    assert.equal(await orpcStatus(posCall(store.shop_id)), 200)
+  })
+
+  test('features.get exposes the plan flag for the Apps page and the POS app', async () => {
+    const business = await make()
+    await onPlan(business.shop_id, 'business')
+    const out = (await asOwner(business.shop_id, 'admin.features.get')) as any
+    assert.deepEqual(out.entitlements, { pos: false })
+    const pro = await make()
+    await onPlan(pro.shop_id, 'store_pro')
+    assert.deepEqual(((await asOwner(pro.shop_id, 'admin.features.get')) as any).entitlements, { pos: true })
+  })
+
+  test('SOFTOCHAIN_PLAN_LIMITS can switch POS on for a plan without a code change', async () => {
+    const business = await make()
+    await onPlan(business.shop_id, 'business')
+    process.env.SOFTOCHAIN_PLAN_LIMITS = JSON.stringify({ business: { pos: true } })
+    try {
+      assert.equal(await orpcStatus(posCall(business.shop_id)), 200)
+    } finally {
+      delete process.env.SOFTOCHAIN_PLAN_LIMITS
+    }
+  })
+
+  test('POS also needs ecommerce: a blog has no POS whatever its plan', async () => {
+    const blog = await make({ category: 'blog' })
+    await onPlan(blog.shop_id, 'store_pro')
+    await assert.rejects(posCall(blog.shop_id), (e: { status?: number; data?: { code?: string } }) => e.status === 403 && e.data?.code === 'feature_disabled')
+  })
+})
+
 describe('owner toggle', () => {
   test('a blog owner turns ecommerce on, then off again', async () => {
     const v = await make({ category: 'blog' })

@@ -8,7 +8,7 @@ import { formatDateTime } from '@/lib/format'
 import { orpc, type Outputs } from '@/lib/orpc'
 
 type Entry = Outputs['admin']['auditLog']['list']['items'][number]
-type Area = 'orders' | 'products' | 'customers' | 'marketing' | 'reports' | 'settings'
+type Area = 'orders' | 'products' | 'customers' | 'marketing' | 'reports' | 'settings' | 'pos'
 
 const PAGE_SIZE = 50
 const AREAS: { value: Area; label: string }[] = [
@@ -18,6 +18,7 @@ const AREAS: { value: Area; label: string }[] = [
   { value: 'marketing', label: 'Marketing' },
   { value: 'reports', label: 'Reports' },
   { value: 'settings', label: 'Settings' },
+  { value: 'pos', label: 'Point of sale' },
 ]
 const areaLabel = (value: string) => AREAS.find((a) => a.value === value)?.label ?? value
 
