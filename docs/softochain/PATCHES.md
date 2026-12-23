@@ -31,3 +31,9 @@ upstream releases stay mergeable. Base: upstream tag v0.19.0.
 | 2026-12-22 | modules/db/migrations/0068_landing_pages.sql (+meta) | Landing pages | Additive: `landing_pages`, `landing_orders` tables, no change to core tables |
 | 2026-12-22 | modules/email/src/notifications.ts | Landing pages | Buyer emails skip placeholder addresses on the reserved `.invalid` domain (phone-only landing buyers get `p<digits>@phone.invalid`); staff emails unchanged |
 | 2026-12-22 | apps/admin-ui: components/admin/nav.ts, routeTree.gen.ts, package.json | Landing pages | "Landing pages" under Online store; new routes/screens live under `online-store/landing-pages` |
+| 2026-12-23 | modules/payments/src/{sessions,worker,payments.router,payments.contract,payments.schema,payments.errors,payments.module,methods,index}.ts, new cod.ts, payment-step.ts | WS-2 | COD risk rules, partial-COD advance, reusable payment step, amount cap/`AMOUNT_MISMATCH`, `partially_paid`, reconciliation of pending sessions. Sale gateway now taken from the method's app. See BD-PAYMENTS.md |
+| 2026-12-23 | modules/db/migrations/0068_bd_payments.sql (+meta) | WS-2 | Additive: `cod_policies`, `order_risk_assessments`, session reconcile columns |
+| 2026-12-23 | packages/marketplace-sdk/src/payments.ts, packages/app/src/index.ts | WS-2 | `ReconcileSessionRequest` + `reconcileSessionUrl` in `payments.configure` (optional; existing apps unaffected) |
+| 2026-12-23 | modules/cart/src/checkout.ts | WS-2 | Payment-step hook only: `placeOrder` → `paymentStep.prepare`, `complete()` → `paymentStep.begin` |
+| 2026-12-23 | modules/apps/src/apps.ts, modules/api/src/env-vars.ts, .env.example, deploy/docker-compose.dev.yml, pnpm-lock.yaml | WS-2 | Bundles app_bkash/app_nagad/app_sslcommerz/app_aamarpay (dev profile `bdpay`), documents `*_APP_URL` |
+| 2026-12-23 | modules/payments/tests/sessions.test.ts | WS-2 | Expectation follows the sale-gateway change (`fakepay` instead of `app`) |

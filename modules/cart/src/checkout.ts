@@ -6,7 +6,7 @@ import { eq, inArray } from 'drizzle-orm'
 import { all, type Conn } from '@shopnex/db'
 import { customFieldService } from '@shopnex/custom-fields'
 import { orderService } from '@shopnex/orders'
-import { PaymentError, paymentMethodService, paymentService } from '@shopnex/payments'
+import { paymentMethodService, paymentStep } from '@shopnex/payments'
 import { calculate, taxRateFor, taxService } from '@shopnex/pricing'
 import * as cartService from './cart'
 import type { CartView } from './cart'
@@ -337,36 +337,16 @@ export async function complete(shopId: string, token: string, input: CheckoutInp
     }
   }
   const placed = await placeOrder(shopId, token, input, conn)
-  const [order] = await conn
-    .select({
-      paymentGateway: orders.paymentGateway,
-      financialStatus: orders.financialStatus,
-      cancelledAt: orders.cancelledAt,
-    })
-    .from(orders)
-    .where(eq(orders.id, placed.orderId))
-  // Partly paid (a gift card took some): the rest is paid with the method. Fully paid: nothing to start.
-  const payable =
-    order &&
-    (order.paymentGateway ?? 'manual') !== 'manual' &&
-    (order.financialStatus === 'pending' || order.financialStatus === 'partially_paid') &&
-    !order.cancelledAt
-  if (!payable) return { ...placed, paymentUrl: null, paymentError: null }
-  try {
-    const session = await paymentService.startPayment(
-      shopId,
-      placed.orderId,
-      {
-        returnUrl: opts.returnUrl,
-        paymentMethodId: placed.paymentMethodId ?? undefined,
-      },
-      conn,
-    )
-    return { ...placed, paymentUrl: session.redirectUrl, paymentError: null }
-  } catch (error) {
-    if (error instanceof PaymentError) return { ...placed, paymentUrl: null, paymentError: error.message }
-    throw error
-  }
+  // SoftoChain (WS-2): the payment step (modules/payments/src/payment-step.ts) decides what is paid online now: a
+  // payments-app method takes what is due (a gift card may have paid part), a COD order with an advance pays the
+  // advance through the shop's advance method, anything else nothing.
+  const step = await paymentStep.begin(
+    shopId,
+    placed.orderId,
+    { returnUrl: opts.returnUrl, paymentMethodId: placed.paymentMethodId },
+    conn,
+  )
+  return { ...placed, paymentUrl: step.paymentUrl, paymentError: step.paymentError }
 }
 
 // One transaction: lock cart → create order (prices snapshotted, stock reserved) → mark cart completed.
@@ -509,6 +489,9 @@ async function placeOrder(shopId: string, token: string, input: CheckoutInput, c
       },
       tx,
     )
+    // SoftoChain (WS-2): the shop's cash-on-delivery rules (advance, COD limit, blocked phones); throws
+    // COD_NOT_ALLOWED, rolling the order back, when COD is refused for it
+    await paymentStep.prepare(tx, { shopId, order, method })
     // A gift card pays first; what is left goes to the payment method. A code that can't be used refuses the order.
     if (input.giftCardCode?.trim()) {
       const giftCardLinesCents = await giftCardLines(tx, order.items)

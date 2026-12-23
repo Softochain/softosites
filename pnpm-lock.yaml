@@ -81,6 +81,25 @@ importers:
         specifier: ^8.72.2
         version: 8.72.2(eslint@10.14.0(jiti@2.7.0))(typescript@5.9.3)
 
+  apps/aamarpay:
+    dependencies:
+      '@shopnex/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@shopnex/bd-payments':
+        specifier: workspace:*
+        version: link:../../packages/bd-payments
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.18
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   apps/admin-ui:
     dependencies:
       '@base-ui/react':
@@ -316,6 +335,25 @@ importers:
         specifier: ^8.3.7
         version: 8.3.8(@types/node@22.20.5)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.23.15)(yaml@2.9.1)
 
+  apps/bkash:
+    dependencies:
+      '@shopnex/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@shopnex/bd-payments':
+        specifier: workspace:*
+        version: link:../../packages/bd-payments
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.18
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   apps/cj-dropshipping:
     dependencies:
       '@hono/node-server':
@@ -420,6 +458,25 @@ importers:
         specifier: ^4.23.15
         version: 4.23.15
 
+  apps/nagad:
+    dependencies:
+      '@shopnex/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@shopnex/bd-payments':
+        specifier: workspace:*
+        version: link:../../packages/bd-payments
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.18
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
   apps/paypal:
     dependencies:
       '@hono/node-server':
@@ -475,6 +532,25 @@ importers:
       '@shopnex/app':
         specifier: workspace:*
         version: link:../../packages/app
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.18
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
+
+  apps/sslcommerz:
+    dependencies:
+      '@shopnex/app':
+        specifier: workspace:*
+        version: link:../../packages/app
+      '@shopnex/bd-payments':
+        specifier: workspace:*
+        version: link:../../packages/bd-payments
       hono:
         specifier: 'catalog:'
         version: 4.13.18
@@ -2233,6 +2309,25 @@ importers:
         version: 4.23.15
 
   packages/app-bridge: {}
+
+  packages/bd-payments:
+    dependencies:
+      '@hono/node-server':
+        specifier: ^2.1.6
+        version: 2.1.8(hono@4.13.18)
+      '@shopnex/app':
+        specifier: workspace:*
+        version: link:../app
+      hono:
+        specifier: 'catalog:'
+        version: 4.13.18
+    devDependencies:
+      '@types/node':
+        specifier: 'catalog:'
+        version: 22.20.5
+      tsx:
+        specifier: ^4.23.15
+        version: 4.23.15
 
   packages/cj-sdk:
     dependencies:

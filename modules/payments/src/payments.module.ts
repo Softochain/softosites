@@ -6,18 +6,20 @@ import {
   paymentMethods as paymentMethodRoutes,
   paymentSessions as paymentSessionRoutes,
   paymentsAppApi,
+  codPolicy,
 } from './payments.router'
-import { paymentMethods, paymentSessions } from './payments.schema'
+import { codPolicies, orderRiskAssessments, paymentMethods, paymentSessions } from './payments.schema'
 
 export const paymentsModule = defineModule({
   name: 'payments',
   dependsOn: ['apps', 'core', 'customers', 'db', 'marketplace-sdk', 'orders', 'rpc', 'webhooks'],
-  tables: { paymentMethods, paymentSessions },
+  tables: { paymentMethods, paymentSessions, codPolicies, orderRiskAssessments },
   router: {
     paymentMethods: paymentMethodRoutes,
     paymentApps,
     paymentsApp: paymentsAppApi,
     paymentSessions: paymentSessionRoutes,
     orders: orderRoutes,
+    codPolicy,
   },
 })

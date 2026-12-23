@@ -44,6 +44,7 @@ export async function startFakeApp() {
         if (behavior.pay === 'no-redirect') return answer(200, {})
         return answer(200, { redirectUrl: `https://pay.example/checkout/${String(body.id)}` })
       }
+      if (req.url === '/reconcile') return answer(202, {})
       if (req.url === '/refund')
         return behavior.refund === 'fail' ? answer(500, { error: 'cannot refund' }) : answer(200, {})
       return answer(404, {})

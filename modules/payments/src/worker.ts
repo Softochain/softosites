@@ -2,7 +2,7 @@
 // apps/admin-ui/src/server.ts); sessions are claimed with SKIP LOCKED, so several app instances can run it.
 import type { Conn } from '@shopnex/db'
 import { log } from './log'
-import { expireDue } from './sessions'
+import { expireDue, reconcileDue } from './sessions'
 
 const POLL_MS = 30_000
 
@@ -18,6 +18,12 @@ export function startPaymentsWorker(conn: Conn) {
       await expireDue(undefined, conn)
     } catch (error) {
       log.error({ err: error }, 'expiry worker failed')
+    }
+    // SoftoChain (WS-2): ask gateway apps about payments whose callback never came
+    try {
+      await reconcileDue(undefined, conn)
+    } catch (error) {
+      log.error({ err: error }, 'reconcile worker failed')
     }
     if (!stopped) timer = setTimeout(() => void loop(), POLL_MS)
   }

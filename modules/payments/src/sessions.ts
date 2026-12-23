@@ -8,6 +8,7 @@ import type { Conn } from '@shopnex/db'
 import {
   signPaymentsRequest,
   type PaymentSessionRequest,
+  type ReconcileSessionRequest,
   type RefundSessionRequest,
 } from '@shopnex/marketplace-sdk/payments'
 import { callApp, instanceSigner, instanceUrl } from '@shopnex/apps'
@@ -16,7 +17,7 @@ import { emit } from '@shopnex/webhooks'
 import { PaymentError } from './payments.errors'
 import { log } from './log'
 import { only } from './rows'
-import { paymentSessions, paymentMethods, type PaymentSession } from './payments.schema'
+import { orderRiskAssessments, paymentSessions, paymentMethods, type PaymentSession } from './payments.schema'
 import { appInstallations } from '@shopnex/apps/schema'
 import { shops } from '@shopnex/core/schema'
 import { orders, orderTransactions } from '@shopnex/orders/schema'
@@ -45,7 +46,11 @@ async function installed(conn: Conn, shopId: string, appId: string) {
 }
 
 // Signed with this instance's key; the app checks it against our published keys (`instance` in the body)
-async function post(url: string, id: string, payload: PaymentSessionRequest | RefundSessionRequest) {
+async function post(
+  url: string,
+  id: string,
+  payload: PaymentSessionRequest | RefundSessionRequest | ReconcileSessionRequest,
+) {
   const body = JSON.stringify(payload)
   const res = await callApp(url, {
     headers: await signPaymentsRequest(await instanceSigner(), id, body),
@@ -79,10 +84,15 @@ async function close(conn: Conn, id: string, status: 'rejected' | 'expired', err
 }
 
 /** The previous attempt when it can be handed out again: pending, with a redirect URL, for the method asked for (or any), and time left to pay */
-function reusable(last: PaymentSession | undefined, paymentMethodId: string | undefined): PaymentSession | null {
+function reusable(
+  last: PaymentSession | undefined,
+  paymentMethodId: string | undefined,
+  amountCents: number,
+): PaymentSession | null {
   if (!last) return null
   const usable =
     last.status === 'pending' &&
+    last.amountCents === amountCents &&
     Boolean(last.redirectUrl) &&
     (!paymentMethodId || paymentMethodId === last.paymentMethodId) &&
     last.expiresAt.getTime() - Date.now() > REUSE_MIN_MS
@@ -95,11 +105,12 @@ function reusable(last: PaymentSession | undefined, paymentMethodId: string | un
  * Starts (or picks up) the payment of an unpaid order through its payments app and returns the session, whose
  * redirectUrl is where the buyer pays. `paymentMethodId` defaults to the method of the order's last attempt.
  * Throws NOT_PAYABLE (paid, cancelled, method gone) or PROVIDER_UNAVAILABLE (the app didn't answer).
+ * SoftoChain (WS-2): `amountCents` asks for part of what is due (a cash-on-delivery advance); capped at the amount due.
  */
 export async function startPayment(
   shopId: string,
   orderId: string,
-  opts: { returnUrl: string; paymentMethodId?: string },
+  opts: { returnUrl: string; paymentMethodId?: string; amountCents?: number },
   conn: Conn,
 ): Promise<PaymentSession> {
   // Read before the transaction opens: it queries through `db`, and on the embedded database (one connection) a query
@@ -119,6 +130,9 @@ export async function startPayment(
     }
     const dueCents = await orderService.amountDue(tx, orderId, order.totalCents)
     if (dueCents <= 0) throw new PaymentError('NOT_PAYABLE', 'This order is already paid')
+    if (opts.amountCents !== undefined && (!Number.isInteger(opts.amountCents) || opts.amountCents <= 0))
+      throw new PaymentError('NOT_PAYABLE', 'The amount to pay must be a positive whole number of cents')
+    const amountCents = Math.min(opts.amountCents ?? dueCents, dueCents)
 
     const [last] = await tx
       .select()
@@ -127,7 +141,7 @@ export async function startPayment(
       .orderBy(desc(paymentSessions.createdAt))
       .limit(1)
     // Submitted twice, or back from the provider without paying: the same session still works
-    const reuse = reusable(last, opts.paymentMethodId)
+    const reuse = reusable(last, opts.paymentMethodId, amountCents)
     if (reuse) return { reuse }
 
     const methodId = opts.paymentMethodId ?? last?.paymentMethodId
@@ -163,7 +177,7 @@ export async function startPayment(
           appId: method.appId,
           paymentMethodId: method.id,
           kind: 'payment',
-          amountCents: dueCents,
+          amountCents,
           currency: order.currency,
           expiresAt: new Date(Date.now() + PAYMENT_TTL_MS),
         })
@@ -354,15 +368,41 @@ export async function get(shopId: string, appId: string, id: string, conn: Conn)
  * resolves, and so does a rejected one (a late or racing provider event): the money is real, so the order is
  * marked paid (a cancelled order then shows as paid, for staff to refund) rather than losing the payment.
  */
-export async function resolve(shopId: string, appId: string, id: string, input: { externalId?: string }, conn: Conn) {
+export async function resolve(
+  shopId: string,
+  appId: string,
+  id: string,
+  input: { externalId?: string; amount?: { cents: number; currency: string } },
+  conn: Conn,
+) {
   return conn.transaction(async (tx) => {
     const session = await lockSession(tx, shopId, appId, id)
+    // SoftoChain (WS-2): an app that says what the provider took must agree with the session, else nothing changes
+    if (
+      input.amount &&
+      (input.amount.cents !== session.amountCents ||
+        input.amount.currency.toUpperCase() !== session.currency.toUpperCase())
+    ) {
+      log.error(
+        { sessionId: id, expected: session.amountCents, got: input.amount.cents },
+        'AMOUNT MISMATCH on resolve: session left as it was',
+      )
+      throw new PaymentError('AMOUNT_MISMATCH', 'The amount does not match this payment session')
+    }
     if (session.status === 'resolved') return session
     const [order] = await tx.select().from(orders).where(eq(orders.id, session.orderId)).for('update')
     if (!order) throw new Error('The order of the payment session is gone')
     const now = new Date()
     let transactionId = session.transactionId
     if (session.kind === 'payment') {
+      // SoftoChain (WS-2): the sale is booked under the gateway of the method that took it (a COD order's advance is
+      // paid through bKash while the order's own gateway stays manual)
+      const [method] = session.paymentMethodId
+        ? await tx
+            .select({ gateway: paymentMethods.gateway })
+            .from(paymentMethods)
+            .where(eq(paymentMethods.id, session.paymentMethodId))
+        : []
       const sale = only(
         await tx
           .insert(orderTransactions)
@@ -370,7 +410,7 @@ export async function resolve(shopId: string, appId: string, id: string, input: 
             orderId: session.orderId,
             kind: 'sale',
             status: 'success',
-            gateway: order.paymentGateway ?? 'app',
+            gateway: method?.gateway ?? order.paymentGateway ?? 'app',
             amountCents: session.amountCents,
             currency: session.currency,
             externalId: input.externalId ?? null,
@@ -378,13 +418,20 @@ export async function resolve(shopId: string, appId: string, id: string, input: 
           .returning({ id: orderTransactions.id }),
       )
       transactionId = sale.id
-      await tx.update(orders).set({ financialStatus: 'paid', updatedAt: now }).where(eq(orders.id, session.orderId))
-      await emit(tx, shopId, 'order.paid', () => orderService.getById(shopId, session.orderId, tx))
-      await orderEvent.run(tx, {
-        shopId,
-        event: 'order.paid',
-        load: () => orderService.getById(shopId, session.orderId, tx),
-      })
+      // SoftoChain (WS-2): a part payment (COD advance) leaves the order partly paid; order.paid only once it is all paid
+      const due = await orderService.amountDue(tx, session.orderId, order.totalCents)
+      await tx
+        .update(orders)
+        .set({ financialStatus: due > 0 ? 'partially_paid' : 'paid', updatedAt: now })
+        .where(eq(orders.id, session.orderId))
+      if (due <= 0) {
+        await emit(tx, shopId, 'order.paid', () => orderService.getById(shopId, session.orderId, tx))
+        await orderEvent.run(tx, {
+          shopId,
+          event: 'order.paid',
+          load: () => orderService.getById(shopId, session.orderId, tx),
+        })
+      }
     } else {
       if (session.transactionId) {
         await tx
@@ -545,6 +592,22 @@ export async function expireDue(limit: number | undefined, conn: Conn) {
         eq(orders.fulfillmentStatus, 'unfulfilled'),
         // created_at is written by the database clock (default now()), so compare it with the database clock
         sql`${orders.createdAt} <= now() - make_interval(hours => ${shops.unpaidOrderExpiryHours})`,
+        // SoftoChain (WS-2): cash on delivery orders are paid on delivery, not left unpaid: an all-cash order, or one
+        // whose advance is paid, is never swept. One still waiting for its advance is.
+        notExists(
+          conn
+            .select({ id: orderRiskAssessments.orderId })
+            .from(orderRiskAssessments)
+            .where(
+              and(
+                eq(orderRiskAssessments.orderId, orders.id),
+                or(
+                  eq(orderRiskAssessments.decision, 'cod'),
+                  and(eq(orderRiskAssessments.decision, 'advance'), eq(orders.financialStatus, 'partially_paid')),
+                ),
+              ),
+            ),
+        ),
         notExists(
           conn
             .select({ id: open.id })
@@ -572,4 +635,66 @@ export async function expireDue(limit: number | undefined, conn: Conn) {
     }
   }
   return expired + abandoned.length + cancelled
+}
+
+// --- reconciliation (worker), SoftoChain (WS-2) ---
+
+// A pending payment is asked about once it is this old (the buyer may still be on the provider's page before), and
+// then at most this often
+const RECONCILE_AFTER_MS = 10 * 60_000
+const RECONCILE_EVERY_MS = 10 * 60_000
+
+/**
+ * Asks the apps about pending payment sessions whose callback hasn't arrived: for each, ShopNex POSTs a signed
+ * ReconcileSessionRequest to the method's reconcileSessionUrl, and the app queries its gateway and resolves or rejects
+ * the session through the Admin API as usual (idempotent, so a callback racing it is harmless). Methods without a
+ * reconcile URL are skipped. Returns how many sessions it asked about.
+ */
+export async function reconcileDue(limit: number | undefined, conn: Conn, now = new Date()) {
+  limit ??= 20
+  const instance = await instanceUrl()
+  const claimed = await conn.transaction(async (tx) => {
+    const due = await tx
+      .select({ session: paymentSessions, url: paymentMethods.reconcileSessionUrl, orderNumber: orders.orderNumber })
+      .from(paymentSessions)
+      .innerJoin(paymentMethods, eq(paymentMethods.id, paymentSessions.paymentMethodId))
+      .innerJoin(orders, eq(orders.id, paymentSessions.orderId))
+      .where(
+        and(
+          eq(paymentSessions.kind, 'payment'),
+          eq(paymentSessions.status, 'pending'),
+          isNotNull(paymentMethods.reconcileSessionUrl),
+          lte(paymentSessions.createdAt, new Date(now.getTime() - RECONCILE_AFTER_MS)),
+          or(
+            isNull(paymentSessions.reconciledAt),
+            lte(paymentSessions.reconciledAt, new Date(now.getTime() - RECONCILE_EVERY_MS)),
+          ),
+        ),
+      )
+      .orderBy(paymentSessions.createdAt)
+      .limit(limit)
+      .for('update', { of: paymentSessions, skipLocked: true })
+    for (const row of due) {
+      await tx.update(paymentSessions).set({ reconciledAt: now }).where(eq(paymentSessions.id, row.session.id))
+    }
+    return due
+  })
+  for (const { session, url, orderNumber } of claimed) {
+    if (!url || !(await installed(conn, session.shopId, session.appId))) continue
+    try {
+      await post(url, session.id, {
+        kind: 'reconcile',
+        id: session.id,
+        instance,
+        shopId: session.shopId,
+        orderId: session.orderId,
+        orderNumber,
+        amount: { cents: session.amountCents, currency: session.currency },
+        expiresAt: session.expiresAt.toISOString(),
+      })
+    } catch (error) {
+      log.warn({ err: error, sessionId: session.id }, 'reconcile request failed; asked again later')
+    }
+  }
+  return claimed.length
 }

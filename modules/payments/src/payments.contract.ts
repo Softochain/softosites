@@ -3,7 +3,7 @@
 import { createInsertSchema, createSelectSchema } from 'drizzle-zod'
 import { z } from 'zod'
 import { CANCEL_REASONS } from '@shopnex/orders/schema'
-import { paymentMethods } from './payments.schema'
+import { COD_ADVANCE_MODES, codPolicies, orderRiskAssessments, paymentMethods } from './payments.schema'
 import { apps } from '@shopnex/core/schema'
 
 export const paymentMethodInput = createInsertSchema(paymentMethods, {
@@ -25,6 +25,8 @@ export const paymentsAppConfigureInput = z.object({
   paymentSessionUrl: z.url({ protocol: /^https?$/ }),
   /** Receives signed RefundSessionRequests; must be on the app's own origin */
   refundSessionUrl: z.url({ protocol: /^https?$/ }),
+  /** SoftoChain (WS-2), optional: receives signed ReconcileSessionRequests for payments whose callback never came */
+  reconcileSessionUrl: z.url({ protocol: /^https?$/ }).optional(),
   /** false hides the method at checkout (e.g. until the merchant has entered provider keys) */
   ready: z.boolean(),
 })
@@ -88,3 +90,21 @@ export const refundOrderInput = z
   .refine((v) => (v.amountCents ?? 0) > 0 || (v.lines?.length ?? 0) > 0, {
     message: 'Give an amount above zero or the items to refund',
   })
+
+// SoftoChain (WS-2): cash on delivery policy (amounts in cents of the shop's currency)
+const cents = z.number().int().nonnegative()
+export const codPolicyInput = z.object({
+  codMethodIds: z.array(z.uuid()).max(20).optional(),
+  advanceMethodId: z.uuid().nullable().optional(),
+  advanceMode: z.enum(COD_ADVANCE_MODES).optional(),
+  advancePercent: z.number().int().min(0).max(100).optional(),
+  advanceFixedCents: cents.optional(),
+  maxCodCents: cents.nullable().optional(),
+  requireAdvanceFirstOrder: z.boolean().optional(),
+  requireAdvanceAboveCents: cents.nullable().optional(),
+  blockedPhones: z.array(z.string().max(30)).max(5000).optional(),
+})
+export const codPolicyOutput = createSelectSchema(codPolicies, { advanceMode: z.enum(COD_ADVANCE_MODES) }).extend({
+  saved: z.boolean(),
+})
+export const orderRiskOutput = createSelectSchema(orderRiskAssessments)

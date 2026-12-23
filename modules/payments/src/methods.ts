@@ -15,6 +15,8 @@ export interface ConfigureInput {
   gateway: string
   paymentSessionUrl: string
   refundSessionUrl: string
+  /** SoftoChain (WS-2), optional: where pending payments are sent to be checked with the gateway */
+  reconcileSessionUrl?: string
   /** false: not ready to take payments (e.g. no provider keys yet): hidden at checkout */
   ready: boolean
 }
@@ -36,7 +38,7 @@ export async function configure(shopId: string, appId: string, input: ConfigureI
   const [app] = await conn.select().from(apps).where(eq(apps.id, appId))
   if (!app) throw new PaymentError('NOT_A_PAYMENTS_APP', 'Only an installed app can configure a payment method')
   const appOrigin = origin(app.appUrl)
-  for (const url of [input.paymentSessionUrl, input.refundSessionUrl]) {
+  for (const url of [input.paymentSessionUrl, input.refundSessionUrl, ...(input.reconcileSessionUrl ? [input.reconcileSessionUrl] : [])]) {
     if (!appOrigin || origin(url) !== appOrigin) {
       throw new PaymentError('INVALID_SESSION_URL', `Session URLs must be on the app's origin (${String(appOrigin)})`)
     }
@@ -52,6 +54,7 @@ export async function configure(shopId: string, appId: string, input: ConfigureI
       gateway: input.gateway,
       paymentSessionUrl: input.paymentSessionUrl,
       refundSessionUrl: input.refundSessionUrl,
+      reconcileSessionUrl: input.reconcileSessionUrl ?? null,
       ready: input.ready,
     }
     if (existing) {

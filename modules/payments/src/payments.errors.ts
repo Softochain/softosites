@@ -12,6 +12,10 @@ export const PaymentError = defineError('PaymentError', {
   NOT_PAYABLE: 'CONFLICT',
   // The app didn't answer the payment session request with a redirect URL
   PROVIDER_UNAVAILABLE: 'BAD_GATEWAY',
+  // SoftoChain (WS-2): the shop's cash-on-delivery rules refuse this order (blocked phone, above the COD limit)
+  COD_NOT_ALLOWED: 'BAD_REQUEST',
+  // SoftoChain (WS-2): the app resolved a session with an amount other than the session's
+  AMOUNT_MISMATCH: 'CONFLICT',
 })
 export type PaymentError = InstanceType<typeof PaymentError>
 export type PaymentErrorCode = ErrorCode<typeof PaymentError>

@@ -505,6 +505,13 @@
       "when": 1797972670774,
       "tag": "0071_ws3_orders",
       "breakpoints": true
+    },
+    {
+      "idx": 72,
+      "version": "7",
+      "when": 1797972671774,
+      "tag": "0072_bd_payments",
+      "breakpoints": true
     }
   ]
 }
