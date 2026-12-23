@@ -113,6 +113,10 @@ export const ProductVariant = z.object({
   availableForSale: z.boolean(),
   price: Money,
   compareAtPrice: Money.nullable(),
+  /** The price after the shop's running automatic discounts that apply to one unit; null when none does */
+  discountedPrice: Money.nullable(),
+  /** What to show beside it, e.g. "20% off"; null with no discount */
+  discountLabel: z.string().nullable(),
   /** Ordered like Product.options; empty for the default variant */
   selectedOptions: z.array(SelectedOption),
   image: Image.nullable(),
@@ -144,6 +148,8 @@ export const Product = z.object({
   variants: z.array(ProductVariant), // ≠ Shopify paginates variants; ours are bounded (≤ 1000) and returned inline
   priceRange: PriceRange,
   compareAtPriceRange: PriceRange.nullable(),
+  /** Variant prices after automatic discounts; null when no variant is discounted */
+  discountedPriceRange: PriceRange.nullable(),
   featuredImage: Image.nullable(),
   images: z.array(Image),
   collectionHandles: z.array(z.string()),

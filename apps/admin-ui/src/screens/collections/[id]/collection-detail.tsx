@@ -30,13 +30,14 @@ type Collection = Outputs['admin']['collections']['get']
 const back = { to: '/admin/collections', label: 'Collections' } as const
 
 const toValues = (
-  c: Pick<Collection, 'title' | 'slug' | 'description' | 'descriptionHtml' | 'seoTitle' | 'seoDescription'>,
+  c: Pick<Collection, 'title' | 'slug' | 'description' | 'descriptionHtml' | 'seoTitle' | 'seoDescription'> & { rules?: Collection['rules'] },
 ) => ({
   title: c.title,
   slug: c.slug,
   description: c.description,
   descriptionHtml: c.descriptionHtml ?? plainTextToHtml(c.description),
   seo: { title: c.seoTitle, description: c.seoDescription },
+  rules: c.rules ?? null,
 })
 
 export function CollectionDetail({ id }: { id: string }) {

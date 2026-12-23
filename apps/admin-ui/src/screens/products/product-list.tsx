@@ -18,6 +18,9 @@ import { AddSamplesButton } from './add-samples-button'
 import { NewProductButton } from './new-product-button'
 import { ImportProductsDialog } from './import-products'
 import { ExportProductsDialog } from './export-products'
+import { BulkEditorDialog } from './bulk-editor'
+import { LowStockDialog } from './low-stock'
+import { ShopifyExportDialog, ShopifyImportDialog } from './shopify-csv'
 
 type Product = Outputs['admin']['products']['list']['items'][number]
 
@@ -113,6 +116,10 @@ export function ProductList({ currency }: { currency: string }) {
         title="Products"
         actions={
           <div className="flex items-center gap-2">
+            <LowStockDialog />
+            {data && data.items.length > 0 && <BulkEditorDialog products={data.items} currency={currency} />}
+            <ShopifyImportDialog />
+            <ShopifyExportDialog />
             <ImportProductsDialog currency={currency} />
             <ExportProductsDialog currency={currency} />
             <NewProductButton currency={currency} />

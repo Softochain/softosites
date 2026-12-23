@@ -78,7 +78,8 @@ export async function discount(patch: Partial<Parameters<typeof discountService.
     db,
   )
   made.discounts.push(row.id)
-  return row
+  // These are code discounts, so the code is there (automatic ones have none)
+  return { ...row, code: row.code as string }
 }
 
 export async function manualMethod(name = 'Bank transfer') {

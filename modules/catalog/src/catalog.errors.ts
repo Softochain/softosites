@@ -9,6 +9,10 @@ export const CatalogError = defineError('CatalogError', {
   INVALID_VARIANTS: 'BAD_REQUEST',
   // Price lives on variants: a product with several variants can't take a single priceCents
   HAS_VARIANTS: 'BAD_REQUEST',
+  // Automatic collection rules that make no sense, or a hand edit of an automatic collection's members
+  INVALID_RULES: 'BAD_REQUEST',
+  AUTOMATIC_COLLECTION: 'CONFLICT',
+  INVALID_CSV: 'BAD_REQUEST',
 })
 export type CatalogError = InstanceType<typeof CatalogError>
 export type CatalogErrorCode = ErrorCode<typeof CatalogError>

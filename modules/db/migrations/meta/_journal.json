@@ -533,6 +533,20 @@
       "when": 1798006664985,
       "tag": "0075_theme_editor",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1798006665985,
+      "tag": "0076_ws6_discounts",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1798006666985,
+      "tag": "0077_ws6_catalog",
+      "breakpoints": true
     }
   ]
 }

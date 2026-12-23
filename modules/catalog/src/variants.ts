@@ -3,7 +3,7 @@
 //   - every product has ≥ 1 variant; a product without options has exactly one default variant (optionsKey '')
 //   - a variant picks exactly one value per option; each combination exists at most once per product
 //   - variants are the source of truth for price; products.price_cents is a cached minimum (syncPriceCache)
-import { and, asc, eq, inArray, min, ne, notInArray, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, lte, min, ne, notInArray, or, sql } from 'drizzle-orm'
 import { publicationService } from '@shopnex/channels'
 import { type Conn } from '@shopnex/db'
 import { emit } from '@shopnex/webhooks'
@@ -11,7 +11,17 @@ import { CatalogError } from './catalog.errors'
 // Cycle with ./products is fine: only used inside functions
 import { emitProductEvent } from './products'
 import { productImages, productOptionValues, productOptions, variantOptionValues } from './catalog.schema'
-import { products, type ProductVariant, productVariants as productVariantsTable } from './catalog.schema'
+import {
+  INVENTORY_POLICIES,
+  LOW_STOCK_DEFAULT,
+  type InventoryPolicy,
+  type ProductStatus,
+  PRODUCT_STATUSES,
+  products,
+  type ProductVariant,
+  productVariants as productVariantsTable,
+} from './catalog.schema'
+import { syncProducts } from './auto-collections'
 
 export type OptionInput = { name: string; values: string[] }
 
@@ -24,13 +34,29 @@ export type VariantInput = {
   /** null/omitted = not tracked (always available) */
   inventoryQuantity?: number | null
   imageUrl?: string | null
+  /** 'continue' keeps selling at zero stock. Omitted = unchanged (new variants: 'deny'). */
+  inventoryPolicy?: InventoryPolicy
+  /** Low-stock alert level; null = the default (LOW_STOCK_DEFAULT). Omitted = unchanged. */
+  lowStockThreshold?: number | null
+  barcode?: string | null
+  weightGrams?: number | null
 }
 
 export type VariantsInput = { options: OptionInput[]; variants: VariantInput[] }
 
 export type VariantDetail = Pick<
   ProductVariant,
-  'id' | 'title' | 'sku' | 'priceCents' | 'compareAtPriceCents' | 'inventoryQuantity' | 'imageUrl'
+  | 'id'
+  | 'title'
+  | 'sku'
+  | 'priceCents'
+  | 'compareAtPriceCents'
+  | 'inventoryQuantity'
+  | 'imageUrl'
+  | 'inventoryPolicy'
+  | 'lowStockThreshold'
+  | 'barcode'
+  | 'weightGrams'
 > & {
   available: boolean
   /** option name → value */
@@ -58,8 +84,8 @@ export function optionsKey(options: Record<string, string>): string {
   return entries.length ? JSON.stringify(entries) : DEFAULT_KEY
 }
 
-const isAvailable = (v: Pick<ProductVariant, 'inventoryQuantity'>) =>
-  v.inventoryQuantity == null || v.inventoryQuantity > 0
+const isAvailable = (v: Pick<ProductVariant, 'inventoryQuantity' | 'inventoryPolicy'>) =>
+  v.inventoryQuantity == null || v.inventoryQuantity > 0 || v.inventoryPolicy === 'continue'
 
 function invalid(message: string): never {
   throw new CatalogError('INVALID_VARIANTS', message)
@@ -112,8 +138,17 @@ function validate(input: VariantsInput) {
       compareAtPriceCents: v.compareAtPriceCents ?? null,
       inventoryQuantity: v.inventoryQuantity ?? null,
       imageUrl: v.imageUrl ?? null,
+      inventoryPolicy: v.inventoryPolicy,
+      lowStockThreshold: v.lowStockThreshold,
+      barcode: v.barcode?.trim() || (v.barcode === undefined ? undefined : null),
+      weightGrams: v.weightGrams,
     }
   })
+  if (variants.some((v) => v.inventoryPolicy !== undefined && !INVENTORY_POLICIES.includes(v.inventoryPolicy))) {
+    invalid('inventoryPolicy must be "deny" or "continue"')
+  }
+  if (variants.some((v) => v.lowStockThreshold != null && v.lowStockThreshold < 0)) invalid('lowStockThreshold must be 0 or more')
+  if (variants.some((v) => v.weightGrams != null && v.weightGrams < 0)) invalid('weightGrams must be 0 or more')
   return { options, variants }
 }
 
@@ -221,6 +256,11 @@ export async function applyVariants(conn: Conn, shopId: string, productId: strin
       imageUrl: v.imageUrl,
       position: v.position,
       updatedAt: new Date(),
+      // Only what the caller sent: a variants edit that doesn't mention these leaves them alone
+      ...(v.inventoryPolicy !== undefined && { inventoryPolicy: v.inventoryPolicy }),
+      ...(v.lowStockThreshold !== undefined && { lowStockThreshold: v.lowStockThreshold }),
+      ...(v.barcode !== undefined && { barcode: v.barcode }),
+      ...(v.weightGrams !== undefined && { weightGrams: v.weightGrams }),
     }
     const existing = byKey.get(v.key)
     if (existing) {
@@ -246,6 +286,7 @@ export async function applyVariants(conn: Conn, shopId: string, productId: strin
   if (links.length) await conn.insert(variantOptionValues).values(links)
 
   await syncPriceCache(shopId, productId, conn)
+  await syncProducts(shopId, [productId], conn)
 }
 
 // Batch-load options + variants for many products (4 queries, no N+1)
@@ -309,6 +350,10 @@ export async function loadForProducts(productIds: string[], conn: Conn) {
       compareAtPriceCents: v.compareAtPriceCents,
       inventoryQuantity: v.inventoryQuantity,
       imageUrl: v.imageUrl,
+      inventoryPolicy: v.inventoryPolicy,
+      lowStockThreshold: v.lowStockThreshold,
+      barcode: v.barcode,
+      weightGrams: v.weightGrams,
       available: isAvailable(v),
       options: picked,
       selectedOptions: productOptions.flatMap((o) =>
@@ -402,7 +447,19 @@ export async function listForProducts(shopId: string, productIds: string[], conn
 export async function update(
   shopId: string,
   id: string,
-  patch: Partial<Pick<VariantInput, 'sku' | 'priceCents' | 'compareAtPriceCents' | 'inventoryQuantity'>>,
+  patch: Partial<
+    Pick<
+      VariantInput,
+      | 'sku'
+      | 'priceCents'
+      | 'compareAtPriceCents'
+      | 'inventoryQuantity'
+      | 'inventoryPolicy'
+      | 'lowStockThreshold'
+      | 'barcode'
+      | 'weightGrams'
+    >
+  >,
   conn: Conn,
 ) {
   return conn.transaction(async (tx) => {
@@ -412,6 +469,12 @@ export async function update(
       .where(and(eq(productVariantsTable.shopId, shopId), eq(productVariantsTable.id, id)))
     if (!variant) return null
     const sku = patch.sku === undefined ? undefined : patch.sku?.trim() || null
+    if (patch.inventoryPolicy !== undefined && !INVENTORY_POLICIES.includes(patch.inventoryPolicy)) {
+      throw new CatalogError('INVALID_VARIANTS', 'inventoryPolicy must be "deny" or "continue"')
+    }
+    if (patch.lowStockThreshold != null && patch.lowStockThreshold < 0) {
+      throw new CatalogError('INVALID_VARIANTS', 'lowStockThreshold must be 0 or more')
+    }
     if (sku) {
       const [clash] = await tx
         .select({ id: productVariantsTable.id })
@@ -431,6 +494,7 @@ export async function update(
       .where(eq(productVariantsTable.id, id))
       .returning()
     await syncPriceCache(shopId, variant.productId, tx)
+    await syncProducts(shopId, [variant.productId], tx)
     await emitProductEvent(tx, shopId, variant.productId, 'product.updated')
     if (updated!.inventoryQuantity !== variant.inventoryQuantity) {
       await emitInventoryEvent(
@@ -472,7 +536,19 @@ export async function reserveStock(shopId: string, variantId: string, quantity: 
   const [row] = await conn
     .update(productVariantsTable)
     .set({ inventoryQuantity: sql`${productVariantsTable.inventoryQuantity} - ${quantity}` })
-    .where(and(mine, sql`${productVariantsTable.inventoryQuantity} >= ${quantity}`))
+    // 'continue' sells past zero (backorder): stock may go negative
+    .where(
+      and(
+        mine,
+        or(
+          sql`${productVariantsTable.inventoryQuantity} >= ${quantity}`,
+          and(
+            eq(productVariantsTable.inventoryPolicy, 'continue'),
+            sql`${productVariantsTable.inventoryQuantity} is not null`,
+          ),
+        ),
+      ),
+    )
     .returning({
       id: productVariantsTable.id,
       productId: productVariantsTable.productId,
@@ -509,4 +585,107 @@ export async function restock(shopId: string, variantId: string, quantity: numbe
       inventoryQuantity: productVariantsTable.inventoryQuantity,
     })
   if (row) await emitInventoryEvent(conn, shopId, row, 'restock', quantity)
+}
+
+export type LowStockItem = {
+  variantId: string
+  productId: string
+  productTitle: string
+  variantTitle: string
+  sku: string | null
+  inventoryQuantity: number
+  threshold: number
+  /** Out of stock (zero or below) rather than just running low */
+  soldOut: boolean
+}
+
+// Tracked variants at or below their low-stock threshold (their own, else LOW_STOCK_DEFAULT), fewest units first.
+// Archived products and untracked variants never show.
+export async function lowStock(
+  shopId: string,
+  opts: { limit: number; offset: number },
+  conn: Conn,
+): Promise<{ total: number; items: LowStockItem[] }> {
+  const threshold = sql<number>`coalesce(${productVariantsTable.lowStockThreshold}, ${LOW_STOCK_DEFAULT})`
+  const where = and(
+    eq(productVariantsTable.shopId, shopId),
+    ne(products.status, 'archived'),
+    sql`${productVariantsTable.inventoryQuantity} is not null`,
+    sql`${productVariantsTable.inventoryQuantity} <= ${threshold}`,
+  )
+  const [{ n } = { n: 0 }] = await conn
+    .select({ n: sql<number>`count(*)::int` })
+    .from(productVariantsTable)
+    .innerJoin(products, eq(products.id, productVariantsTable.productId))
+    .where(where)
+  const rows = await conn
+    .select({
+      variantId: productVariantsTable.id,
+      productId: productVariantsTable.productId,
+      productTitle: products.title,
+      variantTitle: productVariantsTable.title,
+      sku: productVariantsTable.sku,
+      inventoryQuantity: productVariantsTable.inventoryQuantity,
+      threshold,
+    })
+    .from(productVariantsTable)
+    .innerJoin(products, eq(products.id, productVariantsTable.productId))
+    .where(where)
+    .orderBy(asc(productVariantsTable.inventoryQuantity), asc(products.title), asc(productVariantsTable.position))
+    .limit(opts.limit)
+    .offset(opts.offset)
+  return {
+    total: n,
+    items: rows.map((r) => ({
+      ...r,
+      inventoryQuantity: r.inventoryQuantity!,
+      threshold: Number(r.threshold),
+      soldOut: r.inventoryQuantity! <= 0,
+    })),
+  }
+}
+
+export type BulkRow = {
+  variantId: string
+  priceCents?: number
+  compareAtPriceCents?: number | null
+  inventoryQuantity?: number | null
+  inventoryPolicy?: InventoryPolicy
+  lowStockThreshold?: number | null
+  /** The product's status (shared by all of its variants) */
+  status?: ProductStatus
+}
+
+// The spreadsheet editor's save: price, compare-at price, stock, policy, low-stock level and product status for many
+// variants at once. All or nothing: one bad row (unknown variant, negative price) changes nothing.
+export async function bulkUpdate(shopId: string, rows: BulkRow[], conn: Conn) {
+  return conn.transaction(async (tx) => {
+    const touched = new Set<string>()
+    const statusByProduct = new Map<string, ProductStatus>()
+    for (const [i, row] of rows.entries()) {
+      const { variantId, status, ...patch } = row
+      if (patch.priceCents !== undefined && (!Number.isInteger(patch.priceCents) || patch.priceCents < 0)) {
+        throw new CatalogError('INVALID_VARIANTS', `Row ${i + 1}: price must be a whole number of cents, 0 or more`)
+      }
+      if (patch.inventoryQuantity != null && !Number.isInteger(patch.inventoryQuantity)) {
+        throw new CatalogError('INVALID_VARIANTS', `Row ${i + 1}: stock must be a whole number`)
+      }
+      if (status !== undefined && !PRODUCT_STATUSES.includes(status)) {
+        throw new CatalogError('INVALID_VARIANTS', `Row ${i + 1}: unknown status "${status}"`)
+      }
+      const updated = await update(shopId, variantId, patch, tx)
+      if (!updated) throw new CatalogError('PRODUCT_NOT_FOUND', `Row ${i + 1}: variant not found`)
+      touched.add(updated.productId)
+      if (status !== undefined) statusByProduct.set(updated.productId, status)
+    }
+    for (const [productId, status] of statusByProduct) {
+      await tx
+        .update(products)
+        .set({ status, updatedAt: new Date() })
+        .where(and(eq(products.shopId, shopId), eq(products.id, productId)))
+      await emitProductEvent(tx, shopId, productId, 'product.updated')
+    }
+    await syncProducts(shopId, [...touched], tx)
+    return { updated: rows.length, products: touched.size }
+  })
 }

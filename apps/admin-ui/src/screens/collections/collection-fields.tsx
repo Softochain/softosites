@@ -4,6 +4,7 @@ import { useController, useWatch } from 'react-hook-form'
 import { TextField, TextareaField, useZodForm } from '@/components/admin/form'
 import { RichTextEditor } from '@/components/admin/rich-text-editor'
 import { Field, FieldGroup, FieldLabel } from '@/components/ui/field'
+import { CollectionRulesEditor } from './collection-rules'
 import { GenerateCollectionDescription, GenerateCollectionSeo } from './ai-generate'
 
 type Values = {
@@ -12,6 +13,10 @@ type Values = {
   description?: string | null
   descriptionHtml?: string | null
   seo?: { title?: string | null; description?: string | null }
+  rules?: {
+    match: 'all' | 'any'
+    conditions: { field: string; operator: string; value?: string }[]
+  } | null
 }
 
 // One form for creating and editing, so the fields and their validation are the same on both pages
@@ -62,6 +67,7 @@ export function CollectionFields({
           invalid={!!description.fieldState.error}
         />
       </Field>
+      <CollectionRulesEditor control={control as never} />
       <div className="flex items-center justify-between">
         <p className="text-sm font-medium">Search engine listing</p>
         {collectionId && (

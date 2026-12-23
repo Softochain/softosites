@@ -3,13 +3,13 @@
 // Lifecycle follows Shopify: payment (financialStatus) and shipping (fulfillmentStatus) move independently;
 // cancelling is its own fact (cancelledAt) and voids or refunds the payment.
 import { and, count, desc, eq, ilike, inArray, isNotNull, isNull, or, sql, type SQL } from 'drizzle-orm'
-import { variantService } from '@shopnex/catalog'
+import { collectionService, variantService } from '@shopnex/catalog'
 import { channelService } from '@shopnex/channels'
 import { customerService } from '@shopnex/customers'
 import { all, type Conn } from '@shopnex/db'
 import { customFieldService, type CustomFieldUpdates } from '@shopnex/custom-fields'
-import { calculate, taxService } from '@shopnex/pricing'
-import { checkDiscount, redeemDiscount } from './discount-redemptions'
+import { calculate, discountService, taxService } from '@shopnex/pricing'
+import { redeemDiscount, resolveDiscounts } from './discount-redemptions'
 import { formatMoney } from '@shopnex/storefront-sdk/money'
 import { emit } from '@shopnex/webhooks'
 import { OrderError } from './orders.errors'
@@ -396,8 +396,15 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
     const shippingCents = input.shipping ? shippingPrice(input.shipping, subtotalCents) : 0
 
     // Locks the discount row until commit (usage limit / once per customer under concurrency)
-    const discount = input.discountCode ? await checkDiscount(tx, shopId, input.discountCode, customer.id) : null
-    if (discount?.error) throw new OrderError('DISCOUNT_NOT_APPLICABLE', discount.error)
+    // The typed code plus the automatic discounts running now; the engine decides which apply and how they stack
+    const found = await resolveDiscounts(tx, shopId, input.discountCode, customer.id)
+    if (found.error) throw new OrderError('DISCOUNT_NOT_APPLICABLE', found.error)
+    const collectionsByProduct = found.discounts.some((d) => d.appliesTo === 'collections' || d.buyXGetY?.getAppliesTo === 'collections')
+      ? await collectionService.idsByProducts(
+          lines.flatMap((l) => (l.productId ? [l.productId] : [])),
+          tx,
+        )
+      : new Map<string, string[]>()
 
     // Take stock (per variant, summed across lines); any shortfall rolls back the whole order
     const quantities = new Map<string, number>()
@@ -433,17 +440,33 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
     const totals = calculate({
       lines: lines.map((l) => l.unitPriceCents * l.quantity),
       shippingCents,
-      discount: discount?.discount,
+      discounts: found.discounts.map(discountService.toPricing),
+      lineItems: lines.map((l) => ({
+        productId: l.productId,
+        collectionIds: (l.productId && collectionsByProduct.get(l.productId)) || [],
+        unitPriceCents: l.unitPriceCents,
+        quantity: l.quantity,
+      })),
+      shippingCountry: input.shippingAddress?.countryCode ?? null,
       taxRate,
       taxesIncluded: shop!.taxesIncluded,
       taxShipping: shop!.taxShipping,
     })
     if (!totals.discountApplicable) {
+      const code = found.discounts.find((d) => d.method === 'code')!
+      const why = totals.skippedDiscounts.find((s) => s.method === 'code' && s.reason !== 'not_combinable')?.reason
       throw new OrderError(
         'DISCOUNT_NOT_APPLICABLE',
-        `Discount code "${discount!.discount!.code}" needs a subtotal of at least ${formatMoney({ amountMinor: discount!.discount!.minSubtotalCents!, currencyCode: shop!.currency })}`,
+        why === 'minimum_subtotal' && code.minSubtotalCents != null
+          ? `Discount code "${code.code}" needs a subtotal of at least ${formatMoney({ amountMinor: code.minSubtotalCents, currencyCode: shop!.currency })}`
+          : why === 'minimum_quantity'
+            ? `Discount code "${code.code}" needs at least ${String(code.minQuantity)} items`
+            : why === 'outside_shipping_zone'
+              ? `Discount code "${code.code}" doesn't apply to this shipping address`
+              : `Discount code "${code.code}" doesn't apply to the items in this order`,
       )
     }
+    const used = totals.appliedDiscounts.flatMap((a) => found.discounts.filter((d) => d.id === a.id))
 
     const [order] = await tx
       .insert(orders)
@@ -463,7 +486,7 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
         totalCents: totals.totalCents,
         taxesIncluded: totals.taxesIncluded,
         taxLines: totals.taxLines,
-        discountCodes: discount?.discount ? [discount.discount.code] : [],
+        discountCodes: totals.appliedDiscounts.map((a) => a.code ?? a.title),
         shippingAddress: input.shippingAddress ?? null,
         billingAddress: input.billingAddress ?? input.shippingAddress ?? null,
         paymentGateway: input.payment?.gateway ?? 'manual',
@@ -492,7 +515,7 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
           })
           .returning()
       : []
-    if (discount?.discount) await redeemDiscount(tx, discount.discount, order!)
+    for (const d of used) await redeemDiscount(tx, d, order!)
     await emit(tx, shopId, 'order.created', () => getById(shopId, order!.id, tx))
     await orderEvent.run(tx, { shopId, event: 'order.created', load: () => getById(shopId, order!.id, tx) })
     return { ...order!, items, shippingLines }

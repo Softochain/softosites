@@ -2,7 +2,7 @@
 // Carts are scoped by shopId; the token alone is never enough to touch another shop's cart.
 import { randomBytes } from 'node:crypto'
 import { and, asc, eq, gt, inArray, isNull, ne, or, sql } from 'drizzle-orm'
-import { variantService } from '@shopnex/catalog'
+import { collectionService, variantService } from '@shopnex/catalog'
 import { all, type Conn } from '@shopnex/db'
 import { customFieldService, type CustomFieldUpdates, type CustomFieldValues } from '@shopnex/custom-fields'
 import { calculate, discountService, type PricingDiscount } from '@shopnex/pricing'
@@ -40,7 +40,9 @@ export type CartLineView = {
   compareAtPriceCents: number | null
   quantity: number
   lineTotalCents: number
-  /** This line's share of the cart's discount code (estimate; final at checkout) */
+  /** Collections the product is in (what discounts scoped to collections look at) */
+  collectionIds: string[]
+  /** This line's share of the cart's discounts (estimate; final at checkout) */
   discountCents: number
   /** false when tracked stock is below the quantity, or the product is no longer active */
   available: boolean
@@ -57,6 +59,11 @@ export type CartView = {
   discountCode: { code: string; applicable: boolean } | null
   /** The code's rule when applicable (checkout recomputes totals with it, e.g. free shipping) */
   discount: PricingDiscount | null
+  /** Every discount the cart may be priced with: the code (when usable) and the automatic discounts running now.
+   *  Checkout passes them to calculate() with the lines, which decides what applies and how they stack. */
+  discounts: PricingDiscount[]
+  /** What took money off the lines now (the code and automatic discounts that applied), for the cart page */
+  appliedDiscounts: { code: string | null; title: string; method: 'code' | 'automatic'; amountCents: number }[]
   /** Line discounts (free shipping isn't known until a shipping rate is chosen) */
   discountCents: number
   /** Subtotal minus line discounts; before shipping and tax */
@@ -111,6 +118,7 @@ export async function view(cart: Cart, conn: Conn): Promise<CartView> {
     () => variantService.loadForProducts(productIds, conn),
   ])
 
+  const collectionsByProduct = await collectionService.idsByProducts(productIds, conn)
   const lines = rows.map(({ line, variant, product }): Omit<CartLineView, 'discountCents'> => {
     const detail = details.variants.get(product.id)?.find((v) => v.id === variant.id)
     return {
@@ -124,6 +132,7 @@ export async function view(cart: Cart, conn: Conn): Promise<CartView> {
       selectedOptions: detail?.selectedOptions ?? [],
       productId: product.id,
       productSlug: product.slug,
+      collectionIds: collectionsByProduct.get(product.id) ?? [],
       title: product.title,
       imageUrl: variant.imageUrl ?? images.find((i) => i.productId === product.id)?.url ?? null,
       unitPriceCents: variant.priceCents,
@@ -132,27 +141,34 @@ export async function view(cart: Cart, conn: Conn): Promise<CartView> {
       lineTotalCents: variant.priceCents * line.quantity,
       available:
         product.status === 'active' &&
-        (variant.inventoryQuantity == null || variant.inventoryQuantity >= line.quantity),
+        (variant.inventoryQuantity == null ||
+          variant.inventoryPolicy === 'continue' ||
+          variant.inventoryQuantity >= line.quantity),
     }
   })
 
-  // Discount estimate: an unusable code stays on the cart (as in Shopify) but isn't applied
-  const found = fresh!.discountCode ? await discountService.findByCode(cart.shopId, fresh!.discountCode, conn) : null
-  const usable = found && !discountService.unavailableReason(found) ? found : null
-  const discount: PricingDiscount | null = usable && {
-    code: usable.code,
-    type: usable.type,
-    value: usable.value,
-    minSubtotalCents: usable.minSubtotalCents,
-  }
+  // Discount estimate: an unusable code stays on the cart (as in Shopify) but isn't applied. Automatic discounts
+  // running now are always considered; the engine decides what applies and how they stack.
+  const priced = await discountService.forCart(cart.shopId, fresh!.discountCode, conn)
+  const usable = priced.code
   const totals = calculate({
     lines: lines.map((l) => l.lineTotalCents),
+    lineItems: lines.map((l) => ({
+      productId: l.productId,
+      collectionIds: l.collectionIds,
+      unitPriceCents: l.unitPriceCents,
+      quantity: l.quantity,
+    })),
     shippingCents: 0,
-    discount,
+    discounts: priced.discounts,
     taxesIncluded: false,
     taxShipping: false,
   })
-  const applicable = discount != null && totals.discountApplicable
+  const typed = totals.appliedDiscounts.find((a) => a.method === 'code')
+  // Free shipping can't take anything off before a shipping rate is chosen, but the code is still good
+  const waitingForShipping = totals.skippedDiscounts.some((s) => s.method === 'code' && s.reason === 'no_shipping')
+  const applicable = usable != null && totals.discountApplicable && (typed != null || waitingForShipping)
+  const discount = applicable ? (priced.discounts.find((d) => d.id === usable.id) ?? null) : null
   const shown = await customFieldService.storefrontView(cart.shopId, 'order', conn)
   const lineDiscountsCents = totals.lineDiscountCents.reduce((a, b) => a + b, 0)
   return {
@@ -162,7 +178,9 @@ export async function view(cart: Cart, conn: Conn): Promise<CartView> {
     lines: lines.map((l, i) => ({ ...l, discountCents: totals.lineDiscountCents[i]! })),
     subtotalCents: totals.subtotalCents,
     discountCode: fresh!.discountCode ? { code: usable?.code ?? fresh!.discountCode, applicable } : null,
-    discount: applicable ? discount : null,
+    discount,
+    discounts: priced.discounts,
+    appliedDiscounts: totals.appliedDiscounts.map((a) => ({ code: a.code, title: a.title, method: a.method, amountCents: a.amountCents })),
     discountCents: lineDiscountsCents,
     totalCents: totals.subtotalCents - lineDiscountsCents,
     totalQuantity: lines.reduce((sum, l) => sum + l.quantity, 0),
@@ -195,7 +213,7 @@ async function setLines(conn: Conn, cart: Cart, lines: LineInput[]) {
     }
     const quantity = Math.min(l.quantity, MAX_LINE_QUANTITY)
     // Friendly early check; the real guarantee is the atomic reservation at checkout
-    if (variant.inventoryQuantity != null && variant.inventoryQuantity < quantity) {
+    if (variant.inventoryQuantity != null && variant.inventoryPolicy !== 'continue' && variant.inventoryQuantity < quantity) {
       throw new CartError('OUT_OF_STOCK', `Only ${variant.inventoryQuantity} left of "${variant.title}"`, {
         variantId: variant.id,
         available: variant.inventoryQuantity,

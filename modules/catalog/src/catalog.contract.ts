@@ -7,7 +7,10 @@ import { publicationsOutput } from '@shopnex/channels/contract'
 import { customFieldUpdates, customFieldValues } from '@shopnex/custom-fields/contract'
 import { SLUG_PATTERN } from '@shopnex/core/slug'
 import {
+  INVENTORY_POLICIES,
   PRODUCT_STATUSES,
+  RULE_FIELDS,
+  RULE_OPERATORS,
   collections,
   productImages,
   productOptionValues,
@@ -41,10 +44,26 @@ const variantColumns = createInsertSchema(productVariants, {
   compareAtPriceCents: nonNegative,
   inventoryQuantity: nonNegative,
   imageUrl: () => imageUrl,
+  inventoryPolicy: () => z.enum(INVENTORY_POLICIES),
+  lowStockThreshold: nonNegative,
+  barcode: (s) => s.max(100),
+  weightGrams: nonNegative,
 })
 
 export const variantInput = variantColumns
-  .pick({ sku: true, priceCents: true, compareAtPriceCents: true, inventoryQuantity: true, imageUrl: true })
+  .pick({
+    sku: true,
+    priceCents: true,
+    compareAtPriceCents: true,
+    inventoryQuantity: true,
+    imageUrl: true,
+    inventoryPolicy: true,
+    lowStockThreshold: true,
+    barcode: true,
+    weightGrams: true,
+  })
+  // A caller that sends none of the WS-6 fields leaves them as they are (new variants: deny, no threshold)
+  .partial({ inventoryPolicy: true, lowStockThreshold: true, barcode: true, weightGrams: true })
   // option name → value; omit for a product without options
   .extend({ options: z.record(z.string(), z.string()).optional() })
 
@@ -96,6 +115,21 @@ export const variantsInput = z.object({
   variants: z.array(variantInput).min(1).max(1000),
 })
 
+/** An automatic collection's rules: products matching all (or any) of the conditions */
+export const collectionRulesInput = z.object({
+  match: z.enum(['all', 'any']),
+  conditions: z
+    .array(
+      z.object({
+        field: z.enum(RULE_FIELDS),
+        operator: z.enum(RULE_OPERATORS),
+        value: z.string().trim().max(200).optional(),
+      }),
+    )
+    .min(1)
+    .max(20),
+})
+
 export const collectionInput = createInsertSchema(collections, {
   title: (s) => s.min(1),
   descriptionHtml: html,
@@ -104,7 +138,11 @@ export const collectionInput = createInsertSchema(collections, {
 })
   .pick({ title: true, slug: true, description: true, descriptionHtml: true, imageUrl: true })
   .partial({ slug: true })
-  .extend({ seo: seoInput.optional() })
+  .extend({
+    seo: seoInput.optional(),
+    /** Set to make the collection automatic; null on an update makes it manual again */
+    rules: collectionRulesInput.nullable().optional(),
+  })
 
 // ── what the routes answer
 
@@ -117,8 +155,12 @@ const variantOutput = createSelectSchema(productVariants)
     compareAtPriceCents: true,
     inventoryQuantity: true,
     imageUrl: true,
+    lowStockThreshold: true,
+    barcode: true,
+    weightGrams: true,
   })
   .extend({
+    inventoryPolicy: z.enum(INVENTORY_POLICIES),
     available: z.boolean(),
     /** option name → value */
     options: z.record(z.string(), z.string()),
@@ -161,7 +203,42 @@ export const collectionProductOutput = createSelectSchema(products, { status: z.
   title: true,
   status: true,
 })
-export const variantRowOutput = createSelectSchema(productVariants).extend({ available: z.boolean() })
+export const variantRowOutput = createSelectSchema(productVariants, { inventoryPolicy: z.enum(INVENTORY_POLICIES) }).extend({
+  available: z.boolean(),
+})
+
+/** One line of the spreadsheet editor: only the fields that changed */
+export const bulkRowInput = z.object({
+  variantId: z.uuid(),
+  priceCents: nonNegative(z.number().int()).optional(),
+  compareAtPriceCents: nonNegative(z.number().int()).nullable().optional(),
+  inventoryQuantity: z.number().int().nullable().optional(),
+  inventoryPolicy: z.enum(INVENTORY_POLICIES).optional(),
+  lowStockThreshold: nonNegative(z.number().int()).nullable().optional(),
+  status: z.enum(PRODUCT_STATUSES).optional(),
+})
+
+export const lowStockOutput = z.object({
+  total: z.number().int(),
+  items: z.array(
+    z.object({
+      variantId: z.uuid(),
+      productId: z.uuid(),
+      productTitle: z.string(),
+      variantTitle: z.string(),
+      sku: z.string().nullable(),
+      inventoryQuantity: z.number().int(),
+      threshold: z.number().int(),
+      soldOut: z.boolean(),
+    }),
+  ),
+})
+
+export const csvImportOutput = z.object({
+  created: z.number().int(),
+  updated: z.number().int(),
+  problems: z.array(z.object({ line: z.number().int(), handle: z.string().nullable(), message: z.string() })),
+})
 
 /** Deleting or toggling something: `{ ok: true }` */
 export const okOutput = z.object({ ok: z.boolean() })

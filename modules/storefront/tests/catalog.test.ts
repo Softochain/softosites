@@ -225,10 +225,12 @@ describe('listing products', () => {
       priceCents: 1000,
     })
     await fx.product({ title: 'Draft', vendor: 'Hidden', status: 'draft' })
-    const f = await run<{ vendors: unknown; productTypes: unknown; tags: unknown; price: unknown }>(
+    const f = await run<{ vendors: unknown; productTypes: unknown; tags: unknown; price: unknown; options: unknown; availability: unknown }>(
       sf.products!.facets,
       {},
     )
+    assert.deepEqual(f.availability, { inStock: 2, outOfStock: 0 })
+    assert.deepEqual(f.options, [])
     assert.deepEqual(f.vendors, [{ value: 'Acme', count: 2 }])
     assert.deepEqual(f.productTypes, [{ value: 'Shirts', count: 2 }])
     assert.deepEqual(f.tags, [
@@ -249,7 +251,40 @@ describe('listing products', () => {
       productTypes: [],
       tags: [],
       price: null,
+      options: [],
+      availability: { inStock: 0, outOfStock: 0 },
     })
+  })
+})
+
+describe('automatic discounts on a product', () => {
+  test('a running automatic discount shows the discounted price on the product and the list; products it does not cover stay as they are', async () => {
+    const tee = await fx.product({ title: 'Tee', priceCents: 2000 })
+    await fx.product({ title: 'Mug', priceCents: 1000 })
+    await fx.discountService.create(
+      SHOP,
+      {
+        method: 'automatic',
+        title: 'Summer sale',
+        type: 'percentage',
+        value: 25,
+        appliesTo: 'products',
+        productIds: [tee.id],
+        active: true,
+      } as never,
+      db,
+    )
+    const one = await run<{ variants: { price: { amountMinor: number }; discountedPrice: { amountMinor: number } | null; discountLabel: string | null }[]; discountedPriceRange: unknown }>(sf.products!.get, { id: tee.id })
+    assert.equal(one.variants[0]!.price.amountMinor, 2000)
+    assert.equal(one.variants[0]!.discountedPrice!.amountMinor, 1500)
+    assert.equal(one.variants[0]!.discountLabel, '25% off')
+    assert.deepEqual(one.discountedPriceRange, {
+      minVariantPrice: { amountMinor: 1500, currencyCode: 'USD' },
+      maxVariantPrice: { amountMinor: 1500, currencyCode: 'USD' },
+    })
+    const list = await run<Connection<{ handle: string; title: string; discountedPriceRange: unknown }>>(sf.products!.list, page)
+    assert.equal(list.nodes.find((n) => n.title === 'Mug')!.discountedPriceRange, null)
+    assert.notEqual(list.nodes.find((n) => n.title === 'Tee')!.discountedPriceRange, null)
   })
 })
 

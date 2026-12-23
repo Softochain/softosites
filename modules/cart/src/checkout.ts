@@ -365,7 +365,14 @@ export async function estimate(
   const totals = calculate({
     lines: cart.lines.map((l) => l.lineTotalCents),
     shippingCents: rate?.priceCents ?? 0,
-    discount: cart.discount,
+    discounts: cart.discounts,
+    lineItems: cart.lines.map((l) => ({
+      productId: l.productId,
+      collectionIds: l.collectionIds,
+      unitPriceCents: l.unitPriceCents,
+      quantity: l.quantity,
+    })),
+    shippingCountry: input.address?.countryCode ?? null,
     taxRate: taxRateFor(tax.taxRates, input.address),
     taxesIncluded: tax.taxesIncluded,
     taxShipping: tax.taxShipping,
