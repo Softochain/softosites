@@ -76,8 +76,15 @@ export const getCheckout = publicFn({ method: 'GET' })
     // A shop that lists the countries it sells to offers only those (an empty list = every country)
     const listed = countryOptions.filter((c) => shop.shipToCountries.includes(c.value))
     const countries = listed.length ? listed : countryOptions
-    const browserCountry = /^[a-z]{2,3}-([A-Z]{2})\b/.exec(accept)?.[1] ?? 'US'
-    const defaultCountry = countries.some((c) => c.value === browserCountry) ? browserCountry : countries[0]!.value
+    const browserCountry = /^[a-z]{2,3}-([A-Z]{2})\b/.exec(accept)?.[1]
+    // A Bangladeshi shop (taka prices or a Bangla storefront) sells at home: most buyers' phones say en-US or plain
+    // "bn", which must not open the form on the United States or on the first country of the alphabet
+    const homeCountry = shop.currency === 'BDT' || shop.language.startsWith('bn') ? 'BD' : undefined
+    // (a shop that sells to several countries lets the browser's own country win)
+    const order = listed.length > 1 ? [browserCountry, homeCountry] : [homeCountry, browserCountry]
+    const defaultCountry =
+      [...order, 'US'].find((code) => code && countries.some((c) => c.value === code)) ??
+      countries[0]!.value
     return {
       kind: 'checkout' as const,
       language,
