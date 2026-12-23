@@ -94,7 +94,8 @@ describe('settings connected to a dynamic source', () => {
       block_order: ['b1'],
     }
     const html = await render(section, { product: new SlowProduct(), shop: { name: 'Demo Store', language: 'en' } })
-    assert.match(html, /<h2>BDT\s?1,299\.00<\/h2>|<h2>৳\s?1,299\.00<\/h2>/)
+    // Taka is written the Bangladeshi way (storefront-sdk formatTaka): ৳ first, no paisa on a whole amount
+    assert.match(html, /<h2>৳1,299<\/h2>/)
     assert.match(html, /<i>Demo Store<\/i>/)
   })
 
