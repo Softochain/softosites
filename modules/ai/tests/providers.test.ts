@@ -134,7 +134,7 @@ describe('available: what staff can use', () => {
     await settings(true)
     await fx.aiApp({ name: 'Writer', capabilities: ['product.seo'] })
     const list = await aiProviderService.available(SHOP)
-    assert.equal(list.length, 7)
+    assert.equal(list.length, 8)
     const seo = list.find((c) => c.capability === 'product.seo')!
     assert.deepEqual(
       seo.providers.map((p) => [p.id, p.name]),

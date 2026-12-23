@@ -1,0 +1,27 @@
+{%- comment -%} Library: free-form columns, each with its own image, text, button and colors {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx--{{ s.scheme }}{% if s.align == 'center' %} sx--center{% endif %}" style="--sx-pad:{{ s.padding }}px">
+  <div class="sx__wrap">
+    {%- if s.heading != blank or s.text != blank -%}
+      <div class="sx__narrow sx-cols__intro">
+        {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+        {%- if s.text != blank %}<p class="sx__text">{{ s.text }}</p>{% endif -%}
+      </div>
+    {%- endif -%}
+    <div class="sx-cols" style="--sx-cols-d:{{ s.columns_desktop }};--sx-cols-t:{{ s.columns_tablet }};--sx-cols-m:{{ s.columns_mobile }};--sx-gap:{{ s.gap }}px;--sx-valign:{{ s.vertical_align }}">
+      {%- for block in section.blocks -%}
+        {%- assign b = block.settings -%}
+        <div class="sx-col" {{ block.shopify_attributes }} style="--sx-col-bg:{{ b.background }};--sx-col-fg:{{ b.text_color }};--sx-col-pad:{{ b.padding }}px;--sx-col-align:{{ b.align }};--sx-ratio:{{ b.image_ratio }}">
+          {%- if b.image != blank -%}
+            <div class="sx-col__media"><img class="sx__img" src="{{ b.image | image_url: width: 900 }}" alt="" loading="lazy"></div>
+          {%- endif -%}
+          {%- if b.heading != blank %}<h3 class="sx__h">{{ b.heading }}</h3>{% endif -%}
+          {%- if b.text != blank %}<p class="sx__text">{{ b.text }}</p>{% endif -%}
+          {%- if b.button_label != blank and b.button_link != blank %}<a class="sx__btn" href="{{ b.button_link }}">{{ b.button_label }}</a>{% endif -%}
+        </div>
+      {%- else -%}
+        {%- if request.design_mode -%}<div class="sx__ph">Add a column</div>{%- endif -%}
+      {%- endfor -%}
+    </div>
+  </div>
+</section>

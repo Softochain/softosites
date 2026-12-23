@@ -682,3 +682,4 @@ export function dynamicSourceLabel(source: DynamicSource): string {
   return `${root} · ${source.path.join('.')}`
 }
 export * from './section-library'
+export * from './section-generate'

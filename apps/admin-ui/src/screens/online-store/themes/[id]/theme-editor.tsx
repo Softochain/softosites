@@ -52,6 +52,7 @@ import type { ThemeAddPosition, ThemePreviewLabel } from '@shopnex/storefront-sd
 import { AddSectionDialog, type AddableSection } from './add-section-dialog'
 import { VersionHistoryDialog } from './version-history-dialog'
 import { SaveSectionButton, SavedSectionList } from './saved-sections'
+import { GenerateSection } from './ai-section'
 import {
   canRedo,
   canUndo,
@@ -883,6 +884,11 @@ export function ThemeEditor({
           themeId={definition.id}
           definition={definition}
           onPick={(saved) => addSavedSection(saved, adding?.at, adding?.group)}
+        />
+        <GenerateSection
+          definition={definition}
+          newId={(kind) => (kind === 'section' ? newSectionId() : newBlockId())}
+          onUse={(section) => insertSection(section, adding?.at ?? defaultInsertAt(), adding?.group)}
         />
       </AddSectionDialog>
 

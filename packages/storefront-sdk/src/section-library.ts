@@ -250,6 +250,70 @@ export const SECTION_LIBRARY: Record<string, LibrarySection> = {
     },
     max_blocks: 6,
   },
+  // Free-form: a grid of columns the merchant composes (or AI drafts), each with its own content and look
+  'lib-custom-layout': {
+    name: 'Custom layout',
+    category: 'Advanced',
+    settings: [
+      heading(''),
+      { id: 'text', label: 'Intro text', type: 'textarea', default: '' },
+      { id: 'columns_desktop', label: 'Columns on desktop', type: 'range', min: 1, max: 6, step: 1, default: 3 },
+      { id: 'columns_tablet', label: 'Columns on tablet', type: 'range', min: 1, max: 4, step: 1, default: 2 },
+      { id: 'columns_mobile', label: 'Columns on mobile', type: 'range', min: 1, max: 2, step: 1, default: 1 },
+      { id: 'gap', label: 'Space between columns', type: 'range', min: 0, max: 64, step: 4, unit: 'px', default: 24 },
+      {
+        id: 'vertical_align',
+        label: 'Align columns',
+        type: 'select',
+        options: [
+          { value: 'start', label: 'Top' },
+          { value: 'center', label: 'Middle' },
+          { value: 'stretch', label: 'Same height' },
+        ],
+        default: 'stretch',
+      },
+      align,
+      scheme,
+      padding,
+    ],
+    blocks: {
+      column: {
+        name: 'Column',
+        settings: [
+          { id: 'image', label: 'Image', type: 'image' },
+          {
+            id: 'image_ratio',
+            label: 'Image shape',
+            type: 'select',
+            options: [
+              { value: '1/1', label: 'Square' },
+              { value: '4/3', label: 'Landscape' },
+              { value: '3/4', label: 'Portrait' },
+              { value: '16/9', label: 'Wide' },
+            ],
+            default: '4/3',
+          },
+          heading('Column heading'),
+          { id: 'text', label: 'Text', type: 'textarea', default: 'Describe a feature, a promise or a product.' },
+          ...button(''),
+          { id: 'background', label: 'Background', type: 'color', default: '#f4f4f5' },
+          { id: 'text_color', label: 'Text color', type: 'color', default: '#111827' },
+          { id: 'padding', label: 'Inner space', type: 'range', min: 0, max: 48, step: 4, unit: 'px', default: 24 },
+          {
+            id: 'align',
+            label: 'Text alignment',
+            type: 'select',
+            options: [
+              { value: 'left', label: 'Left' },
+              { value: 'center', label: 'Center' },
+            ],
+            default: 'left',
+          },
+        ],
+      },
+    },
+    max_blocks: 12,
+  },
   'lib-custom-html': {
     name: 'Custom HTML',
     category: 'Advanced',
