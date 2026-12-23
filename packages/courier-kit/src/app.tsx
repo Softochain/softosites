@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource hono/jsx */
 // The courier app's server and admin page, the same for every courier. A courier's package supplies its adapter
 // (src/adapter.ts), its database schema name and migrations folder, and calls startCourierApp().
 //

@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource hono/jsx */
 // Starts one gateway app: createShopnexApp + the shared routes, listening on its port. Each app's src/server.ts is
 // one call to this with its adapter.
 import { serve } from '@hono/node-server'

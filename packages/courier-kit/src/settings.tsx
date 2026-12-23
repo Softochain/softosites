@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource hono/jsx */
 // The admin page every courier app shows (embedded in the ShopNex admin) and the printable parcel label.
 import { Badge, Banner, Button, Card, Checkbox, CopyableCode, Form, Inline, Page, Select, Stack, Text, TextField } from '@shopnex/app/ui'
 import { STATUS_LABEL } from './status'

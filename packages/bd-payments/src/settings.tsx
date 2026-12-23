@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource hono/jsx */
 // The settings page of a gateway app, embedded in the ShopNex admin: mode, keys (secrets never shown back) and a
 // Test connection button.
 import { Badge, Banner, Button, Card, Form, Page, Select, Text, TextField } from '@shopnex/app/ui'

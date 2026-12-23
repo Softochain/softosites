@@ -1,3 +1,5 @@
+/** @jsxRuntime automatic */
+/** @jsxImportSource hono/jsx */
 // The routes every gateway app shares. Kept apart from server.tsx (which listens on import) so tests drive them with
 // a fake ShopNex and a mocked gateway.
 //
