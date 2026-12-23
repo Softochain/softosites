@@ -174,7 +174,21 @@ describe('orders', () => {
     assert.equal(again.orderNumber, first.orderNumber)
     assert.equal(again.items[0]!.variantId, variantId)
     assert.equal((await landingService.orders(SHOP, page.id, db)).length, 1)
-    const other = await landingOrderService.place(page, channelId, fx.buyer(variantId, { eventId: 'evt-other-demo' }), RETURN, db)
+    // A new submit (new event id) of the same items by the same phone minutes later is the checkout's duplicate
+    // guard (SoftoChain WS-4), not a retry: refused with the first order's number
+    await assert.rejects(
+      landingOrderService.place(page, channelId, fx.buyer(variantId, { eventId: 'evt-other-demo' }), RETURN, db),
+      (error: { code?: string; data?: { orderNumber?: number } }) =>
+        error.code === 'DUPLICATE_ORDER' && error.data?.orderNumber === first.orderNumber,
+    )
+    // Another buyer with their own event id gets their own order
+    const other = await landingOrderService.place(
+      page,
+      channelId,
+      fx.buyer(variantId, { eventId: 'evt-other-buyer', phone: '+880 1898-765432' }),
+      RETURN,
+      db,
+    )
     assert.notEqual(other.orderId, first.orderId)
   })
 
