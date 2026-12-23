@@ -18,6 +18,7 @@ import { setPlatformFeature } from './features'
 import { registerHooks } from './gate'
 import * as lifecycle from './lifecycle'
 import { safeEqualHex, sha256Hex, sign } from './signing'
+import { retrySiteBuild } from './site-build'
 import { SsoError, ssoLogin } from './sso'
 import { softochainIdempotency, softochainNonces } from './softochain.schema'
 import { startSweeper } from './sweeper'
@@ -173,6 +174,15 @@ api.post('/softochain/shops/:id/unsuspend', (c) => respond(c, 200, () => lifecyc
 api.post('/softochain/shops/:id/terminate', (c) => respond(c, 200, () => lifecycle.terminate(c.req.param('id'))))
 api.post('/softochain/shops/:id/restore', (c) => respond(c, 200, () => lifecycle.restore(c.req.param('id'))))
 api.post('/softochain/shops/:id/plan', (c) => respond(c, 200, () => lifecycle.changePlan(c.req.param('id'), String(bodyOf(c).plan ?? ''))))
+// A4: runs a failed AI site build again (anything else is left alone) and answers with the shop view and its build status
+api.post('/softochain/shops/:id/build', (c) =>
+  respond(c, 200, async () => {
+    const id = c.req.param('id')
+    await lifecycle.getView(db, id) // NOT_FOUND for another id
+    await retrySiteBuild(id)
+    return lifecycle.getView(db, id)
+  }),
+)
 api.post('/softochain/shops/:id/extend-preview', (c) => respond(c, 200, () => lifecycle.extendPreview(c.req.param('id'), bodyOf(c).hours as number)))
 // Platform override of a feature (ecommerce on or off for this shop, null = back to the owner); data is never touched
 api.post('/softochain/shops/:id/features', (c) =>

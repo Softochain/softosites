@@ -8,14 +8,17 @@
     "./schema": "./src/softochain.schema.ts",
     "./module": "./src/softochain.module.ts",
     "./features": "./src/features.ts",
-    "./routes": "./src/routes.ts"
+    "./routes": "./src/routes.ts",
+    "./site-build": "./src/site-build.ts"
   },
   "scripts": {
     "test": "tsx --test \"tests/**/*.test.ts\"",
+    "test:site-build": "tsx --env-file=../../.env scripts/test-site-build.ts",
     "typecheck": "tsc"
   },
   "dependencies": {
     "@orpc/server": "catalog:",
+    "@shopnex/ai": "workspace:*",
     "@shopnex/auth": "workspace:*",
     "@shopnex/catalog": "workspace:*",
     "@shopnex/channels": "workspace:*",
@@ -25,8 +28,11 @@
     "@shopnex/files": "workspace:*",
     "@shopnex/kit": "workspace:*",
     "@shopnex/log": "workspace:*",
+    "@shopnex/marketplace-sdk": "workspace:*",
     "@shopnex/rpc": "workspace:*",
+    "@shopnex/storefront-sdk": "workspace:*",
     "@shopnex/tenancy": "workspace:*",
+    "@shopnex/theme": "workspace:*",
     "drizzle-orm": "catalog:",
     "hono": "catalog:",
     "zod": "catalog:"

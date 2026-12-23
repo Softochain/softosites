@@ -8,6 +8,7 @@ process.env.APP_URL = 'https://app.example.test'
 process.env.SOFTOCHAIN_SHARED_SECRET = 'test-shared-secret-0123456789abcdef'
 process.env.SOFTOCHAIN_SERVER_IP = '203.0.113.10'
 process.env.SOFTOCHAIN_SWEEPER = 'off'
+process.env.SOFTOCHAIN_SITE_BUILD = 'off'
 delete process.env.STOREFRONT_URL
 delete process.env.TLS_ASK_TOKEN
 delete process.env.SOFTOCHAIN_PLAN_LIMITS

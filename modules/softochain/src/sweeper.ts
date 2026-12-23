@@ -6,6 +6,7 @@ import { lt } from 'drizzle-orm'
 import { db, tryWithAdvisoryLock } from '@shopnex/db'
 import { createLogger } from '@shopnex/log'
 import { deleteStorage, pruneUsage, purgeExpiredPreviews, purgeTerminated, sweepExpired } from './lifecycle'
+import { resumeStaleBuilds } from './site-build'
 import { softochainIdempotency, softochainNonces, softochainSsoTokens } from './softochain.schema'
 
 const log = createLogger('softochain')
@@ -31,6 +32,8 @@ export async function runSweep(now = new Date()): Promise<SweepResult> {
       return { expired, purged, previews, usagePruned }
     })
     const filesFailed = await deleteStorage([...purged, ...previews])
+    // AI site builds whose process died start again (A4); a failure here never stops the sweep
+    await resumeStaleBuilds(now).catch((err: unknown) => log.error({ err }, 'softochain sweep: resuming site builds failed'))
     return { skipped: false, expired, purged: purged.length, previewsPurged: previews.length, usagePruned, filesFailed }
   })
   if (!result.ran) return { skipped: true, expired: 0, purged: 0, previewsPurged: 0, usagePruned: 0, filesFailed: 0 }

@@ -2049,6 +2049,9 @@ importers:
       '@orpc/server':
         specifier: 'catalog:'
         version: 1.16.2(@opentelemetry/api@1.10.0)(crossws@0.3.5)
+      '@shopnex/ai':
+        specifier: workspace:*
+        version: link:../ai
       '@shopnex/auth':
         specifier: workspace:*
         version: link:../auth
@@ -2076,12 +2079,21 @@ importers:
       '@shopnex/log':
         specifier: workspace:*
         version: link:../log
+      '@shopnex/marketplace-sdk':
+        specifier: workspace:*
+        version: link:../../packages/marketplace-sdk
       '@shopnex/rpc':
         specifier: workspace:*
         version: link:../rpc
+      '@shopnex/storefront-sdk':
+        specifier: workspace:*
+        version: link:../../packages/storefront-sdk
       '@shopnex/tenancy':
         specifier: workspace:*
         version: link:../tenancy
+      '@shopnex/theme':
+        specifier: workspace:*
+        version: link:../theme
       drizzle-orm:
         specifier: 'catalog:'
         version: 0.45.4(@electric-sql/pglite@0.5.16)(@opentelemetry/api@1.10.0)(@types/pg@8.23.1)(kysely@0.29.7)(pg@8.23.1)

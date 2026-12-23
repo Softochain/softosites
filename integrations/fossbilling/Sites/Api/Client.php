@@ -89,6 +89,26 @@ class Client extends \FOSSBilling\Api\AbstractApi
         return $this->sites()->domainStatus($this->requireClientId(), $this->intParam($data, 'id'));
     }
 
+    /**
+     * The AI site build status of a project (queued, running, succeeded, fallback, failed, none); poll while it is queued or running.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function build_status(array $data = []): array
+    {
+        return $this->sites()->buildStatus($this->requireClientId(), $this->intParam($data, 'id'));
+    }
+
+    /**
+     * Runs a failed AI site build again; answers with the new status.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function build_retry(array $data = []): array
+    {
+        return $this->sites()->buildStatus($this->requireClientId(), $this->intParam($data, 'id'), true);
+    }
+
     /** @param array<string, mixed> $data */
     public function usage(array $data = []): array
     {

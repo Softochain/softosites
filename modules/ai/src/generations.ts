@@ -5,7 +5,7 @@
 import { randomUUID } from 'node:crypto'
 import { and, eq } from 'drizzle-orm'
 import { callApp, instanceSigner, instanceUrl } from '@shopnex/apps'
-import { sanitizeHtml } from '@shopnex/catalog'
+import { htmlToText, sanitizeHtml } from '@shopnex/catalog'
 import type { Conn } from '@shopnex/db'
 import { withStorefrontUrl } from '@shopnex/tenancy'
 import {
@@ -128,6 +128,42 @@ function clean<C extends AiCapability>(request: AiRunRequest, output: AiOutput<C
         })
         .slice(0, type.maxBlocks)
       return { type: o.type, name: o.name, settings: known(type.settings)(o.settings), blocks } as AiOutput<C>
+    }
+    case 'site.build': {
+      // Only offered section types (each one is checked against its schema again where it's saved), plain text
+      // everywhere else, and at most 6 products, only for a site that sells
+      const o = output as AiOutput<'site.build'>
+      const offered = new Set(request.input.sections.map((s) => s.type))
+      const fonts = new Set(request.input.fonts)
+      const text = (value: string) => htmlToText(value).trim()
+      return {
+        ...o,
+        siteName: text(o.siteName).slice(0, 100) || request.shop.name,
+        tagline: text(o.tagline).slice(0, 200),
+        palette: {
+          primary: o.palette.primary.toLowerCase(),
+          background: o.palette.background.toLowerCase(),
+          text: o.palette.text.toLowerCase(),
+        },
+        fonts: {
+          heading: fonts.has(o.fonts.heading) ? o.fonts.heading : '',
+          body: fonts.has(o.fonts.body) ? o.fonts.body : '',
+        },
+        sections: o.sections
+          .filter((s) => offered.has(s.type))
+          .map((s) => ({
+            ...s,
+            settings: s.settings.map((v) => ({ ...v, value: text(v.value) })),
+            blocks: s.blocks.map((b) => ({ ...b, settings: b.settings.map((v) => ({ ...v, value: text(v.value) })) })),
+          })),
+        about: { title: text(o.about.title).slice(0, 100), paragraphs: o.about.paragraphs.map(text).filter(Boolean) },
+        products: request.input.ecommerce
+          ? o.products.slice(0, 6).map((p) => ({ ...p, title: text(p.title), description: text(p.description) }))
+          : [],
+        menu: { home: text(o.menu.home), shop: text(o.menu.shop), about: text(o.menu.about) },
+        footerText: text(o.footerText),
+        seo: { title: text(o.seo.title), description: text(o.seo.description) },
+      } as AiOutput<C>
     }
     default:
       return output

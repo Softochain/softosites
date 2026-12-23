@@ -308,6 +308,63 @@ describe('run: theme.section', () => {
   })
 })
 
+describe('run: site.build', () => {
+  const sections = [
+    {
+      type: 'lib-hero',
+      name: 'Hero',
+      settings: [{ id: 'heading', label: 'Heading', type: 'text' }],
+      blocks: [],
+      maxBlocks: 0,
+    },
+  ]
+  const input = (ecommerce: boolean) => ({
+    description: 'Handmade leather bags from Dhaka',
+    category: 'ecommerce',
+    language: 'en' as const,
+    ecommerce,
+    sections,
+    fonts: ['Inter'],
+  })
+  const answer = {
+    siteName: '<b>Leather Lane</b>',
+    tagline: 'Bags that last',
+    palette: { primary: '#AA3355', background: '#FFFFFF', text: '#111111' },
+    fonts: { heading: 'Comic Sans', body: 'Inter' },
+    sections: [
+      { type: 'lib-hero', name: 'Hero', settings: [{ id: 'heading', value: 'Hi' }], blocks: [] },
+      { type: 'lib-custom-html', name: 'Code', settings: [], blocks: [] },
+    ],
+    about: { title: 'About', paragraphs: ['<p>We stitch</p>', ''] },
+    products: [{ title: 'Tote', description: '<i>Big</i>', productType: 'Bag', price: 2500 }],
+    menu: { home: 'Home', shop: 'Shop', about: 'About' },
+    footerText: 'Made in Dhaka',
+    seo: { title: 'Leather Lane', description: 'Handmade bags' },
+  }
+
+  test('keeps offered sections and fonts only, strips HTML and lowercases the palette', async () => {
+    await fx.aiApp({ capabilities: ['site.build'] })
+    fx.answers(answer)
+    const { output } = await aiService.run(SHOP, { capability: 'site.build', input: input(true) })
+    assert.equal(output.siteName, 'Leather Lane')
+    assert.equal(output.palette.primary, '#aa3355')
+    assert.deepEqual(output.fonts, { heading: '', body: 'Inter' })
+    assert.deepEqual(
+      output.sections.map((s) => s.type),
+      ['lib-hero'],
+    )
+    assert.deepEqual(output.about.paragraphs, ['We stitch'])
+    assert.equal(output.products[0]!.description, 'Big')
+  })
+
+  test('a site that does not sell gets no products', async () => {
+    await fx.aiApp({ capabilities: ['site.build'] })
+    fx.answers(answer)
+    const { output } = await aiService.run(SHOP, { capability: 'site.build', input: input(false) })
+    assert.deepEqual(output.products, [])
+  })
+})
+
 describe('run: when the provider fails', () => {
   const lastFailed = async () => (await db.select().from(aiGenerations).where(eq(aiGenerations.status, 'failed')))[0]
 

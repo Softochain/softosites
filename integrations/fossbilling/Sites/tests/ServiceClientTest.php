@@ -327,6 +327,23 @@ final class ServiceClientTest extends SitesTestCase
         self::assertNull($fallback['visitors_7d']);
     }
 
+    public function testBuildStatusAndRetryOfTheAiSiteBuild(): void
+    {
+        $p = $this->create();
+        self::assertSame('queued', $this->service->buildStatus(7, $p['id'])['status']);
+
+        $shopId = (string) $this->project($p['id'])['shopnex_shop_id'];
+        $this->shopnex->shops[$shopId]['build']['status'] = 'succeeded';
+        self::assertSame('succeeded', $this->service->buildStatus(7, $p['id'], true)['status'], 'a finished build is not rerun');
+
+        $this->shopnex->shops[$shopId]['build']['status'] = 'failed';
+        self::assertSame('queued', $this->service->buildStatus(7, $p['id'], true)['status']);
+
+        unset($this->shopnex->shops[$shopId]['build']);
+        self::assertSame('none', $this->service->buildStatus(7, $p['id'])['status'], 'a shop from before the builder');
+        $this->expectCode(7102, fn () => $this->service->buildStatus(8, $p['id']));
+    }
+
     public function testPlansListOnlySitesProductsWithPrices(): void
     {
         $this->insertPlanProduct('business', 3990.0);

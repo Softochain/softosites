@@ -17,6 +17,7 @@ import { FieldError } from './errors'
 import { featureView, validateCategory, type FeatureView } from './features'
 import { makeOwner, resolveOwner, type OwnerInput } from './owner'
 import { limitsOf } from './plans'
+import { buildView, kickSiteBuild, queueSiteBuild, type SiteBuildView } from './site-build'
 import {
   PLANS,
   SHOP_CATEGORIES,
@@ -78,6 +79,9 @@ export type ShopView = {
   live_url: string | null
   trial_ends_at: string | null
   domains: { domain: string; status: 'pending' | 'verified' | 'failed'; verified_at: string | null }[]
+  /** The AI site build started with the preview (A4): queued, running, succeeded, fallback (the category template was
+   *  used) or failed. Null for a shop made before the builder existed. */
+  build: SiteBuildView
   created_at: string
 }
 
@@ -121,6 +125,7 @@ export async function toView(conn: Conn, shop: Shop, sc: SoftochainShop, now = n
       status: d.verifiedAt ? 'verified' : 'pending',
       verified_at: iso(d.verifiedAt),
     })),
+    build: await buildView(conn, shop.id),
     created_at: iso(sc.createdAt)!,
   }
 }
@@ -170,7 +175,7 @@ export async function createPreview(input: CreatePreviewInput, now = new Date())
   const slug = previewSlug(input.project_no)
   // The person first: if that fails nothing is half made
   const ownerUser = input.owner ? await resolveOwner(input.owner) : null
-  return db.transaction(async (tx) => {
+  const view = await db.transaction(async (tx) => {
     const [dupProject] = await tx.select({ id: softochainShops.shopId }).from(softochainShops).where(eq(softochainShops.projectNo, input.project_no))
     const [dupSlug] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.slug, slug))
     if (dupProject || dupSlug) throw new FieldError('CONFLICT', 'This project already has a shop', { project_no: 'taken' })
@@ -197,8 +202,12 @@ export async function createPreview(input: CreatePreviewInput, now = new Date())
       })
       .returning()
     if (ownerUser) await makeOwner(tx, id, ownerUser.id)
+    // A4: the AI site build, queued with the shop (so the view already shows it) and started once the shop is committed
+    await queueSiteBuild(tx, id)
     return toView(tx, shop!, sc!, now)
   })
+  kickSiteBuild(view.shop_id)
+  return view
 }
 
 async function touch(conn: Conn, shopId: string, patch: Partial<typeof softochainShops.$inferInsert>) {
