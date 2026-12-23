@@ -96,7 +96,18 @@ const MAX_TOKENS = {
   'collection.description': 4096,
   'collection.seo': 2048,
   'page.content': 8192,
+  'theme.section': 4096,
 } as const
+
+const sectionSettingValues = z
+  .array(z.object({ id: z.string().describe("The setting's id, as listed"), value: z.string() }))
+  .describe('Only settings you want to change from their defaults. Numbers and true/false as text.')
+const sectionSchema = z.object({
+  type: z.string().describe('The type of the one listed section that best fits the request'),
+  name: z.string().describe('A short name for the section, at most 40 characters'),
+  settings: sectionSettingValues,
+  blocks: z.array(z.object({ type: z.string().describe("One of the section's block types"), settings: sectionSettingValues })),
+})
 
 /** Images a model is asked to describe in one run */
 export const MAX_ALT_IMAGES = 10
@@ -227,6 +238,23 @@ export function prompt(request: AiRunRequest, settings: Settings) {
           staff(request.input.instructions) +
           `\n\nCollection:\n${collectionFacts(request.subject.collection)}`,
       )
+    case 'theme.section': {
+      const { prompt: wanted, tone = 'neutral', sections } = request.input
+      return base(
+        'theme_section',
+        sectionSchema,
+        `${shop}Design one section of this shop's storefront from the merchant's request, by choosing one of the ` +
+          `section types below and filling in its settings and blocks. Tone of the copy: ${tone}. Write the copy ` +
+          `yourself in the language of the request; keep headings short. Use a select setting only with one of its ` +
+          `listed values and a range within its min and max. Colors are #rrggbb. Leave image settings out (the ` +
+          `merchant adds their own pictures). Links are paths on the shop, such as /collections/all or /pages/about. ` +
+          `Prices, discounts, delivery times and guarantees are not yours to make up: write a placeholder in square ` +
+          `brackets, such as [delivery time], for any the request doesn't give.` +
+          voice(settings) +
+          `\n\nThe merchant's request:\n${wanted}` +
+          `\n\nSection types:\n${JSON.stringify(sections)}`,
+      )
+    }
     case 'page.content': {
       const { kind, tone = 'neutral', length = 'medium', instructions } = request.input
       const page = request.subject.page

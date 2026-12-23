@@ -1,6 +1,7 @@
 // The shapes of this module's API: what the admin routes answer. Plain Zod, no oRPC or server code.
 import { createSelectSchema } from 'drizzle-zod'
 import { z } from 'zod'
+import { ThemeSection } from '@shopnex/storefront-sdk/theme'
 import { marketplaceThemes, shopThemes, type StoredThemeDocument, type ThemeRole } from './theme.schema'
 
 const themeRole = z.enum(['live', 'unpublished']) satisfies z.ZodType<ThemeRole>
@@ -41,3 +42,18 @@ export const updatedAtOutput = z.object({ updatedAt: z.date() })
 export const publishedAtOutput = z.object({ publishedAt: z.date() })
 export const themeDraftOutput = z.object({ draft: themeDocument, updatedAt: z.date() })
 export const previewTokenOutput = z.object({ token: z.string(), expiresAt: z.date() })
+export const themeVersionsOutput = z.array(z.object({ id: z.string(), publishedAt: z.date() }))
+
+export const templateAssignmentsOutput = z.array(z.object({ resourceId: z.string(), template: z.string() }))
+export const templateAssignOutput = z.object({ changed: z.number().int() })
+
+/** A saved section: kept to add again on any page (the editor's Add section → Saved) */
+export const savedSectionOutput = z.object({
+  id: z.string(),
+  themeId: z.string(),
+  name: z.string(),
+  section: ThemeSection,
+  createdAt: z.date(),
+})
+export const savedSectionsOutput = z.array(savedSectionOutput)
+export const deletedOutput = z.object({ deleted: z.boolean() })

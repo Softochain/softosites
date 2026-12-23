@@ -3,13 +3,19 @@
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDownIcon } from 'lucide-react'
 import { useId } from 'react'
-import { isSettingShown } from '@shopnex/storefront-sdk/theme'
-import type { ThemeSettingField, ThemeSettingValue, ThemeSettings } from '@shopnex/storefront-sdk/theme'
+import { isSettingShown, parseDynamicSource } from '@shopnex/storefront-sdk/theme'
+import type {
+  ThemeSettingField,
+  ThemeSettingValue,
+  ThemeSettings,
+  ThemeTemplateBase,
+} from '@shopnex/storefront-sdk/theme'
 import { Field, FieldDescription, FieldGroup, FieldLabel } from '@/components/ui/field'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { orpc } from '@/lib/orpc'
+import { ConnectedSource, DynamicSourceButton } from './dynamic-source-picker'
 import { ImageSetting } from './image-setting'
 
 // Select items can't be empty strings
@@ -21,11 +27,17 @@ export function SettingFields({
   fields,
   values,
   onChange,
+  sources,
 }: {
   fields: readonly ThemeSettingField[]
   /** Resolved: every field has a value */
   values: ThemeSettings
   onChange: (id: string, value: ThemeSettingValue) => void
+  /**
+   * Section and block settings can connect to the page's data: the open page's template base (null on pages without
+   * an item, where only the shop is offered). Leave out for theme-wide settings, which can't.
+   */
+  sources?: { base: ThemeTemplateBase | null }
 }) {
   if (!fields.length) return <p className="text-sm text-muted-foreground">This section has no settings.</p>
   const runs: { group?: string; fields: ThemeSettingField[] }[] = []
@@ -39,7 +51,13 @@ export function SettingFields({
     <FieldGroup>
       {runs.map((run, index) => {
         const items = run.fields.map((f) => (
-          <SettingField key={f.id} field={f} value={values[f.id] ?? null} onChange={(v) => onChange(f.id, v)} />
+          <SettingField
+            key={f.id}
+            field={f}
+            value={values[f.id] ?? null}
+            onChange={(v) => onChange(f.id, v)}
+            sources={sources}
+          />
         ))
         // Fields with a group, next to each other, fold into a drop-down named after the group; the first starts open
         return run.group ? (
@@ -62,13 +80,31 @@ function SettingField({
   field: f,
   value,
   onChange,
+  sources,
 }: {
   field: ThemeSettingField
   value: ThemeSettingValue
   onChange: (value: ThemeSettingValue) => void
+  sources?: { base: ThemeTemplateBase | null }
 }) {
   const id = useId()
   const text = typeof value === 'string' ? value : ''
+  const connectable = !!sources && (f.type === 'text' || f.type === 'textarea' || f.type === 'url' || f.type === 'image')
+
+  if (connectable && parseDynamicSource(text)) {
+    return (
+      <Field>
+        <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
+        <ConnectedSource
+          id={id}
+          value={text}
+          base={sources.base}
+          onDisconnect={() => onChange(f.type === 'image' || f.type === 'url' ? '' : (f.default ?? ''))}
+        />
+        {f.info && <FieldDescription>{f.info}</FieldDescription>}
+      </Field>
+    )
+  }
 
   if (f.type === 'checkbox') {
     return (
@@ -172,7 +208,14 @@ function SettingField({
 
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
+      {connectable ? (
+        <div className="flex items-center justify-between gap-2">
+          <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
+          <DynamicSourceButton fieldType={f.type} base={sources.base} onConnect={onChange} />
+        </div>
+      ) : (
+        <FieldLabel htmlFor={id}>{f.label}</FieldLabel>
+      )}
       {input}
       {f.info && <FieldDescription>{f.info}</FieldDescription>}
     </Field>

@@ -1,0 +1,18 @@
+{%- comment -%} Library: an image beside a heading, text and a button {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx--{{ s.scheme }}">
+  <div class="sx__wrap sx-iwt sx-iwt--{{ s.image_side }}">
+    <div class="sx-iwt__media">
+      {%- if s.image != blank -%}
+        <img class="sx__img" src="{{ s.image | image_url: width: 1200 }}" alt="" loading="lazy">
+      {%- else -%}
+        <div class="sx__ph">Add an image</div>
+      {%- endif -%}
+    </div>
+    <div>
+      {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+      {%- if s.text != blank %}<p class="sx__text">{{ s.text }}</p>{% endif -%}
+      {%- if s.button_label != blank and s.button_link != blank %}<a class="sx__btn" href="{{ s.button_link }}">{{ s.button_label }}</a>{% endif -%}
+    </div>
+  </div>
+</section>

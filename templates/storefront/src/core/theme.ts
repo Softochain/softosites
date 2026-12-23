@@ -21,7 +21,13 @@ import {
   THEME_BLOCK_ATTRIBUTE,
   THEME_STATIC_PAGE,
   THEME_PREVIEW_PARAM,
+  THEME_MAIN_SECTION,
+  THEME_TEMPLATE_PARAM,
   ThemeDefinition,
+  activeTemplate,
+  alternateTemplates,
+  parseTemplatePageId,
+  type ThemeTemplateBase,
   defaultDocument,
   resolveDocument,
   resolveSettings,
@@ -32,7 +38,11 @@ import {
   type ThemeDocument,
   type ThemeSection,
   type ThemeSettings,
+  globalGroupSections,
   resolveBlocks,
+  themeStyleCss,
+  themeStyleVariables,
+  withSectionLibrary,
 } from '@shopnex/storefront-sdk'
 import { catalogHref, labelText, sayFilters, sortOptions, type CatalogFilters } from './catalog'
 import {
@@ -97,7 +107,8 @@ function readTheme(id: string): Theme {
     ...Object.keys(definition.sections).map((s) => `sections/${s}`),
   ].filter((f) => !existsSync(join(dir, `${f}.liquid`)))
   if (missing.length) throw new Error(`[theme] ${id} is missing ${missing.map((f) => `${f}.liquid`).join(', ')}`)
-  return { id, dir, definition, liquid: createLiquid(id, dir) }
+  // Plus the shared section library (hero, FAQ, product grid…), rendered from the storefront's library folder
+  return { id, dir, definition: withSectionLibrary(definition), liquid: createLiquid(id, dir) }
 }
 
 function readThemes(): Theme[] {
@@ -148,6 +159,13 @@ export interface LoadedTheme {
   preview: boolean
   /** A page's visible sections, known types only, settings resolved; each with its visible blocks, resolved too */
   sections(page: string): ThemeSection[]
+  /** Whether the merchant arranged this page (the document has it), so its sections replace the template's layout */
+  hasPage(page: string): boolean
+  /**
+   * Which template page renders an item: in the preview the one the editor shows (THEME_TEMPLATE_PARAM), else the
+   * item's assigned alternate when the document has alternates for the base, else the base.
+   */
+  templatePage(base: ThemeTemplateBase, resourceId: string | null): Promise<string>
 }
 
 export async function loadTheme(url: URL): Promise<LoadedTheme> {
@@ -200,9 +218,27 @@ export async function loadTheme(url: URL): Promise<LoadedTheme> {
     liquid,
     settings: resolveSettings(definition.settings, document.settings),
     preview: !!found && current.preview,
+    hasPage: (page) => page in document.pages,
+    async templatePage(base, resourceId) {
+      const shown = url.searchParams.get(THEME_TEMPLATE_PARAM)
+      if (found && current.preview && shown && parseTemplatePageId(shown)?.base === base) {
+        return activeTemplate(document, base, shown)
+      }
+      if (!resourceId || !alternateTemplates(document, base).length) return base
+      try {
+        const { template } = await shopnex.theme.template({ resourceType: base, resourceId })
+        return activeTemplate(document, base, template)
+      } catch (error) {
+        console.error('[theme] could not load the item’s template:', error)
+        return base
+      }
+    },
     sections(page) {
       const sections = document.pages[page]?.sections ?? defaults.pages[page]?.sections ?? []
       return sections.flatMap((s) => {
+        // The template's own content, placed among the merchant's sections on a template page
+        // (never hidden: an offer page without its product would be broken)
+        if (s.type === THEME_MAIN_SECTION) return [{ id: s.id, type: s.type, settings: {}, blocks: [] }]
         const section = definition.sections[s.type]
         if (!section || s.disabled) return []
         const blocks = resolveBlocks(section, s.blocks).filter((b) => !b.disabled)
@@ -243,6 +279,19 @@ export type ThemePage =
       build: (say: AccountSay, language: string) => { title: string; html: string }
       status?: number
     }
+
+/** The kind of item a page shows, when it can have alternate templates */
+function templateBase(page: ThemePage): ThemeTemplateBase | null {
+  return page.template === 'product' || page.template === 'collection' || page.template === 'page' ? page.template : null
+}
+
+/** The id an item's template is assigned under (null: /products and /search, which have no collection) */
+function templateResourceId(page: ThemePage): string | null {
+  if (page.template === 'product') return page.product.id
+  if (page.template === 'collection') return page.collection?.id ?? null
+  if (page.template === 'page') return page.page.id
+  return null
+}
 
 type PageMeta = { title: string | null; description: string | null; image: string | null }
 
@@ -377,6 +426,11 @@ const adminOrigin = new URL(browserConfig.baseUrl).origin
  * What the storefront adds to every page's head: Storefront API settings for theme scripts, the preview, the consent
  * runtime and the page's SEO tags (core/seo)
  */
+function themeStyleTags(definition: ThemeDefinition, settings: ThemeSettings): string[] {
+  const css = themeStyleCss(themeStyleVariables(definition, settings))
+  return css ? [`<style data-shopnex-styles>${css}</style>`] : []
+}
+
 function contentForHeader(
   preview: boolean,
   seo: string[] = [],
@@ -539,24 +593,34 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
   marketing.applyMeta(meta, promo)
 
   const objectOf = (s: ThemeSection): SectionObject => {
+    if (s.type === THEME_MAIN_SECTION) return { id: s.id, type: s.type, settings: {}, blocks: [], block_order: [] }
     const definition = theme.definition.sections[s.type]!
     const blocks = (s.blocks ?? []).map((b) => ({
       id: b.id,
       type: b.type,
-      settings: settingsObject(definition.blocks[b.type]!.settings, b.settings, loader),
+      settings: settingsObject(definition.blocks[b.type]!.settings, b.settings, loader, { dynamic: true }),
       // What Shopify themes print on a block's element so the editor finds it: {{ block.shopify_attributes }}
       shopify_attributes: new SafeHtml(`${THEME_BLOCK_ATTRIBUTE}="${escapeAttribute(b.id)}"`),
     }))
     return {
       id: s.id,
       type: s.type,
-      settings: settingsObject(definition.settings, s.settings, loader),
+      ...(s.visibility && { visibility: s.visibility }),
+      settings: settingsObject(definition.settings, s.settings, loader, { dynamic: true }),
       blocks,
       block_order: blocks.map((b) => b.id),
     }
   }
+  // Alternate templates: the product, collection or page renders its assigned template page (`product-offer`). A theme
+  // that lays out the base page itself (`{% sections 'collection' %}`) renders the alternate's sections in its place;
+  // for the others, sections the merchant arranged go around the template's output (the `main` section).
+  const base = templateBase(page)
+  const templatePage = base ? await loaded.templatePage(base, templateResourceId(page)) : null
+  const layoutOwnedByTheme = !!base && base in theme.definition.pages
+  const composed = !!base && !layoutOwnedByTheme && !!templatePage && loaded.hasPage(templatePage)
   const renderData: RenderData = {
-    sections: (pageId) => loaded.sections(pageId).map(objectOf),
+    sections: (pageId) =>
+      loaded.sections(layoutOwnedByTheme && pageId === base && templatePage ? templatePage : pageId).map(objectOf),
     section(name) {
       // Global sections live on the page "static" (the editor lists it as such): the one with this id, else the first of
       // this type (a section the merchant added in the editor has an id of its own). One the merchant has not touched, or
@@ -567,6 +631,14 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
       const definition = theme.definition.sections[name]
       if (!definition) return null
       return objectOf({ id: name, type: name, settings: resolveSettings(definition.settings), blocks: [] })
+    },
+    sectionGroup(name) {
+      const global = loaded.sections(THEME_STATIC_PAGE)
+      const found = global.find((s) => s.id === name) ?? global.find((s) => s.type === name)
+      if (!found) return { before: [], after: [] }
+      const known = (s: ThemeSection) => s.type in theme.definition.sections
+      const { before, after } = globalGroupSections(theme.definition, global, found)
+      return { before: before.filter(known).map(objectOf), after: after.filter(known).map(objectOf) }
     },
   }
   const globals = {
@@ -584,7 +656,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
       account_logout_url: shop?.customerAccounts === false ? '' : '/account/logout',
     },
     request: { path: url.pathname, origin: publicOrigin(url), page_type: page.template, design_mode: loaded.preview },
-    template: { name: page.template },
+    template: { name: page.template, suffix: (templatePage && parseTemplatePageId(templatePage)?.suffix) ?? null },
     theme: { id: theme.id, name: theme.definition.name, version: theme.definition.version ?? null },
     content_for_header: new SafeHtml(
       contentForHeader(
@@ -599,6 +671,8 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
         ],
         Boolean(shop?.cookieBanner),
         [
+          // The theme's colors and fonts as variables, for the section library (and any theme CSS that wants them)
+          ...themeStyleTags(theme.definition, loaded.settings),
           ...appHeaderTags(page, shop?.scripts ?? [], loaded.preview),
           ...(page.template === 'product' && !loaded.preview ? stickyAddToCartTags() : []),
         ],
@@ -611,7 +685,15 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
 
   const scope = { ...objects, page_title: meta.title, page_description: meta.description, page_image: meta.image }
   const context = new Context(scope, liquid.options, { globals })
-  const content = account ? account.html : await liquid.renderFile(`templates/${page.template}`, context)
+  let content = account ? account.html : await liquid.renderFile(`templates/${page.template}`, context)
+  if (composed) {
+    // A template page saved without its content section still shows the content, first
+    const hasMain = loaded.sections(templatePage).some((s) => s.type === THEME_MAIN_SECTION)
+    const template = content
+    renderData.main = template
+    content = await liquid.parseAndRender(`{% sections '${templatePage}' %}`, context)
+    if (!hasMain) content = template + content
+  }
   context.push({ content_for_layout: new SafeHtml(content) })
   const html = marketing.finishHtml(optimizeImages(await liquid.renderFile('layout/theme', context)), promo)
 

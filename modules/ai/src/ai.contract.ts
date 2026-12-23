@@ -33,6 +33,7 @@ export const aiRunInput = z.discriminatedUnion('capability', [
   aiRunFor('collection.description', collection),
   aiRunFor('collection.seo', collection),
   aiRunFor('page.content', page),
+  aiRunFor('theme.section', {}),
 ])
 
 // Settings → AI: built-in AI with the shop's own key

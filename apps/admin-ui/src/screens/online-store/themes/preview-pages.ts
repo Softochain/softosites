@@ -1,4 +1,12 @@
-import { THEME_STATIC_PAGE, type ThemeDefinition } from '@shopnex/storefront-sdk/theme'
+import {
+  THEME_STATIC_PAGE,
+  THEME_TEMPLATE_BASES,
+  THEME_TEMPLATE_PARAM,
+  alternateTemplates,
+  parseTemplatePageId,
+  type ThemeDefinition,
+  type ThemeDocument,
+} from '@shopnex/storefront-sdk/theme'
 
 export type PreviewCatalog = {
   products: { handle: string; title: string }[]
@@ -17,7 +25,18 @@ const PAGE_LABELS: Record<string, string> = {
   '404': '404 page',
 }
 
-export function previewPageOptions(definition: ThemeDefinition | null, catalog: PreviewCatalog): PreviewPageOption[] {
+/** An alternate template's name in the editor: "Product · offer" */
+export function templateLabel(page: string): string | null {
+  const parsed = parseTemplatePageId(page)
+  if (!parsed?.suffix) return null
+  return `${PAGE_LABELS[parsed.base]} · ${parsed.suffix}`
+}
+
+export function previewPageOptions(
+  definition: ThemeDefinition | null,
+  catalog: PreviewCatalog,
+  document?: Pick<ThemeDocument, 'pages'> | null,
+): PreviewPageOption[] {
   const pages = definition?.pages ?? {}
   const declared = Object.entries(pages)
     // The global sections are a group on every page, not a page to preview
@@ -27,10 +46,23 @@ export function previewPageOptions(definition: ThemeDefinition | null, catalog: 
   const missing = ['collection', 'product', 'page', '404']
     .filter((value) => !pages[value])
     .map((value) => ({ value, label: PAGE_LABELS[value]! }))
-  return [...declared, ...missing]
+  const base = [...declared, ...missing]
+  if (!document) return base
+  // Alternate templates (`product-offer`) right after their base
+  return base.flatMap((option) => {
+    const kind = THEME_TEMPLATE_BASES.find((b) => b === option.value)
+    if (!kind) return [option]
+    return [option, ...alternateTemplates(document, kind).map((value) => ({ value, label: templateLabel(value)! }))]
+  })
 }
 
 export function previewPagePath(page: string, definition: ThemeDefinition | null, catalog: PreviewCatalog): string {
+  // An alternate template: its base's page, shown with this template (the storefront honours it only in the preview)
+  const parsed = parseTemplatePageId(page)
+  if (parsed?.suffix) {
+    const path = previewPagePath(parsed.base, definition, catalog)
+    return `${path}${path.includes('?') ? '&' : '?'}${THEME_TEMPLATE_PARAM}=${encodeURIComponent(page)}`
+  }
   if (page === '404') return '/shopnex/theme-editor-404-preview'
   if (page === 'product') return catalog.products[0] ? `/products/${catalog.products[0].handle}` : '/products'
   if (page === 'collection') {

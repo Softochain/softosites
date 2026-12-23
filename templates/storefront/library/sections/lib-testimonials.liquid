@@ -1,0 +1,18 @@
+{%- comment -%} Library: customer quotes, one per block {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx--{{ s.scheme }}" style="--sx-pad: {{ s.padding }}px">
+  <div class="sx__wrap">
+    {%- if s.heading != blank %}<h2 class="sx__h sx--center">{{ s.heading }}</h2>{% endif -%}
+    <div class="sx-quotes">
+      {%- for block in section.blocks -%}
+        <figure class="sx-quote" {{ block.shopify_attributes }}>
+          {%- if block.settings.rating > 0 -%}
+            <div class="sx-quote__stars" aria-label="{{ block.settings.rating }} out of 5 stars">{% for i in (1..block.settings.rating) %}★{% endfor %}</div>
+          {%- endif -%}
+          <blockquote>{{ block.settings.quote }}</blockquote>
+          <figcaption>{{ block.settings.author }}</figcaption>
+        </figure>
+      {%- endfor -%}
+    </div>
+  </div>
+</section>

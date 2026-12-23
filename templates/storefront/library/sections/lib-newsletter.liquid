@@ -1,0 +1,16 @@
+{%- comment -%} Library: an email sign-up posting to the merchant's email service (only in the editor until it has one) {%- endcomment -%}
+{%- assign s = section.settings -%}
+{%- if s.action != blank or request.design_mode -%}
+<section class="sx sx--center sx--{{ s.scheme }}">
+  <div class="sx__wrap sx__narrow">
+    {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+    {%- if s.text != blank %}<p class="sx__text">{{ s.text }}</p>{% endif -%}
+    <form class="sx-news__form" method="post" target="_blank" rel="noopener"{% if s.action != blank %} action="{{ s.action }}"{% endif %}>
+      <label class="sr-only" for="sx-news-{{ section.id }}" style="position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)">Email</label>
+      <input id="sx-news-{{ section.id }}" type="email" name="{{ s.field | default: 'email' }}" placeholder="you@example.com" autocomplete="email" required>
+      <button class="sx__btn" type="submit"{% if s.action == blank %} disabled{% endif %}>{{ s.button_label | default: 'Subscribe' }}</button>
+    </form>
+    {%- if s.action == blank %}<p class="sx__note">Add your sign-up form address in the section's settings: until then only you see this.</p>{% endif -%}
+  </div>
+</section>
+{%- endif -%}

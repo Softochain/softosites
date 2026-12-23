@@ -293,6 +293,20 @@ export const storefrontContract = {
           files: z.record(ThemeFilePath, z.string()),
         }),
       ),
+    /**
+     * The alternate template assigned to a product, collection or page (a page id like `product-offer`), null for the
+     * default. Ask only when the document has alternates for that kind of item (`alternateTemplates`), and render it
+     * with `activeTemplate`, which falls back when the document has no such page.
+     */
+    template: oc
+      .route({ method: 'GET', path: '/storefront/theme/template' })
+      .input(
+        z.object({
+          resourceType: z.enum(['product', 'collection', 'page']),
+          resourceId: z.string().min(1).max(100),
+        }),
+      )
+      .output(z.object({ template: z.string().nullable() })),
     /** For single-theme storefronts: the document for this theme when it's the shop's live theme (null
      * otherwise, or until published: render its defaults), or with a valid preview token the draft of a copy
      * of it being edited. */

@@ -2,13 +2,29 @@
 // section's (or the theme's) settings on the right. Every change autosaves the draft and reloads the
 // preview; Publish makes the draft what buyers see (for an unpublished copy: it becomes the live theme).
 import { useMutation } from '@tanstack/react-query'
-import { ChevronLeftIcon, MonitorIcon, PaletteIcon, SmartphoneIcon, Trash2Icon } from 'lucide-react'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  ChevronLeftIcon,
+  HistoryIcon,
+  MonitorIcon,
+  PaletteIcon,
+  Redo2Icon,
+  SmartphoneIcon,
+  TabletIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from 'lucide-react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import {
   MAX_SECTION_BLOCKS,
+  THEME_MAIN_SECTION,
   THEME_STATIC_PAGE,
   applyPreset,
+  defaultTemplateSections,
+  globalSectionGroup,
+  isLibrarySection,
+  parseTemplatePageId,
+  type ThemeTemplateBase,
   resolveDocument,
   resolveGlobalSections,
   resolveSettings,
@@ -16,11 +32,11 @@ import {
   type ThemeDefinition,
   type ThemeDocument,
   type ThemeSection,
+  type ThemeSectionGroup,
   type ThemeSettingValue,
 } from '@shopnex/storefront-sdk/theme'
 import { Button } from '@/components/ui/button'
 import { Workspace, WorkspaceBody } from '@/components/admin/workspace'
-import { WorkspaceTabs } from '@/components/admin/workspace-tabs'
 import {
   Dialog,
   DialogClose,
@@ -32,9 +48,25 @@ import {
 } from '@/components/ui/dialog'
 import { client } from '@/lib/orpc'
 import { cn } from '@/lib/utils'
+import type { ThemeAddPosition, ThemePreviewLabel } from '@shopnex/storefront-sdk/theme-preview'
+import { AddSectionDialog, type AddableSection } from './add-section-dialog'
+import { VersionHistoryDialog } from './version-history-dialog'
+import { SaveSectionButton, SavedSectionList } from './saved-sections'
+import { GenerateSection } from './ai-section'
+import {
+  canRedo,
+  canUndo,
+  createHistory,
+  historyShortcut,
+  record,
+  redo as redoStep,
+  undo as undoStep,
+  type History,
+} from '../editor-history'
 import { PreviewFrame } from './preview-frame'
 import { ThemeHeader, ThemeSaveStatus, ViewControls, type SaveState } from './theme-header'
-import { ItemList, SectionList } from './section-list'
+import { ItemList, SectionList, TEMPLATE_CONTENT_NAME } from './section-list'
+import { TemplatePanel } from './template-panel'
 import { SettingFields } from './setting-fields'
 import { StylePicker } from './style-picker'
 import { PreviewPageSelect } from '../preview-page-select'
@@ -61,6 +93,85 @@ const stable = (value: unknown): string =>
       : v,
   )
 
+type PreviewDevice = 'desktop' | 'tablet' | 'mobile'
+const DEVICES = [
+  { id: 'desktop', label: 'Desktop', Icon: MonitorIcon },
+  { id: 'tablet', label: 'Tablet', Icon: TabletIcon },
+  { id: 'mobile', label: 'Mobile', Icon: SmartphoneIcon },
+] as const
+
+type Pane = 'sections' | 'preview' | 'settings'
+
+/** The pane switcher: all three panes on a phone; on a tablet the preview is always shown, so sections or settings */
+function EditorTabs({ value, onChange }: { value: Pane; onChange: (pane: Pane) => void }) {
+  const tabs: { id: Pane; label: string; phoneOnly?: boolean }[] = [
+    { id: 'sections', label: 'Sections' },
+    { id: 'preview', label: 'Preview', phoneOnly: true },
+    { id: 'settings', label: 'Settings' },
+  ]
+  // On a tablet "preview" isn't a pane of its own: the sections pane shows beside it
+  const current = value === 'preview' ? 'sections' : value
+  return (
+    <div role="tablist" className="flex shrink-0 border-b lg:hidden">
+      {tabs.map((tab) => (
+        <button
+          key={tab.id}
+          type="button"
+          role="tab"
+          aria-selected={value === tab.id}
+          onClick={() => onChange(tab.id)}
+          className={cn(
+            'min-h-11 flex-1 border-b-2 py-2 text-sm font-medium text-muted-foreground',
+            value === tab.id ? 'border-primary text-foreground' : 'border-transparent',
+            tab.phoneOnly && 'md:hidden',
+            current === tab.id && 'md:border-primary md:text-foreground',
+          )}
+        >
+          {tab.label}
+        </button>
+      ))}
+    </div>
+  )
+}
+
+/** Where the section shows: every device, or only desktop or mobile (narrower than 750px), as in Shopify */
+function VisibilityControl({
+  value,
+  onChange,
+}: {
+  value: ThemeSection['visibility']
+  onChange: (value: ThemeSection['visibility']) => void
+}) {
+  const options = [
+    { value: undefined, label: 'All devices' },
+    { value: 'desktop', label: 'Desktop only' },
+    { value: 'mobile', label: 'Mobile only' },
+  ] as const
+  return (
+    <div className="space-y-1.5">
+      <h3 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Show on</h3>
+      <div role="radiogroup" aria-label="Show on" className="grid grid-cols-3 gap-1 rounded-md border p-0.5">
+        {options.map((o) => (
+          <button
+            key={o.label}
+            type="button"
+            role="radio"
+            aria-checked={value === o.value}
+            onClick={() => onChange(o.value)}
+            className={cn(
+              'min-h-9 rounded px-2 text-xs font-medium text-muted-foreground',
+              'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              value === o.value ? 'bg-secondary text-foreground' : 'hover:bg-accent',
+            )}
+          >
+            {o.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 const newSectionId = () => `s${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`
 const newBlockId = () => `b${crypto.randomUUID().replaceAll('-', '').slice(0, 10)}`
 
@@ -81,13 +192,19 @@ export function ThemeEditor({
   const [page, setPage] = useState(HOME in definition.pages ? HOME : (Object.keys(definition.pages)[0] ?? HOME))
   const [selected, setSelected] = useState<string | null>(null) // section id; null = theme settings
   const [selectedBlockId, setSelectedBlockId] = useState<string | null>(null) // a block of the selected section
-  const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')
-  // On a phone one pane is shown at a time; from md up all three are
-  const [pane, setPane] = useState<'sections' | 'preview' | 'settings'>('sections')
+  const [device, setDevice] = useState<PreviewDevice>('desktop')
+  // On a phone one pane is shown at a time; on a tablet the preview and one side pane (sections or settings); from lg up
+  // all three
+  const [pane, setPane] = useState<Pane>('sections')
   const [saveState, setSaveState] = useState<SaveState>('saved')
   const [reloadKey, setReloadKey] = useState(0)
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmPublish, setConfirmPublish] = useState(false)
+  // The add-section picker, and where the picked section goes (index in the page's sections)
+  // Where "Add section" puts the new one: a position on the page, or the end of the header / start of the footer group
+  const [adding, setAdding] = useState<{ at: number; group?: ThemeSectionGroup } | null>(null)
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const [showVersions, setShowVersions] = useState(false)
 
   // ── autosave: one request at a time, always the latest document ──
   const latest = useRef(draft)
@@ -122,7 +239,8 @@ export function ThemeEditor({
     return ok
   }, [id])
 
-  const update = useCallback(
+  // Shows a document and autosaves it, without touching undo history (undo/redo themselves)
+  const apply = useCallback(
     (next: ThemeDocument) => {
       latest.current = next
       dirty.current = true
@@ -133,6 +251,41 @@ export function ThemeEditor({
     },
     [flush],
   )
+
+  // ── undo / redo ──
+  const history = useRef<History<ThemeDocument>>(createHistory(draft))
+  /** An edit: one undo step (edits of the same `key` in quick succession merge into one) */
+  const update = useCallback(
+    (next: ThemeDocument, key?: string) => {
+      history.current = record(history.current, next, { key })
+      apply(next)
+    },
+    [apply],
+  )
+  const undo = useCallback(() => {
+    if (!canUndo(history.current)) return
+    history.current = undoStep(history.current)
+    apply(history.current.present)
+  }, [apply])
+  const redo = useCallback(() => {
+    if (!canRedo(history.current)) return
+    history.current = redoStep(history.current)
+    apply(history.current.present)
+  }, [apply])
+  useEffect(() => {
+    function onKeyDown(event: KeyboardEvent) {
+      const shortcut = historyShortcut(event)
+      if (!shortcut) return
+      // In a text field the browser's own undo edits the text
+      const target = event.target as HTMLElement | null
+      if (target?.closest('input, textarea, select, [contenteditable="true"], .cm-editor')) return
+      event.preventDefault()
+      if (shortcut === 'undo') undo()
+      else redo()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [undo, redo])
 
   // Leaving with unsaved edits: let the browser ask
   useEffect(() => {
@@ -145,9 +298,15 @@ export function ThemeEditor({
 
   // ── document edits ──
   // A page the merchant hasn't edited yet shows the theme's default sections (as the storefront does)
-  const pageSections = (id: string) => draft.pages[id]?.sections ?? definition.pages[id]?.sections ?? []
-  const setPageSections = (id: string, next: ThemeSection[]) =>
-    update({ ...draft, pages: { ...draft.pages, [id]: { sections: next } } })
+  // A product, collection or page template the theme doesn't lay out starts as just its content (the `main` section)
+  const pageSections = (id: string): ThemeSection[] => {
+    const own = draft.pages[id]?.sections ?? definition.pages[id]?.sections
+    if (own) return own
+    const template = parseTemplatePageId(id)
+    return template ? defaultTemplateSections(definition, template.base) : []
+  }
+  const setPageSections = (id: string, next: ThemeSection[], key?: string) =>
+    update({ ...draft, pages: { ...draft.pages, [id]: { ...draft.pages[id], sections: next } } }, key)
   const sections = pageSections(page)
   const setSections = (next: ThemeSection[]) => setPageSections(page, next)
   // The theme's global sections ({% section %}), pinned above every page's own: a group the merchant can edit and
@@ -156,19 +315,60 @@ export function ThemeEditor({
   // Complete: a theme saved before it had a global section (the footer) still lists it, as the storefront shows it
   const group = groupDefinition ? resolveGlobalSections(definition, draft.pages[THEME_STATIC_PAGE]?.sections) : []
   // Which list a global section is in is its definition's to say (the footer group, else the header's)
-  const inFooter = (s: ThemeSection) => definition.sections[s.type]?.group === 'footer'
+  // (a section the merchant added to a group says which itself)
+  const inFooter = (s: ThemeSection) => globalSectionGroup(definition, s) === 'footer'
   const headerGroup = group.filter((s) => !inFooter(s))
   const footerGroup = group.filter(inFooter)
   const setGroup = (header: ThemeSection[], footer: ThemeSection[]) =>
     setPageSections(THEME_STATIC_PAGE, [...header, ...footer])
   const pagePath = previewPagePath(page, definition, previewCatalog)
-  const sectionNames = Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name]))
+  const sectionNames: Record<string, string> = {
+    ...Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name])),
+    [THEME_MAIN_SECTION]: TEMPLATE_CONTENT_NAME,
+  }
+  // Alternate templates: a new one copies its base page (with its content section where the theme doesn't lay it out)
+  function createTemplate(base: ThemeTemplateBase, templateId: string) {
+    const from = pageSections(base)
+    const owned = base in definition.pages
+    const copy =
+      owned || from.some((s) => s.type === THEME_MAIN_SECTION)
+        ? from
+        : [...defaultTemplateSections(definition, base), ...from]
+    update({ ...draft, pages: { ...draft.pages, [templateId]: { sections: structuredClone(copy) } } })
+    setPage(templateId)
+    setSelected(null)
+    setSelectedBlockId(null)
+  }
+  // Undoing a template's creation (or restoring a version without it) leaves its base open
+  const openTemplate = parseTemplatePageId(page)
+  const templateGone = !!openTemplate?.suffix && !(page in draft.pages)
+  useEffect(() => {
+    if (templateGone && openTemplate) setPage(openTemplate.base)
+  }, [templateGone, openTemplate])
+  function deleteTemplate(templateId: string) {
+    const { [templateId]: _removed, ...pages } = draft.pages
+    update({ ...draft, pages })
+    setPage(parseTemplatePageId(templateId)?.base ?? HOME)
+    setSelected(null)
+    setSelectedBlockId(null)
+  }
+  // What the preview shows when the pointer is over a section: its name, and "+" around the page's own sections
+  const labelSource = JSON.stringify([sections.map((s) => [s.id, s.type]), group.map((s) => [s.id, s.type])])
+  const previewLabels = useMemo<ThemePreviewLabel[]>(
+    () => [
+      ...sections.map((s) => ({ id: s.id, name: sectionNames[s.type] ?? s.type, addable: true })),
+      ...group.map((s) => ({ id: s.id, name: sectionNames[s.type] ?? s.type, addable: false })),
+    ],
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only when ids or types change
+    [labelSource],
+  )
   // A group of global sections: fixed by the theme (no Add button), the merchant can reorder and hide them
   const groupList = (
     title: string | undefined,
     items: ThemeSection[],
     onChange: (next: ThemeSection[]) => void,
     className: string,
+    groupName: ThemeSectionGroup,
   ) =>
     items.length > 0 && (
       <div className={className}>
@@ -178,7 +378,7 @@ export function ThemeEditor({
           names={sectionNames}
           noun="section"
           addable={[]}
-          canAdd={false}
+          onAddClick={() => setAdding({ at: 0, group: groupName })}
           selectedId={selected}
           onSelect={(id) => {
             setSelected(id)
@@ -187,26 +387,65 @@ export function ThemeEditor({
           }}
           onChange={onChange}
           onAdd={() => {}}
+          hoveredId={hoveredId}
         />
       </div>
     )
 
-  function addSection(type: string) {
-    const section: ThemeSection = {
-      id: newSectionId(),
-      type,
-      settings: resolveSettings(definition.sections[type]!.settings),
-    }
-    // After the selected section, else at the end
+  // After the selected section, else at the end
+  const defaultInsertAt = () => {
     const index = sections.findIndex((s) => s.id === selected)
-    const at = index === -1 ? sections.length : index + 1
-    setSections([...sections.slice(0, at), section, ...sections.slice(at)])
+    return index === -1 ? sections.length : index + 1
+  }
+
+  function addSection(type: string, at = defaultInsertAt(), group?: ThemeSectionGroup) {
+    insertSection({ id: newSectionId(), type, settings: resolveSettings(definition.sections[type]!.settings) }, at, group)
+  }
+
+  // A saved section goes in as a copy with ids of its own (it can be added more than once)
+  function addSavedSection(saved: ThemeSection, at = defaultInsertAt(), group?: ThemeSectionGroup) {
+    const { group: _group, disabled: _disabled, ...copy } = structuredClone(saved)
+    insertSection({ ...copy, id: newSectionId(), blocks: copy.blocks?.map((b) => ({ ...b, id: newBlockId() })) }, at, group)
+  }
+
+  function insertSection(section: ThemeSection, at: number, group?: ThemeSectionGroup) {
+    if (group === 'header') setGroup([...headerGroup, { ...section, group }], footerGroup)
+    else if (group === 'footer') setGroup(headerGroup, [{ ...section, group }, ...footerGroup])
+    else {
+      const index = Math.max(0, Math.min(at, sections.length))
+      setSections([...sections.slice(0, index), section, ...sections.slice(index)])
+    }
     setSelected(section.id)
+    setSelectedBlockId(null)
+    setAdding(null)
     setPane('settings')
   }
 
+  // "+ Add section" in the preview, above or below a section of the page
+  function addFromPreview(sectionId: string, position: ThemeAddPosition) {
+    const index = sections.findIndex((s) => s.id === sectionId)
+    if (index === -1) return
+    setAdding({ at: position === 'before' ? index : index + 1 })
+  }
+
+  const addableSections: AddableSection[] = Object.entries(definition.sections)
+    // Global sections (header, footer) belong to their group, not to a page
+    .filter(([type, def]) => !def.group && !groupDefinition?.sections.some((s) => s.type === type))
+    // A header or footer group takes library sections: the theme's own may expect a page around them
+    .filter(([type]) => !adding?.group || isLibrarySection(type))
+    .map(([type, def]) => ({
+      type,
+      name: def.name,
+      source: isLibrarySection(type) ? ('library' as const) : ('theme' as const),
+      full:
+        def.limit != null &&
+        (adding?.group ? group : sections).filter((s) => s.type === type).length >= def.limit,
+    }))
+
   function removeSection(id: string) {
-    setSections(sections.filter((s) => s.id !== id))
+    if (sections.some((s) => s.id === id)) setSections(sections.filter((s) => s.id !== id))
+    // Only what the merchant added to a group can go; the theme's own global sections can only be hidden
+    else setPageSections(THEME_STATIC_PAGE, group.filter((s) => s.id !== id || !s.group))
     setSelected(null)
     setSelectedBlockId(null)
     setPane('sections')
@@ -217,20 +456,41 @@ export function ThemeEditor({
   // A section of the group is saved on the global page, whichever page is open
   const isGlobal = !!selectedSection && !inPage
   const ownerSections = isGlobal ? group : sections
-  const setOwnerSections = (next: ThemeSection[]) => setPageSections(isGlobal ? THEME_STATIC_PAGE : page, next)
+  const setOwnerSections = (next: ThemeSection[], key?: string) =>
+    setPageSections(isGlobal ? THEME_STATIC_PAGE : page, next, key)
+  // What section and block settings can connect to: the open template's item (a global section shows on every page,
+  // so only the shop)
+  const sources = { base: isGlobal ? null : (openTemplate?.base ?? null) }
   const selectedDefinition = selectedSection ? definition.sections[selectedSection.type] : undefined
+
+  function setSectionVisibility(visibility: ThemeSection['visibility']) {
+    if (!selectedSection) return
+    setOwnerSections(
+      ownerSections.map((s) => {
+        if (s.id !== selectedSection.id) return s
+        const { visibility: _old, ...rest } = s
+        return visibility ? { ...rest, visibility } : rest
+      }),
+    )
+  }
 
   function setSectionSetting(id: string, value: ThemeSettingValue) {
     if (!selectedSection || !selectedDefinition) return
     const settings = { ...resolveSettings(selectedDefinition.settings, selectedSection.settings), [id]: value }
-    setOwnerSections(ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, settings } : s)))
+    setOwnerSections(
+      ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, settings } : s)),
+      `${selectedSection.id}:${id}`,
+    )
   }
 
   // ── blocks of the selected section ──
   const blocks = selectedSection?.blocks ?? []
-  const setBlocks = (next: ThemeBlock[]) => {
+  const setBlocks = (next: ThemeBlock[], key?: string) => {
     if (!selectedSection) return
-    setOwnerSections(ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, blocks: next } : s)))
+    setOwnerSections(
+      ownerSections.map((s) => (s.id === selectedSection.id ? { ...s, blocks: next } : s)),
+      key,
+    )
   }
   const selectedBlock = blocks.find((b) => b.id === selectedBlockId) ?? null
   const blockDefinition = selectedBlock ? selectedDefinition?.blocks[selectedBlock.type] : undefined
@@ -261,11 +521,14 @@ export function ThemeEditor({
   function setBlockSetting(id: string, value: ThemeSettingValue) {
     if (!selectedBlock || !blockDefinition) return
     const settings = { ...resolveSettings(blockDefinition.settings, selectedBlock.settings), [id]: value }
-    setBlocks(blocks.map((b) => (b.id === selectedBlock.id ? { ...b, settings } : b)))
+    setBlocks(
+      blocks.map((b) => (b.id === selectedBlock.id ? { ...b, settings } : b)),
+      `${selectedBlock.id}:${id}`,
+    )
   }
 
   function setThemeSetting(id: string, value: ThemeSettingValue) {
-    update({ ...draft, settings: { ...resolveSettings(definition.settings, draft.settings), [id]: value } })
+    update({ ...draft, settings: { ...resolveSettings(definition.settings, draft.settings), [id]: value } }, `theme:${id}`)
   }
 
   function setStyle(presetId: string | null) {
@@ -304,6 +567,7 @@ export function ThemeEditor({
     onSuccess: ({ draft: saved }) => {
       const restored = resolveDocument(definition, saved)
       latest.current = restored
+      history.current = createHistory(restored)
       setDraft(restored)
       setSaveState('saved')
       setSelected(null)
@@ -327,16 +591,49 @@ export function ThemeEditor({
         actions={
           <>
             <ThemeSaveStatus state={saveState} live={live} unpublished={unpublished} />
+            <ViewControls>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={undo}
+                disabled={!canUndo(history.current)}
+                aria-label="Undo"
+                title="Undo (Ctrl+Z)"
+              >
+                <Undo2Icon />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={redo}
+                disabled={!canRedo(history.current)}
+                aria-label="Redo"
+                title="Redo (Ctrl+Shift+Z)"
+              >
+                <Redo2Icon />
+              </Button>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                onClick={() => setShowVersions(true)}
+                aria-label="Version history"
+                title="Version history"
+              >
+                <HistoryIcon />
+              </Button>
+            </ViewControls>
             <ViewControls className="max-md:hidden">
-              {(['desktop', 'mobile'] as const).map((d) => (
+              {DEVICES.map(({ id: d, label, Icon }) => (
                 <Button
                   key={d}
                   variant={device === d ? 'secondary' : 'ghost'}
                   size="icon-sm"
                   onClick={() => setDevice(d)}
-                  aria-label={d === 'desktop' ? 'Desktop preview' : 'Mobile preview'}
+                  aria-label={`${label} preview`}
+                  aria-pressed={device === d}
+                  title={`${label} preview`}
                 >
-                  {d === 'desktop' ? <MonitorIcon /> : <SmartphoneIcon />}
+                  <Icon />
                 </Button>
               ))}
             </ViewControls>
@@ -356,21 +653,14 @@ export function ThemeEditor({
         }
       />
 
-      <WorkspaceTabs
-        tabs={[
-          { id: 'sections', label: 'Sections' },
-          { id: 'preview', label: 'Preview' },
-          { id: 'settings', label: 'Settings' },
-        ]}
-        value={pane}
-        onChange={setPane}
-      />
+      <EditorTabs value={pane} onChange={setPane} />
 
       <WorkspaceBody>
         <aside
           className={cn(
-            'w-full shrink-0 space-y-4 overflow-y-auto border-r p-3 md:w-64',
+            'w-full shrink-0 space-y-4 overflow-y-auto border-r p-3 md:w-72 lg:w-64',
             pane !== 'sections' && 'max-md:hidden',
+            pane === 'settings' && 'md:max-lg:hidden',
           )}
         >
           <div>
@@ -378,6 +668,7 @@ export function ThemeEditor({
               <PreviewPageSelect
                 definition={definition}
                 catalog={previewCatalog}
+                document={draft}
                 value={page}
                 onChange={(value) => {
                   setPage(value)
@@ -387,7 +678,13 @@ export function ThemeEditor({
                 className="mb-3 w-full"
               />
             )}
-            {groupList(groupDefinition?.name, headerGroup, (next) => setGroup(next, footerGroup), 'mb-4')}
+            <TemplatePanel
+              page={page}
+              existing={Object.keys(draft.pages)}
+              onCreate={createTemplate}
+              onDelete={deleteTemplate}
+            />
+            {groupList(groupDefinition?.name, headerGroup, (next) => setGroup(next, footerGroup), 'mb-4', 'header')}
             <h2 className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Sections</h2>
             <SectionList
               definition={definition}
@@ -400,8 +697,10 @@ export function ThemeEditor({
               }}
               onChange={setSections}
               onAdd={addSection}
+              onAddClick={() => setAdding({ at: defaultInsertAt() })}
+              hoveredId={hoveredId}
             />
-            {groupList('Footer', footerGroup, (next) => setGroup(headerGroup, next), 'mt-4')}
+            {groupList('Footer', footerGroup, (next) => setGroup(headerGroup, next), 'mt-4', 'footer')}
           </div>
           <button
             type="button"
@@ -428,13 +727,20 @@ export function ThemeEditor({
             selectedSectionId={selected}
             selectedBlockId={selectedBlockId}
             onPick={pick}
+            labels={previewLabels}
+            onHover={setHoveredId}
+            onAdd={addFromPreview}
             path={pagePath}
             device={device}
           />
         </main>
 
         <aside
-          className={cn('w-full shrink-0 overflow-y-auto border-l p-4 md:w-80', pane !== 'settings' && 'max-md:hidden')}
+          className={cn(
+            // On a tablet it takes the sections pane's place, left of the preview
+            'w-full shrink-0 overflow-y-auto p-4 md:w-72 md:max-lg:order-first md:max-lg:border-r lg:w-80 lg:border-l',
+            pane !== 'settings' && 'max-lg:hidden',
+          )}
         >
           {selectedSection && selectedBlock ? (
             <div className="space-y-4">
@@ -459,6 +765,7 @@ export function ThemeEditor({
                   fields={blockDefinition.settings}
                   values={resolveSettings(blockDefinition.settings, selectedBlock.settings)}
                   onChange={setBlockSetting}
+                  sources={sources}
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
@@ -470,19 +777,28 @@ export function ThemeEditor({
             <div className="space-y-4">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="font-semibold">
-                  {selectedDefinition?.name ?? `Unknown section (${selectedSection.type})`}
+                  {selectedDefinition?.name ?? sectionNames[selectedSection.type] ?? `Unknown section (${selectedSection.type})`}
                 </h2>
-                {!isGlobal && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => removeSection(selectedSection.id)}
-                    aria-label="Remove section"
-                    title="Remove section"
-                  >
-                    <Trash2Icon />
-                  </Button>
-                )}
+                <div className="flex items-center gap-1">
+                  {selectedDefinition && selectedSection.type !== THEME_MAIN_SECTION && (
+                    <SaveSectionButton
+                      themeId={definition.id}
+                      section={selectedSection}
+                      defaultName={selectedDefinition.name}
+                    />
+                  )}
+                  {(!isGlobal || !!selectedSection.group) && selectedSection.type !== THEME_MAIN_SECTION && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => removeSection(selectedSection.id)}
+                      aria-label="Remove section"
+                      title="Remove section"
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  )}
+                </div>
               </div>
               {selectedDefinition ? (
                 <>
@@ -491,8 +807,10 @@ export function ThemeEditor({
                       fields={selectedDefinition.settings}
                       values={resolveSettings(selectedDefinition.settings, selectedSection.settings)}
                       onChange={setSectionSetting}
+                      sources={sources}
                     />
                   ) : null}
+                  <VisibilityControl value={selectedSection.visibility} onChange={setSectionVisibility} />
                   {blockTypes.length > 0 && (
                     <div className="space-y-2">
                       <h3 className="px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Blocks</h3>
@@ -515,6 +833,11 @@ export function ThemeEditor({
                     </div>
                   )}
                 </>
+              ) : selectedSection.type === THEME_MAIN_SECTION ? (
+                <p className="text-sm text-muted-foreground">
+                  What this page shows for the item (the product, the collection&apos;s products, the page&apos;s text).
+                  Drag it to put sections above or below it.
+                </p>
               ) : (
                 <p className="text-sm text-muted-foreground">
                   The theme no longer has this section, so the storefront skips it. You can remove it.
@@ -534,6 +857,40 @@ export function ThemeEditor({
           )}
         </aside>
       </WorkspaceBody>
+
+      <VersionHistoryDialog
+        copyId={id}
+        open={showVersions}
+        onOpenChange={setShowVersions}
+        onRestored={(saved) => {
+          // The server already saved it as the draft; one undo step back to what was being edited
+          const restored = resolveDocument(definition, saved)
+          history.current = record(history.current, restored)
+          latest.current = restored
+          setDraft(restored)
+          setSaveState('saved')
+          setReloadKey((k) => k + 1)
+        }}
+      />
+
+      <AddSectionDialog
+        open={adding !== null}
+        onOpenChange={(open) => !open && setAdding(null)}
+        title={adding?.group ? `Add to the ${adding.group === 'header' ? 'header' : 'footer'} group` : undefined}
+        sections={addableSections}
+        onPick={(type) => addSection(type, adding?.at, adding?.group)}
+      >
+        <SavedSectionList
+          themeId={definition.id}
+          definition={definition}
+          onPick={(saved) => addSavedSection(saved, adding?.at, adding?.group)}
+        />
+        <GenerateSection
+          definition={definition}
+          newId={(kind) => (kind === 'section' ? newSectionId() : newBlockId())}
+          onUse={(section) => insertSection(section, adding?.at ?? defaultInsertAt(), adding?.group)}
+        />
+      </AddSectionDialog>
 
       <Dialog open={confirmPublish} onOpenChange={setConfirmPublish}>
         <DialogContent>

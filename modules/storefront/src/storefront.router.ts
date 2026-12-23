@@ -245,6 +245,9 @@ export const storefrontRouter = storefront.router({
       const row = await themeService.get(context.shop.id, live.id, db)
       return { copyId: live.id, version: row?.filesVersion ?? 0, files: row?.files ?? {} }
     }),
+    template: storefront.theme.template.handler(async ({ input, context }) => ({
+      template: await themeService.templateFor(context.shop.id, input.resourceType, input.resourceId, db),
+    })),
     get: storefront.theme.get.handler(async ({ input, context }) => {
       // Preview: the draft of the library copy the editor is on (a copy of this storefront's theme)
       const copyId = input.previewToken ? verifyPreviewToken(input.previewToken, context.shop.id) : null

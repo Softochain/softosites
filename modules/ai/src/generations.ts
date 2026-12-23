@@ -112,6 +112,23 @@ function clean<C extends AiCapability>(request: AiRunRequest, output: AiOutput<C
         collections: [...new Set(o.collections)].filter((handle) => handles.has(handle)),
       } as AiOutput<C>
     }
+    case 'theme.section': {
+      // Only a listed section type, its known settings and block types: the theme checks the values themselves
+      const o = output as AiOutput<'theme.section'>
+      const type = request.input.sections.find((s) => s.type === o.type)
+      if (!type) throw new AiError('PROVIDER_FAILED', `The answer picked a section that wasn't offered (${o.type})`)
+      const known = (fields: { id: string }[]) => {
+        const ids = new Set(fields.map((f) => f.id))
+        return (values: { id: string; value: string }[]) => values.filter((v) => ids.has(v.id))
+      }
+      const blocks = o.blocks
+        .flatMap((b) => {
+          const blockType = type.blocks.find((t) => t.type === b.type)
+          return blockType ? [{ type: b.type, settings: known(blockType.settings)(b.settings) }] : []
+        })
+        .slice(0, type.maxBlocks)
+      return { type: o.type, name: o.name, settings: known(type.settings)(o.settings), blocks } as AiOutput<C>
+    }
     default:
       return output
   }

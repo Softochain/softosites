@@ -21,7 +21,12 @@ import { CSS } from '@dnd-kit/utilities'
 import { EyeIcon, EyeOffIcon, GripVerticalIcon, PlusIcon, Trash2Icon } from 'lucide-react'
 import { useId, useState } from 'react'
 import { createPortal } from 'react-dom'
-import type { ThemeDefinition, ThemeSection, ThemeSettings } from '@shopnex/storefront-sdk/theme'
+import {
+  THEME_MAIN_SECTION,
+  type ThemeDefinition,
+  type ThemeSection,
+  type ThemeSettings,
+} from '@shopnex/storefront-sdk/theme'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
@@ -30,6 +35,9 @@ import { cn } from '@/lib/utils'
 const verticalOnly: Modifier = ({ transform }) => ({ ...transform, x: 0 })
 
 /** What both lists hold: a section or a block */
+/** What the editor calls a template page's own content (the `main` section) */
+export const TEMPLATE_CONTENT_NAME = 'Template content'
+
 type Item = { id: string; type: string; disabled?: boolean; settings: ThemeSettings }
 
 type ListProps<T extends Item> = {
@@ -50,6 +58,10 @@ type ListProps<T extends Item> = {
   onSelect: (id: string) => void
   onChange: (items: T[]) => void
   onAdd: (type: string) => void
+  /** Opens a picker instead of the "Add" menu */
+  onAddClick?: () => void
+  /** The row whose section the pointer is over in the preview */
+  hoveredId?: string | null
 }
 
 type Props = {
@@ -59,13 +71,27 @@ type Props = {
   onSelect: (id: string) => void
   onChange: (sections: ThemeSection[]) => void
   onAdd: (type: string) => void
+  onAddClick?: () => void
+  hoveredId?: string | null
 }
 
-export function SectionList({ definition, sections, selectedId, onSelect, onChange, onAdd }: Props) {
+export function SectionList({
+  definition,
+  sections,
+  selectedId,
+  onSelect,
+  onChange,
+  onAdd,
+  onAddClick,
+  hoveredId,
+}: Props) {
   return (
     <ItemList
       items={sections}
-      names={Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name]))}
+      names={{
+        ...Object.fromEntries(Object.entries(definition.sections).map(([type, def]) => [type, def.name])),
+        [THEME_MAIN_SECTION]: TEMPLATE_CONTENT_NAME,
+      }}
       noun="section"
       addable={Object.entries(definition.sections).map(([type, def]) => ({
         type,
@@ -76,6 +102,8 @@ export function SectionList({ definition, sections, selectedId, onSelect, onChan
       onSelect={onSelect}
       onChange={onChange}
       onAdd={onAdd}
+      onAddClick={onAddClick}
+      hoveredId={hoveredId}
     />
   )
 }
@@ -92,6 +120,8 @@ export function ItemList<T extends Item>({
   onSelect,
   onChange,
   onAdd,
+  onAddClick,
+  hoveredId,
 }: ListProps<T>) {
   const sensors = useSensors(
     // A small distance, so a click on the row still selects it
@@ -133,9 +163,14 @@ export function ItemList<T extends Item>({
                 name={names[item.type]}
                 noun={noun}
                 selected={item.id === selectedId}
+                hovered={item.id === hoveredId}
                 onSelect={() => onSelect(item.id)}
-                onToggle={() => onChange(items.map((s) => (s.id === item.id ? { ...s, disabled: !s.disabled } : s)))}
-                onRemove={onRemove && (() => onRemove(item.id))}
+                onToggle={
+                  item.type === THEME_MAIN_SECTION
+                    ? undefined
+                    : () => onChange(items.map((s) => (s.id === item.id ? { ...s, disabled: !s.disabled } : s)))
+                }
+                onRemove={onRemove && item.type !== THEME_MAIN_SECTION ? () => onRemove(item.id) : undefined}
               />
             ))}
           </ul>
@@ -149,7 +184,12 @@ export function ItemList<T extends Item>({
           )}
       </DndContext>
       {items.length === 0 && <p className="px-2 py-4 text-center text-sm text-muted-foreground">No {noun}s yet.</p>}
-      {!canAdd ? null : addable.length === 1 ? (
+      {!canAdd ? null : onAddClick ? (
+        <Button variant="outline" size="sm" className="w-full" disabled={disableAdd} onClick={onAddClick}>
+          <PlusIcon />
+          Add {noun}
+        </Button>
+      ) : addable.length === 1 ? (
         // One type to add: no menu to open
         <Button
           variant="outline"
@@ -186,6 +226,7 @@ function ItemRow<T extends Item>({
   name,
   noun,
   selected,
+  hovered,
   onSelect,
   onToggle,
   onRemove,
@@ -195,8 +236,10 @@ function ItemRow<T extends Item>({
   name: string | undefined
   noun: 'section' | 'block'
   selected: boolean
+  hovered?: boolean
   onSelect: () => void
-  onToggle: () => void
+  /** Absent: the row can't be hidden (a template's own content) */
+  onToggle?: () => void
   onRemove?: () => void
 }) {
   const { attributes, listeners, setNodeRef, setActivatorNodeRef, transform, transition, isDragging } = useSortable({
@@ -209,7 +252,11 @@ function ItemRow<T extends Item>({
         name={name}
         noun={noun}
         // The overlay shows the moving copy; this one marks where it will land
-        className={cn(selected && 'border-primary ring-1 ring-primary', isDragging && 'opacity-40')}
+        className={cn(
+          selected && 'border-primary ring-1 ring-primary',
+          hovered && !selected && 'border-primary/50 bg-accent/60',
+          isDragging && 'opacity-40',
+        )}
         handle={{ ref: setActivatorNodeRef, ...attributes, ...listeners }}
         onSelect={onSelect}
         onToggle={onToggle}
@@ -270,15 +317,17 @@ function RowContent({
         </span>
         {heading && <span className="block truncate text-xs text-muted-foreground">{heading}</span>}
       </button>
-      <Button
-        variant="ghost"
-        size="icon-sm"
-        onClick={onToggle}
-        aria-label={item.disabled ? `Show ${noun}` : `Hide ${noun}`}
-        title={item.disabled ? 'Hidden: click to show' : 'Hide'}
-      >
-        {item.disabled ? <EyeOffIcon /> : <EyeIcon />}
-      </Button>
+      {onToggle && (
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          onClick={onToggle}
+          aria-label={item.disabled ? `Show ${noun}` : `Hide ${noun}`}
+          title={item.disabled ? 'Hidden: click to show' : 'Hide'}
+        >
+          {item.disabled ? <EyeOffIcon /> : <EyeIcon />}
+        </Button>
+      )}
       {onRemove && (
         <Button
           variant="ghost"

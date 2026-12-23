@@ -1,0 +1,28 @@
+{%- comment -%} Library: a YouTube or Vimeo video, or an .mp4 file {%- endcomment -%}
+{%- assign s = section.settings -%}
+{%- assign url = s.url | default: '' -%}
+{%- assign embed = '' -%}
+{%- if url contains 'youtube.com/watch?v=' -%}
+  {%- assign id = url | split: 'v=' | last | split: '&' | first -%}
+  {%- assign embed = 'https://www.youtube-nocookie.com/embed/' | append: id -%}
+{%- elsif url contains 'youtu.be/' -%}
+  {%- assign id = url | split: 'youtu.be/' | last | split: '?' | first -%}
+  {%- assign embed = 'https://www.youtube-nocookie.com/embed/' | append: id -%}
+{%- elsif url contains 'vimeo.com/' -%}
+  {%- assign id = url | split: 'vimeo.com/' | last | split: '?' | first -%}
+  {%- assign embed = 'https://player.vimeo.com/video/' | append: id -%}
+{%- endif -%}
+<section class="sx sx-video" style="--sx-pad: {{ s.padding }}px">
+  <div class="sx__wrap">
+    {%- if s.heading != blank %}<h2 class="sx__h sx--center">{{ s.heading }}</h2>{% endif -%}
+    <div class="sx-video__frame">
+      {%- if embed != '' -%}
+        <iframe src="{{ embed }}" title="{{ s.heading | default: 'Video' }}" loading="lazy" allow="autoplay; encrypted-media; picture-in-picture" allowfullscreen></iframe>
+      {%- elsif url != '' -%}
+        <video src="{{ url }}" controls playsinline preload="metadata"{% if s.cover != blank %} poster="{{ s.cover | image_url: width: 1600 }}"{% endif %}></video>
+      {%- else -%}
+        <div class="sx__ph" style="position:absolute;inset:0">Add a video link</div>
+      {%- endif -%}
+    </div>
+  </div>
+</section>

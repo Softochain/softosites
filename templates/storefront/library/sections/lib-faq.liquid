@@ -1,0 +1,13 @@
+{%- comment -%} Library: questions that open to their answers, one per block {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx-faq" style="--sx-pad: {{ s.padding }}px">
+  <div class="sx__wrap sx__narrow">
+    {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+    {%- for block in section.blocks -%}
+      <details {{ block.shopify_attributes }}>
+        <summary>{{ block.settings.question }}</summary>
+        <p>{{ block.settings.answer }}</p>
+      </details>
+    {%- endfor -%}
+  </div>
+</section>

@@ -1,0 +1,16 @@
+{%- comment -%} Library: a full-width image with a heading, text and a button over it {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx-hero sx-hero--{{ s.height }}{% if s.align == 'center' %} sx--center{% endif %}" style="--sx-overlay: {{ s.overlay | divided_by: 100.0 }}">
+  <div class="sx-hero__media">
+    {%- if s.image != blank -%}
+      <img class="sx__img" src="{{ s.image | image_url: width: 1920 }}" alt="" fetchpriority="high">
+    {%- endif -%}
+  </div>
+  <div class="sx-hero__body sx__wrap">
+    <div{% if s.align == 'center' %} class="sx__narrow"{% endif %}>
+      {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+      {%- if s.text != blank %}<p class="sx__text">{{ s.text }}</p>{% endif -%}
+      {%- if s.button_label != blank and s.button_link != blank %}<a class="sx__btn" href="{{ s.button_link }}">{{ s.button_label }}</a>{% endif -%}
+    </div>
+  </div>
+</section>

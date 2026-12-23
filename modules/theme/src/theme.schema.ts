@@ -8,7 +8,7 @@
 // the theme's own or add snippets. Their draft is not here but in entity_drafts (type "theme_code"), and is
 // published on its own, apart from the document's.
 import { sql } from 'drizzle-orm'
-import { index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
+import { index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core'
 import { shops } from '@shopnex/core/schema'
 
 export type ThemeRole = 'live' | 'unpublished'
@@ -66,6 +66,72 @@ export const shopThemes = pgTable(
 )
 
 export type ShopTheme = typeof shopThemes.$inferSelect
+
+// Every publish of a copy keeps what went live, so the editor can bring an older version back (into the draft: it goes
+// live again only when published). The newest THEME_VERSIONS_KEPT per copy are kept.
+export const shopThemeVersions = pgTable(
+  'shop_theme_versions',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    copyId: uuid('copy_id')
+      .notNull()
+      .references(() => shopThemes.id, { onDelete: 'cascade' }),
+    document: jsonb('document').$type<StoredThemeDocument>().notNull(),
+    publishedAt: timestamp('published_at').notNull().defaultNow(),
+  },
+  (t) => [index('shop_theme_versions_copy_idx').on(t.copyId, t.publishedAt)],
+)
+
+export type ShopThemeVersion = typeof shopThemeVersions.$inferSelect
+
+export type TemplateResource = 'product' | 'collection' | 'page' | 'blog'
+
+// Which alternate template a product, collection, page or blog renders with (Shopify's template suffix): the id of a
+// page of the theme document, e.g. "product-offer". Not per copy: a theme without that template uses its default one.
+export const shopTemplateAssignments = pgTable(
+  'shop_template_assignments',
+  {
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    resourceType: text('resource_type').$type<TemplateResource>().notNull(),
+    // The product's, collection's, page's or blog's id
+    resourceId: text('resource_id').notNull(),
+    template: text('template').notNull(),
+    updatedAt: timestamp('updated_at').notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.shopId, t.resourceType, t.resourceId] }),
+    index('shop_template_assignments_template_idx').on(t.shopId, t.template),
+  ],
+)
+
+export type ShopTemplateAssignment = typeof shopTemplateAssignments.$inferSelect
+
+type StoredSection = StoredThemeDocument['pages'][string]['sections'][number]
+
+// Sections the merchant saved to reuse (the editor's "Saved" tab): a section with its settings and blocks, for the theme
+// it was made in (section types are a theme's own, except the shared library's, which every theme has).
+export const shopSavedSections = pgTable(
+  'shop_saved_sections',
+  {
+    id: uuid('id').primaryKey().defaultRandom(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    // ThemeDefinition.id it was saved from
+    themeId: text('theme_id').notNull(),
+    name: text('name').notNull(),
+    section: jsonb('section').$type<StoredSection>().notNull(),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('shop_saved_sections_shop_idx').on(t.shopId, t.themeId)],
+)
+
+export type ShopSavedSection = typeof shopSavedSections.$inferSelect
 
 // The Theme Store: theme styles synced from the connected marketplace (CatalogTheme in
 // @shopnex/marketplace-sdk), for every shop. A style is a document for a theme storefronts include; adding one

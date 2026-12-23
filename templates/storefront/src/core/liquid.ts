@@ -28,7 +28,13 @@ import {
 } from 'liquidjs'
 import { formatMoney, moneyAmount } from '@shopnex/storefront-sdk/money'
 import { THEME_SECTION_ATTRIBUTE } from '@shopnex/storefront-sdk/theme-preview'
-import { ImageDrop, MoneyDrop, SafeHtml } from './drops'
+import {
+  SECTION_VISIBILITY_CSS,
+  THEME_MAIN_SECTION,
+  isLibrarySection,
+  sectionVisibilityClass,
+} from '@shopnex/storefront-sdk/theme'
+import { DynamicSourceRef, ImageDrop, MoneyDrop, SafeHtml } from './drops'
 import { translateKey } from './locales'
 
 /** A block as templates see it, like Shopify's (`block.id`, `block.type`, `block.settings`, `block.shopify_attributes`) */
@@ -41,6 +47,8 @@ export type SectionObject = {
   settings: Record<string, unknown>
   blocks: BlockObject[]
   block_order: string[]
+  /** Only on desktop or only on mobile; absent on every device */
+  visibility?: 'desktop' | 'mobile'
 }
 
 /** Per-render data for tags and filters, under a symbol key of the globals (templates can't read it) */
@@ -50,9 +58,37 @@ export interface RenderData {
   sections(page: string): SectionObject[]
   /** One global section by name; `{% section 'announcement-bar' %}` renders it. Null: the theme has no such section. */
   section(name: string): SectionObject | null
+  /** The sections the merchant added to that global section's header or footer group, written around it */
+  sectionGroup?(name: string): { before: SectionObject[]; after: SectionObject[] }
+  /**
+   * On a template page the merchant arranged (`product-offer`): the template's own output, written where its `main`
+   * section (THEME_MAIN_SECTION) is. Absent elsewhere, where a `main` section writes nothing.
+   */
+  main?: string
+  /** Set once the section library's styles are written on this page */
+  libraryStyles?: boolean
+  /** Set once the rules hiding a section on mobile or desktop are written */
+  visibilityStyles?: boolean
 }
 
 const dev = import.meta.env?.DEV ?? false
+
+/**
+ * The shared section library (sections/lib-*.liquid, snippets/lib-*.liquid, library.css): every theme renders these
+ * sections, unless it ships its own file of the same name, which wins.
+ */
+export const LIBRARY_DIR = resolve(process.env.SHOPNEX_LIBRARY_DIR ?? 'library')
+let libraryCss: string | undefined
+function readLibraryCss() {
+  if (libraryCss === undefined || dev) {
+    try {
+      libraryCss = readFileSync(join(LIBRARY_DIR, 'library.css'), 'utf8').replace(/<\//g, '<\\/')
+    } catch {
+      libraryCss = ''
+    }
+  }
+  return libraryCss
+}
 
 const escapeHtml = (value: string) =>
   value.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&#34;', "'": '&#39;' })[c]!)
@@ -123,8 +159,8 @@ function themeFs(dir: string, files: Record<string, string>): FS {
 export function createLiquid(themeId: string, dir: string, files: Record<string, string> = {}) {
   const liquid = new Liquid({
     fs: themeFs(dir, files),
-    root: [dir],
-    partials: [join(dir, 'snippets')],
+    root: [dir, LIBRARY_DIR],
+    partials: [join(dir, 'snippets'), join(LIBRARY_DIR, 'snippets')],
     layouts: [join(dir, 'layout')],
     extname: '.liquid',
     cache: !dev,
@@ -291,8 +327,13 @@ class SectionTag extends Tag {
   }
 
   *render(ctx: Context, emitter: Emitter): Generator<unknown, void, unknown> {
-    const section = renderData(ctx).section(this.sectionName)
-    if (section) yield* writeSection(this.liquid, ctx, emitter, section)
+    const data = renderData(ctx)
+    const section = data.section(this.sectionName)
+    if (!section) return
+    const group = data.sectionGroup?.(this.sectionName)
+    for (const s of group?.before ?? []) yield* writeSection(this.liquid, ctx, emitter, s)
+    yield* writeSection(this.liquid, ctx, emitter, section)
+    for (const s of group?.after ?? []) yield* writeSection(this.liquid, ctx, emitter, s)
   }
 }
 
@@ -332,8 +373,62 @@ function* writeSection(
   emitter: Emitter,
   section: SectionObject,
 ): Generator<unknown, void, unknown> {
+  const data = renderData(ctx)
+  // Shown only on desktop or only on mobile: a class on its element, and the rules for it once a page
+  const hide = sectionVisibilityClass(section.visibility)
+  if (hide && !data.visibilityStyles) {
+    data.visibilityStyles = true
+    emitter.write(`<style data-shopnex-visibility>${SECTION_VISIBILITY_CSS}</style>`)
+  }
+  const open = `<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}"${hide ? ` class="${hide}"` : ''}>`
+  if (section.type === THEME_MAIN_SECTION) {
+    if (data.main !== undefined) emitter.write(`${open}${data.main}</div>`)
+    return
+  }
+  section = yield* resolveDynamicSources(ctx, section)
   const templates = (yield liquid.parseFile(`sections/${section.type}`)) as Template[]
-  emitter.write(`<div ${THEME_SECTION_ATTRIBUTE}="${escapeHtml(section.id)}">`)
+  // The library's styles, once per page, before its first section
+  if (isLibrarySection(section.type) && !data.libraryStyles) {
+    data.libraryStyles = true
+    const css = readLibraryCss()
+    if (css) emitter.write(`<style data-shopnex-library>${css}</style>`)
+  }
+  emitter.write(open)
   yield liquid.renderer.renderTemplates(templates, ctx.spawn({ section }), emitter)
   emitter.write('</div>')
+}
+
+/**
+ * The section with its connected settings (`{{ product.title }}`) read from the page being rendered: the product page's
+ * product, the collection, the page, the shop. One that reads nothing (no product on the home page) is empty.
+ */
+function* resolveDynamicSources(ctx: Context, section: SectionObject): Generator<unknown, SectionObject, unknown> {
+  const language = ctx.getSync(['localization', 'language', 'iso_code']) ?? ctx.getSync(['shop', 'language'])
+  const formatPrice = (money: MoneyDrop) =>
+    formatMoney(MoneyDrop.unwrap(money)!, typeof language === 'string' && language ? language : 'en')
+  function* resolve(settings: Record<string, unknown>): Generator<unknown, Record<string, unknown>, unknown> {
+    let out = settings
+    for (const [key, value] of Object.entries(settings)) {
+      if (!(value instanceof DynamicSourceRef)) continue
+      if (out === settings) out = { ...settings }
+      let read: unknown
+      try {
+        read = yield* ctx._get(value.path)
+      } catch {
+        read = null
+      }
+      out[key] = value.settle(read, formatPrice)
+    }
+    return out
+  }
+  const settings = yield* resolve(section.settings)
+  let blocks = section.blocks
+  for (let i = 0; i < blocks.length; i++) {
+    const block = blocks[i]!
+    const resolved = yield* resolve(block.settings)
+    if (resolved === block.settings) continue
+    if (blocks === section.blocks) blocks = [...blocks]
+    blocks[i] = { ...block, settings: resolved }
+  }
+  return settings === section.settings && blocks === section.blocks ? section : { ...section, settings, blocks }
 }

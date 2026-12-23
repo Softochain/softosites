@@ -92,6 +92,8 @@ export const ThemeSectionDefinition = z.object({
   blocks: z.record(Id, ThemeBlockDefinition).default({}),
   /** How many blocks (of any type) the section can hold; Shopify's `max_blocks` */
   max_blocks: z.number().int().min(1).max(MAX_SECTION_BLOCKS).optional(),
+  /** Where the add-section picker files it (Text, Media, Products…) */
+  category: z.string().min(1).max(40).optional(),
 })
 
 // ── document (the merchant's choices, stored by ShopNex) ──────────────────────
@@ -116,6 +118,13 @@ export const ThemeSection = z.object({
   type: Id,
   /** Hidden on the storefront but kept with its settings */
   disabled: z.boolean().optional(),
+  /**
+   * On the global page only: a section the merchant added to the header or footer group (`globalGroupSections`). The
+   * theme's own global sections have none: their definition's `group` says where they are.
+   */
+  group: z.enum(['header', 'footer']).optional(),
+  /** Shown only on desktop or only on mobile (SECTION_VISIBILITY_BREAKPOINT). Absent: on every device. */
+  visibility: z.enum(['desktop', 'mobile']).optional(),
   settings: ThemeSettings,
   /** In the merchant's order. Absent: none (a section whose definition has no block types). */
   blocks: z.array(ThemeBlock).max(MAX_SECTION_BLOCKS).optional(),
@@ -335,6 +344,57 @@ export function resolveGlobalSections(definition: ThemeDefinition, stored?: read
   return result
 }
 
+export type ThemeSectionGroup = 'header' | 'footer'
+
+/** Narrower than this (px) is mobile for a section's `visibility`, as in Shopify's themes */
+export const SECTION_VISIBILITY_BREAKPOINT = 750
+
+/** The class a section's wrapper gets for its `visibility`, and the rules that hide it (written once a page) */
+export function sectionVisibilityClass(visibility: ThemeSection['visibility']): string | null {
+  return visibility === 'desktop' ? 'shopnex-hide-mobile' : visibility === 'mobile' ? 'shopnex-hide-desktop' : null
+}
+export const SECTION_VISIBILITY_CSS =
+  `@media (max-width:${String(SECTION_VISIBILITY_BREAKPOINT - 1)}px){.shopnex-hide-mobile{display:none!important}}` +
+  `@media (min-width:${String(SECTION_VISIBILITY_BREAKPOINT)}px){.shopnex-hide-desktop{display:none!important}}`
+
+/** Whether a section on the global page is one of the theme's own (`{% section %}` in its layout) */
+export function isThemeGlobalSection(definition: ThemeDefinition, section: ThemeSection): boolean {
+  if (section.group) return false
+  return (
+    !!definition.sections[section.type]?.group ||
+    !!definition.pages[THEME_STATIC_PAGE]?.sections.some((s) => s.type === section.type)
+  )
+}
+
+/** Which group a section of the global page is listed (and rendered) in */
+export function globalSectionGroup(definition: ThemeDefinition, section: ThemeSection): ThemeSectionGroup {
+  return (section.group ?? definition.sections[section.type]?.group) === 'footer' ? 'footer' : 'header'
+}
+
+/**
+ * Header and footer groups, as in Shopify: the sections the merchant added to a group render next to the theme's own
+ * global section in that group. Each one goes after the theme section above it in the group's order, or before the
+ * group's first theme section when nothing of the theme's is above it. A group without any theme section renders
+ * nothing extra (its layout has nowhere to put them).
+ */
+export function globalGroupSections(
+  definition: ThemeDefinition,
+  global: readonly ThemeSection[],
+  anchor: ThemeSection,
+): { before: ThemeSection[]; after: ThemeSection[] } {
+  const group = globalSectionGroup(definition, anchor)
+  const members = global.filter((s) => globalSectionGroup(definition, s) === group)
+  const index = members.findIndex((s) => s.id === anchor.id)
+  const result = { before: [] as ThemeSection[], after: [] as ThemeSection[] }
+  if (index === -1) return result
+  for (let i = index + 1; i < members.length && !isThemeGlobalSection(definition, members[i]!); i++) {
+    result.after.push(members[i]!)
+  }
+  const firstTheme = members.findIndex((s) => isThemeGlobalSection(definition, s))
+  if (firstTheme === index) result.before = members.slice(0, index)
+  return result
+}
+
 /**
  * A stored document as the theme means it today: what the theme owns (its global sections) is always complete
  * (`resolveGlobalSections`). Used by whatever reads a document, so the storefront and the editor see the same
@@ -456,3 +516,170 @@ export function withoutCodeSettings(definition: ThemeDefinition, document: Theme
     ),
   }
 }
+
+// ── templates (alternate layouts per item, Shopify's `product.offer`) ─────────
+
+/** The page types that can have alternate templates, assigned per product, collection or page */
+export const THEME_TEMPLATE_BASES = ['product', 'collection', 'page'] as const
+export type ThemeTemplateBase = (typeof THEME_TEMPLATE_BASES)[number]
+
+/**
+ * The reserved section type that stands for a template's own content (the product form, the collection grid, the page
+ * body) on a template page the merchant arranges: sections go above and below it. Never removable, at most one.
+ */
+export const THEME_MAIN_SECTION = 'main'
+
+/** In the editor's preview only: show this template page (e.g. `product-offer`) instead of the item's assigned one */
+export const THEME_TEMPLATE_PARAM = 'shopnex_template'
+
+/** The part after `product-` in an alternate template's page id: lowercase letters, digits, `_` and `-` */
+export const ThemeTemplateSuffix = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,47}$/)
+
+/** A template page id: the base (`product`) or an alternate (`product-offer`) */
+export function templatePageId(base: ThemeTemplateBase, suffix?: string | null): string {
+  return suffix ? `${base}-${suffix}` : base
+}
+
+/** `product-offer` → { base: 'product', suffix: 'offer' }; `product` → suffix null; anything else → null */
+export function parseTemplatePageId(id: string): { base: ThemeTemplateBase; suffix: string | null } | null {
+  for (const base of THEME_TEMPLATE_BASES) {
+    if (id === base) return { base, suffix: null }
+    if (id.startsWith(`${base}-`)) {
+      const suffix = id.slice(base.length + 1)
+      if (ThemeTemplateSuffix.safeParse(suffix).success) return { base, suffix }
+    }
+  }
+  return null
+}
+
+/** The alternate template page ids a document has for a base, sorted (not the base itself) */
+export function alternateTemplates(document: Pick<ThemeDocument, 'pages'>, base: ThemeTemplateBase): string[] {
+  return Object.keys(document.pages)
+    .filter((id) => parseTemplatePageId(id)?.base === base && id !== base)
+    .sort()
+}
+
+/**
+ * Which template page renders an item: its assigned one when the document still has it (a deleted template falls back),
+ * else the base. `assigned` is the page id stored for the item, or null.
+ */
+export function activeTemplate(
+  document: Pick<ThemeDocument, 'pages'>,
+  base: ThemeTemplateBase,
+  assigned: string | null | undefined,
+): string {
+  if (assigned && assigned !== base && parseTemplatePageId(assigned)?.base === base && assigned in document.pages) {
+    return assigned
+  }
+  return base
+}
+
+/** A template page's starting sections: the theme's own for the base when it declares them, else just its content */
+export function defaultTemplateSections(definition: ThemeDefinition, base: ThemeTemplateBase): ThemeSection[] {
+  return definition.pages[base]?.sections ?? [{ id: THEME_MAIN_SECTION, type: THEME_MAIN_SECTION, settings: {} }]
+}
+
+// ── dynamic sources ───────────────────────────────────────────────────────────
+
+/** Where a dynamic source reads from: the page's product, collection or page, or the shop */
+export const DYNAMIC_SOURCE_ROOTS = ['product', 'collection', 'page', 'shop'] as const
+export type DynamicSourceRoot = (typeof DYNAMIC_SOURCE_ROOTS)[number]
+
+/** Setting field types a dynamic source can fill */
+export const DYNAMIC_SOURCE_FIELD_TYPES = ['text', 'textarea', 'url', 'image'] as const
+export type DynamicSourceFieldType = (typeof DYNAMIC_SOURCE_FIELD_TYPES)[number]
+
+export interface DynamicSource {
+  root: DynamicSourceRoot
+  path: string[]
+}
+
+/** The prefix of a custom field (a metafield, in Shopify's words) path: `product.custom_fields.material` */
+export const DYNAMIC_SOURCE_CUSTOM_FIELDS = 'custom_fields'
+
+const dynamicSourcePattern = /^\{\{\s*([a-z]+)((?:\.[a-z0-9_]+){1,3})\s*\}\}$/
+
+/**
+ * A setting value connected to the page's data, as Shopify's "Connect dynamic source": exactly `{{ product.title }}`
+ * (or `{{ product.custom_fields.material }}`), nothing around it, no filters. Anything else is a plain value.
+ */
+export function parseDynamicSource(value: unknown): DynamicSource | null {
+  if (typeof value !== 'string' || value.length > 200) return null
+  const match = dynamicSourcePattern.exec(value.trim())
+  if (!match) return null
+  const root = match[1] as DynamicSourceRoot
+  if (!DYNAMIC_SOURCE_ROOTS.includes(root)) return null
+  const path = match[2]!.slice(1).split('.')
+  // A custom field needs its key, and nothing goes past it
+  if (path[0] === DYNAMIC_SOURCE_CUSTOM_FIELDS && path.length !== 2) return null
+  if (path[0] !== DYNAMIC_SOURCE_CUSTOM_FIELDS && path.length > 2) return null
+  return { root, path }
+}
+
+export const isDynamicSource = (value: unknown) => parseDynamicSource(value) !== null
+
+/** The value that connects a setting to a source: `{{ product.title }}` */
+export function dynamicSourceValue(source: DynamicSource): string {
+  return `{{ ${[source.root, ...source.path].join('.')} }}`
+}
+
+export interface DynamicSourceOption {
+  /** `product.title` */
+  key: string
+  root: DynamicSourceRoot
+  path: string[]
+  label: string
+  types: readonly DynamicSourceFieldType[]
+}
+
+const TEXT = ['text', 'textarea'] as const
+const option = (key: string, label: string, types: readonly DynamicSourceFieldType[]): DynamicSourceOption => {
+  const [root, ...path] = key.split('.') as [DynamicSourceRoot, ...string[]]
+  return { key, root, path, label, types }
+}
+
+/** The fields the editor offers to connect, per source */
+export const DYNAMIC_SOURCE_OPTIONS: readonly DynamicSourceOption[] = [
+  option('product.title', 'Product title', TEXT),
+  option('product.vendor', 'Product vendor', TEXT),
+  option('product.type', 'Product type', TEXT),
+  option('product.price', 'Product price', TEXT),
+  option('product.compare_at_price', 'Product compare-at price', TEXT),
+  option('product.description', 'Product description', ['textarea']),
+  option('product.featured_image', 'Product image', ['image']),
+  option('product.url', 'Product link', ['url']),
+  option('collection.title', 'Collection title', TEXT),
+  option('collection.description', 'Collection description', ['textarea']),
+  option('collection.image', 'Collection image', ['image']),
+  option('collection.url', 'Collection link', ['url']),
+  option('page.title', 'Page title', TEXT),
+  option('page.summary', 'Page summary', TEXT),
+  option('page.url', 'Page link', ['url']),
+  option('shop.name', 'Store name', TEXT),
+]
+
+/**
+ * What a field on a page can connect to: the page's own item (a product page's product, a collection page's
+ * collection, a page's page) and the shop, which every page has. `base` is the page's template base, or null.
+ */
+export function dynamicSourcesFor(fieldType: string, base: ThemeTemplateBase | null): DynamicSourceOption[] {
+  return DYNAMIC_SOURCE_OPTIONS.filter(
+    (o) => (o.types as readonly string[]).includes(fieldType) && (o.root === 'shop' || o.root === base),
+  )
+}
+
+/** Whether a field on a page of this base can connect a custom field: products have them (`product.custom_fields.material`) */
+export const canConnectCustomFields = (fieldType: string, base: ThemeTemplateBase | null) =>
+  base === 'product' && (DYNAMIC_SOURCE_FIELD_TYPES as readonly string[]).includes(fieldType)
+
+/** A readable name for a connected value: `Product title`, `Product · custom field material` */
+export function dynamicSourceLabel(source: DynamicSource): string {
+  const key = [source.root, ...source.path].join('.')
+  const known = DYNAMIC_SOURCE_OPTIONS.find((o) => o.key === key)
+  if (known) return known.label
+  const root = source.root.charAt(0).toUpperCase() + source.root.slice(1)
+  if (source.path[0] === DYNAMIC_SOURCE_CUSTOM_FIELDS) return `${root} · custom field ${source.path[1]}`
+  return `${root} · ${source.path.join('.')}`
+}
+export * from './section-library'
+export * from './section-generate'

@@ -4,13 +4,18 @@
 // and makes that copy the shop's live theme (at most one). Code edits (Edit code) have their own draft and
 // publish, apart from the document's (see "Code" below). Storefronts render the live copy: one with
 // several themes renders its theme (`getLive`), a single-theme storefront only when it's a copy of its own.
-import { and, desc, eq, ne, notInArray, sql } from 'drizzle-orm'
+import { and, desc, eq, inArray, ne, notInArray, sql } from 'drizzle-orm'
 import type { Conn } from '@shopnex/db'
 import { applyChanges, draftJoin, draftService, entityDrafts, hasDraft } from '@shopnex/drafts'
 import {
   marketplaceThemes,
+  shopSavedSections,
+  shopTemplateAssignments,
+  shopThemeVersions,
   shopThemes,
+  type TemplateResource,
   type NewMarketplaceTheme,
+  type ShopSavedSection,
   type ShopTheme,
   type StoredThemeDocument,
 } from './theme.schema'
@@ -126,8 +131,46 @@ export async function publish(shopId: string, id: string, conn: Conn) {
       .set({ role: 'live', published: sql`${t.draft}`, publishedAt: new Date(), updatedAt: new Date() })
       .where(byId(shopId, id))
       .returning()
-    return row ?? null
+    if (!row?.published) return row ?? null
+    // What went live, for version history; only the newest are kept
+    await tx
+      .insert(shopThemeVersions)
+      .values({ shopId, copyId: id, document: row.published, publishedAt: row.publishedAt ?? new Date() })
+    await tx.execute(sql`
+      delete from ${shopThemeVersions} where ${shopThemeVersions.copyId} = ${id} and ${shopThemeVersions.id} not in (
+        select ${shopThemeVersions.id} from ${shopThemeVersions} where ${shopThemeVersions.copyId} = ${id}
+        order by ${shopThemeVersions.publishedAt} desc limit ${THEME_VERSIONS_KEPT}
+      )`)
+    return row
   })
+}
+
+/** How many published versions each copy keeps */
+export const THEME_VERSIONS_KEPT = 30
+
+/** A copy's published versions, newest first (without documents). Null when there's no such copy. */
+export async function versions(shopId: string, id: string, conn: Conn) {
+  if (!(await get(shopId, id, conn))) return null
+  const v = shopThemeVersions
+  return conn
+    .select({ id: v.id, publishedAt: v.publishedAt })
+    .from(v)
+    .where(and(eq(v.shopId, shopId), eq(v.copyId, id)))
+    .orderBy(desc(v.publishedAt))
+}
+
+/**
+ * Brings a published version back into the copy's draft (the editor shows it; buyers see it once it's published).
+ * Null when there's no such copy or version.
+ */
+export async function restoreVersion(shopId: string, id: string, versionId: string, conn: Conn) {
+  const v = shopThemeVersions
+  const [version] = await conn
+    .select({ document: v.document })
+    .from(v)
+    .where(and(eq(v.shopId, shopId), eq(v.copyId, id), eq(v.id, versionId)))
+  if (!version) return null
+  return saveDraft(shopId, id, version.document, conn)
 }
 
 // Throws away unpublished changes (back to the published copy). Null when never published.
@@ -273,4 +316,110 @@ export async function listStore(conn: Conn) {
 export async function getStoreTheme(id: string, conn: Conn) {
   const [row] = await conn.select().from(store).where(eq(store.id, id))
   return row ?? null
+}
+
+// ── Template assignments ──────────────────────────────────────────────────────
+// Which alternate template (a page id of the theme document, e.g. `product-offer`) renders a product, collection or
+// page. Shop-wide, like Shopify's template suffix: every theme that has a template page with that id uses it, the others
+// fall back to the base (`activeTemplate` in @shopnex/storefront-sdk/theme).
+
+const ta = shopTemplateAssignments
+
+/** The template assigned to one item, null for the default */
+export async function templateFor(shopId: string, resourceType: TemplateResource, resourceId: string, conn: Conn) {
+  const [row] = await conn
+    .select({ template: ta.template })
+    .from(ta)
+    .where(and(eq(ta.shopId, shopId), eq(ta.resourceType, resourceType), eq(ta.resourceId, resourceId)))
+  return row?.template ?? null
+}
+
+/** The items a template is assigned to, most recently assigned first */
+export async function templateAssignments(shopId: string, template: string, conn: Conn) {
+  return conn
+    .select({ resourceType: ta.resourceType, resourceId: ta.resourceId, updatedAt: ta.updatedAt })
+    .from(ta)
+    .where(and(eq(ta.shopId, shopId), eq(ta.template, template)))
+    .orderBy(desc(ta.updatedAt), ta.resourceId)
+}
+
+/** Every assignment of the shop for one kind of item (the editor shows which template each uses) */
+export async function templateAssignmentsOf(shopId: string, resourceType: TemplateResource, conn: Conn) {
+  return conn
+    .select({ resourceId: ta.resourceId, template: ta.template })
+    .from(ta)
+    .where(and(eq(ta.shopId, shopId), eq(ta.resourceType, resourceType)))
+}
+
+/** Assigns a template to items, or with null puts them back on the default. Returns how many changed. */
+export async function assignTemplate(
+  shopId: string,
+  resourceType: TemplateResource,
+  resourceIds: readonly string[],
+  template: string | null,
+  conn: Conn,
+) {
+  if (!resourceIds.length) return 0
+  const ids = [...new Set(resourceIds)]
+  if (template === null) {
+    const removed = await conn
+      .delete(ta)
+      .where(and(eq(ta.shopId, shopId), eq(ta.resourceType, resourceType), inArray(ta.resourceId, ids)))
+      .returning({ id: ta.resourceId })
+    return removed.length
+  }
+  const rows = await conn
+    .insert(ta)
+    .values(ids.map((resourceId) => ({ shopId, resourceType, resourceId, template })))
+    .onConflictDoUpdate({
+      target: [ta.shopId, ta.resourceType, ta.resourceId],
+      set: { template, updatedAt: sql`now()` },
+    })
+    .returning({ id: ta.resourceId })
+  return rows.length
+}
+
+// ── saved sections ────────────────────────────────────────────────────────────
+
+/** How many saved sections a shop keeps per theme */
+export const MAX_SAVED_SECTIONS = 50
+
+type SavedSectionInput = { themeId: string; name: string; section: ShopSavedSection['section'] }
+
+/** A shop's saved sections for a theme, newest first */
+export function savedSections(shopId: string, themeId: string, conn: Conn) {
+  const s = shopSavedSections
+  return conn
+    .select()
+    .from(s)
+    .where(and(eq(s.shopId, shopId), eq(s.themeId, themeId)))
+    .orderBy(desc(s.createdAt), desc(s.id))
+}
+
+/**
+ * Keeps a section (its settings and blocks) to add again on any page of any copy of the theme. Null when the theme
+ * already has MAX_SAVED_SECTIONS.
+ */
+export async function saveSection(shopId: string, input: SavedSectionInput, conn: Conn) {
+  const s = shopSavedSections
+  const [count] = await conn
+    .select({ n: sql<number>`count(*)::int` })
+    .from(s)
+    .where(and(eq(s.shopId, shopId), eq(s.themeId, input.themeId)))
+  if ((count?.n ?? 0) >= MAX_SAVED_SECTIONS) return null
+  const [row] = await conn
+    .insert(s)
+    .values({ shopId, themeId: input.themeId, name: input.name, section: input.section })
+    .returning()
+  return row!
+}
+
+/** Whether there was such a saved section */
+export async function deleteSavedSection(shopId: string, id: string, conn: Conn) {
+  const s = shopSavedSections
+  const rows = await conn
+    .delete(s)
+    .where(and(eq(s.shopId, shopId), eq(s.id, id)))
+    .returning({ id: s.id })
+  return rows.length > 0
 }

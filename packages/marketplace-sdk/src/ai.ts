@@ -1,5 +1,5 @@
 // AI apps: the contract between a ShopNex instance and an app that provides AI capabilities (product
-// descriptions, SEO, image alt text, classification, collection and page copy). ShopNex owns the commerce side (who may ask, which data the app sees, what is saved); the
+// descriptions, SEO, image alt text, classification, collection and page copy, storefront sections). ShopNex owns the commerce side (who may ask, which data the app sees, what is saved); the
 // app owns the AI side (provider, model, prompts, keys). Any provider works without changing ShopNex.
 //
 //   1. The app registers what it provides for the shop: POST /api/v1/admin/ai-app/configure
@@ -33,6 +33,34 @@ const descriptionOutput = z.object({
 
 /** The pages a shop usually needs; "other" is whatever the instructions ask for */
 export const AI_PAGE_KINDS = ['about', 'faq', 'shipping', 'returns', 'privacy', 'terms', 'other'] as const
+
+// theme.section: a storefront section drafted from a prompt. The caller lists the section types the theme editor can
+// place (their settings and block types); the answer fills one of them with settings, never code: ShopNex checks it
+// against that section's schema and it goes into the theme's unpublished draft.
+const sectionId = z.string().regex(/^[a-z0-9][a-z0-9_-]{0,63}$/)
+const sectionSettingSummary = z.object({
+  id: sectionId,
+  label: z.string().max(100),
+  /** The setting's type: text, textarea, url, image, color, range, select, checkbox */
+  type: z.string().max(20),
+  /** For select: the values it allows */
+  options: z.array(z.string().max(100)).max(20).optional(),
+  /** For range */
+  min: z.number().optional(),
+  max: z.number().optional(),
+})
+const sectionSettingsSummary = z.array(sectionSettingSummary).max(40)
+export const aiSectionType = z.object({
+  type: sectionId,
+  name: z.string().max(100),
+  settings: sectionSettingsSummary,
+  blocks: z.array(z.object({ type: sectionId, name: z.string().max(100), settings: sectionSettingsSummary })).max(10),
+  /** How many blocks it takes at most */
+  maxBlocks: z.number().int().min(0).max(50),
+})
+export type AiSectionType = z.infer<typeof aiSectionType>
+/** A setting's value as text: numbers and true/false too (models answer most reliably in one shape) */
+const sectionSettingValues = z.array(z.object({ id: sectionId, value: z.string().max(2000) })).max(40)
 
 /** Every capability: what the subject is, what the caller may pass, what the app must answer */
 export const aiCapabilities = {
@@ -112,6 +140,26 @@ export const aiCapabilities = {
       title: z.string().trim().min(1).max(200),
       /** Basic HTML (p, h2, h3, ul, ol, li, strong, em, a); sanitized like any page body */
       bodyHtml: z.string().trim().min(1).max(200_000),
+    }),
+  },
+  'theme.section': {
+    version: 1,
+    // Nothing to read: the prompt and the shop's name are what the section is written from
+    subject: 'page',
+    input: z.object({
+      /** What the merchant wants, e.g. "three reasons to buy from us, with icons" */
+      prompt: z.string().trim().min(3).max(1000),
+      tone: z.enum(AI_TONES).optional(),
+      /** The section types to choose from */
+      sections: z.array(aiSectionType).min(1).max(30),
+    }),
+    output: z.object({
+      /** One of the listed section types */
+      type: sectionId,
+      /** A short name for the section in the editor's list */
+      name: z.string().trim().min(1).max(100),
+      settings: sectionSettingValues,
+      blocks: z.array(z.object({ type: sectionId, settings: sectionSettingValues })).max(30),
     }),
   },
 } as const

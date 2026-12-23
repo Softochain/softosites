@@ -253,6 +253,61 @@ describe('run: what comes back is cleaned', () => {
   })
 })
 
+describe('run: theme.section', () => {
+  const sections = [
+    {
+      type: 'lib-custom-layout',
+      name: 'Custom layout',
+      settings: [{ id: 'heading', label: 'Heading', type: 'text' }],
+      blocks: [{ type: 'column', name: 'Column', settings: [{ id: 'text', label: 'Text', type: 'textarea' }] }],
+      maxBlocks: 2,
+    },
+  ]
+
+  test('keeps only the offered section, its known settings and block types, up to its block limit', async () => {
+    await fx.aiApp({ capabilities: ['theme.section'] })
+    fx.answers({
+      type: 'lib-custom-layout',
+      name: 'Why us',
+      settings: [
+        { id: 'heading', value: 'Why shop with us' },
+        { id: 'html', value: '<script>alert(1)</script>' },
+      ],
+      blocks: [
+        { type: 'column', settings: [{ id: 'text', value: 'Fast delivery' }, { id: 'onclick', value: 'x' }] },
+        { type: 'script', settings: [] },
+        { type: 'column', settings: [{ id: 'text', value: 'Easy returns' }] },
+        { type: 'column', settings: [{ id: 'text', value: 'One too many' }] },
+      ],
+    })
+    const result = await aiService.run(SHOP, {
+      capability: 'theme.section',
+      input: { prompt: 'three reasons to buy from us', sections },
+    })
+    assert.deepEqual(result.output, {
+      type: 'lib-custom-layout',
+      name: 'Why us',
+      settings: [{ id: 'heading', value: 'Why shop with us' }],
+      blocks: [
+        { type: 'column', settings: [{ id: 'text', value: 'Fast delivery' }] },
+        { type: 'column', settings: [{ id: 'text', value: 'Easy returns' }] },
+      ],
+    })
+    const [call] = fx.received
+    assert.equal(call!.body.subject.page, null)
+    assert.deepEqual(call!.body.input.sections, sections)
+  })
+
+  test('a section type that was not offered is a failure', async () => {
+    await fx.aiApp({ capabilities: ['theme.section'] })
+    fx.answers({ type: 'lib-custom-html', name: 'Code', settings: [], blocks: [] })
+    await assert.rejects(
+      aiService.run(SHOP, { capability: 'theme.section', input: { prompt: 'a banner', sections } }),
+      refused('PROVIDER_FAILED'),
+    )
+  })
+})
+
 describe('run: when the provider fails', () => {
   const lastFailed = async () => (await db.select().from(aiGenerations).where(eq(aiGenerations.status, 'failed')))[0]
 
