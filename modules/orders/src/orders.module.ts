@@ -1,9 +1,13 @@
 import { defineModule } from '@shopnex/kit'
 import './orders.hooks'
-import { analytics, orders as orderRoutes } from './orders.router'
+import { analytics, draftOrders as draftRoutes, invoices, orders as orderRoutes } from './orders.router'
 import {
   discountRedemptions,
+  draftOrders,
   fulfillments,
+  orderEvents,
+  orderRefunds,
+  orderReturns,
   orderItems,
   orderShippingLines,
   orderTransactions,
@@ -25,6 +29,17 @@ export const ordersModule = defineModule({
     'storefront-sdk',
     'webhooks',
   ],
-  tables: { discountRedemptions, fulfillments, orderItems, orderShippingLines, orderTransactions, orders },
-  router: { orders: orderRoutes, analytics },
+  tables: {
+    discountRedemptions,
+    draftOrders,
+    fulfillments,
+    orderEvents,
+    orderItems,
+    orderRefunds,
+    orderReturns,
+    orderShippingLines,
+    orderTransactions,
+    orders,
+  },
+  router: { orders: orderRoutes, analytics, draftOrders: draftRoutes, invoices },
 })

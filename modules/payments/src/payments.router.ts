@@ -145,10 +145,11 @@ export const orders = {
   refund: write
     .route({ method: 'POST', path: '/admin/orders/{id}/refund' })
     .output(orderOutput)
-    .input(id.extend(refundOrderInput.shape))
+    .input(z.object({ id: z.uuid() }).and(refundOrderInput))
     // Part of what the order took goes back and the order stays open. Paid through a payments app: the refund is sent
     // to it and the order shows partially refunded (or refunded) once it confirms
-    .handler(({ input: { id, amountCents }, context }) =>
-      paymentService.refundOrder(context.shop.id, id, { amountCents }, db),
-    ),
+    .handler(({ input: { id, ...refund }, context }) => {
+      const author = (context as { user?: { email?: string } }).user?.email ?? null
+      return paymentService.refundOrder(context.shop.id, id, { ...refund, author }, db)
+    }),
 }

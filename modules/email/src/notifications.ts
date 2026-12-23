@@ -390,7 +390,11 @@ async function notificationsFor(conn: Conn, event: OrderEvent, order: OrderView)
       // Manual methods were confirmed when placed; now the money is in and the order is being prepared
       return manual ? ['payment_received'] : ['order_confirmation', 'staff_order']
     case 'order.fulfilled':
+    case 'order.partially_fulfilled':
+      // Every shipment tells the customer it is on its way (with its tracking)
       return ['shipping_confirmation']
+    case 'order.returned':
+      return []
     case 'order.delivered':
       return ['order_delivered']
     case 'order.refunded':
@@ -697,6 +701,9 @@ function sampleOrder(shop: Shop): OrderView {
     unitPriceCents,
     quantity,
     discountCents: 0,
+    fulfilledQuantity: 0,
+    cancelledQuantity: 0,
+    refundedQuantity: 0,
   })
   return {
     id: 'sample',
@@ -727,6 +734,10 @@ function sampleOrder(shop: Shop): OrderView {
     paymentInstructions: null,
     note: null,
     customFields: {},
+    tags: [],
+    riskLevel: null,
+    riskReasons: [],
+    cod: false,
     createdAt: now,
     updatedAt: now,
     items: [item('Classic T-shirt', 'M / Black', 2400, 2), item('Canvas tote bag', null, 2000, 1)],
@@ -750,6 +761,8 @@ function sampleOrder(shop: Shop): OrderView {
         trackingNumber: '1Z999AA10123456784',
         trackingUrl: null,
         deliveredAt: null,
+        returnedAt: null,
+        lines: [],
         createdAt: now,
       },
     ],

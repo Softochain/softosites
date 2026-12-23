@@ -7,6 +7,7 @@ import {
   CodeIcon,
   CreditCardIcon,
   DownloadIcon,
+  FileTextIcon,
   GlobeIcon,
   LanguagesIcon,
   HardDriveIcon,
@@ -74,6 +75,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
     items: [
       { href: '/admin', label: 'Home', icon: HouseIcon, exact: true },
       { href: '/admin/orders', label: 'Orders', icon: ShoppingCartIcon, feature: 'ecommerce' },
+      { href: '/admin/draft-orders', label: 'Drafts', icon: FileTextIcon, feature: 'ecommerce' },
       { href: '/admin/products', label: 'Products', icon: PackageIcon, feature: 'ecommerce' },
       { href: '/admin/collections', label: 'Collections', icon: LayersIcon, feature: 'ecommerce' },
       { href: '/admin/customers', label: 'Customers', icon: UsersIcon, feature: 'ecommerce' },

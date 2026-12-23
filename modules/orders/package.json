@@ -29,10 +29,12 @@
     "@shopnex/webhooks": "workspace:*",
     "drizzle-orm": "catalog:",
     "drizzle-zod": "^0.8.3",
+    "pdfkit": "^0.17.2",
     "zod": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
+    "@types/pdfkit": "^0.17.7",
     "tsx": "^4.23.15"
   }
 }

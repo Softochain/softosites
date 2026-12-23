@@ -324,7 +324,7 @@ export async function cancelOrder(shopId: string, orderId: string, input: Cancel
 }
 
 /** orderService.refund (part of what the order took), then sends it to the payments app when paid through one */
-export async function refundOrder(shopId: string, orderId: string, input: { amountCents: number }, conn: Conn) {
+export async function refundOrder(shopId: string, orderId: string, input: orderService.RefundInput, conn: Conn) {
   const order = await orderService.refund(shopId, orderId, input, conn)
   await startRefunds(shopId, orderId, conn).catch((error: unknown) => {
     log.error({ err: error, orderId }, 'refunds failed')

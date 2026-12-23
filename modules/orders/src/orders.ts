@@ -13,10 +13,19 @@ import { checkDiscount, redeemDiscount } from './discount-redemptions'
 import { formatMoney } from '@shopnex/storefront-sdk/money'
 import { emit } from '@shopnex/webhooks'
 import { OrderError } from './orders.errors'
-import { orderCreditRefunded, orderEvent, orderFullyRefunded } from './orders.hooks'
+import { inventoryLow, orderCreditRefunded, orderEvent, orderFullyRefunded } from './orders.hooks'
 import { shops } from '@shopnex/core/schema'
+import { productVariants } from '@shopnex/catalog/schema'
 import {
   type CancelReason,
+  type OrderEventKind,
+  type OrderEventData,
+  type OrderItem,
+  type OrderLineQuantity,
+  orderEvents,
+  orderRefunds,
+  type RefundLine,
+  type RiskLevel,
   type FinancialStatus,
   fulfillments as fulfillmentsTable,
   GIFT_CARD_GATEWAY,
@@ -26,6 +35,7 @@ import {
   orders,
   orderShippingLines,
   orderTransactions,
+  orderReturns,
   type PickupPoint,
 } from './orders.schema'
 import { customers } from '@shopnex/customers/schema'
@@ -62,6 +72,10 @@ export type CreateOrderInput = {
   customFields?: CustomFieldUpdates
   // The channel the order is placed on (checkout passes the cart's); orders made by staff go to the Online Store
   channelId?: string
+  /** SoftoChain: cash on delivery (the courier collects the money) */
+  cod?: boolean
+  /** SoftoChain: staff labels */
+  tags?: string[]
 }
 
 export type ImportedOrderInput = {
@@ -107,6 +121,10 @@ export type ListOrdersInput = {
   /** true: only cancelled; false: only open (not cancelled) */
   cancelled?: boolean
   search?: string
+  /** SoftoChain: orders carrying this tag */
+  tag?: string
+  riskLevel?: RiskLevel
+  cod?: boolean
 }
 
 // Shipping is free once the subtotal reaches the rate's threshold
@@ -130,6 +148,9 @@ export async function list(shopId: string, opts: ListOrdersInput, conn: Conn) {
   if (opts.cancelled !== undefined) {
     filters.push(opts.cancelled ? isNotNull(orders.cancelledAt) : isNull(orders.cancelledAt))
   }
+  if (opts.tag) filters.push(sql`${orders.tags} @> array[${opts.tag}]::text[]`)
+  if (opts.riskLevel) filters.push(eq(orders.riskLevel, opts.riskLevel))
+  if (opts.cod !== undefined) filters.push(eq(orders.cod, opts.cod))
   if (opts.search) {
     const pattern = `%${opts.search.replace(/[\\%_]/g, '\\$&')}%`
     const number = /^#?(\d{1,9})$/.exec(opts.search.trim())?.[1]
@@ -168,7 +189,7 @@ export async function getById(shopId: string, id: string, conn: Conn) {
     .from(orders)
     .where(and(eq(orders.shopId, shopId), eq(orders.id, id)))
   if (!order) return null
-  const [items, shippingLines, transactions, fulfillments, customer] = await all(conn, [
+  const [items, shippingLines, transactions, fulfillments, customer, events, refunds, returns] = await all(conn, [
     () => conn.select().from(orderItems).where(eq(orderItems.orderId, id)),
     () => conn.select().from(orderShippingLines).where(eq(orderShippingLines.orderId, id)),
     () =>
@@ -184,9 +205,12 @@ export async function getById(shopId: string, id: string, conn: Conn) {
         .where(eq(fulfillmentsTable.orderId, id))
         .orderBy(fulfillmentsTable.createdAt),
     () => (order.customerId ? customerService.getById(shopId, order.customerId, conn) : Promise.resolve(null)),
+    () => conn.select().from(orderEvents).where(eq(orderEvents.orderId, id)).orderBy(orderEvents.createdAt),
+    () => conn.select().from(orderRefunds).where(eq(orderRefunds.orderId, id)).orderBy(orderRefunds.createdAt),
+    () => conn.select().from(orderReturns).where(eq(orderReturns.orderId, id)).orderBy(orderReturns.createdAt),
   ])
 
-  return { ...order, items, shippingLines, transactions, fulfillments, customer }
+  return { ...order, items, shippingLines, transactions, fulfillments, customer, events, refunds, returns }
 }
 
 export async function removeMany(shopId: string, ids: string[], conn: Conn) {
@@ -279,6 +303,7 @@ export async function importHistoricalMany(shopId: string, inputs: ImportedOrder
           unitPriceCents: item.unitPriceCents,
           quantity: item.quantity,
           discountCents: item.discountCents,
+          fulfilledQuantity: input.fulfillmentStatus === 'fulfilled' ? item.quantity : 0,
         })),
       )
       if (input.shippingTitle && input.shippingCents > 0) {
@@ -386,6 +411,7 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
           0
         throw new OrderError('OUT_OF_STOCK', `Not enough stock for variant ${variantId}`, { variantId, available })
       }
+      await checkLowStock(tx, shopId, variantId, quantity)
     }
 
     // Next order number, taken under the shop row's lock (concurrent checkouts get consecutive numbers).
@@ -445,6 +471,8 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
         paymentInstructions: input.payment?.instructions ?? null,
         note: input.note ?? null,
         customFields: await customFieldService.merge(shopId, 'order', input.customFields ?? {}, {}, tx),
+        cod: input.cod ?? false,
+        tags: normalizeTags(input.tags ?? []),
       })
       .returning()
     const items = await tx
@@ -472,7 +500,7 @@ export async function create(shopId: string, input: CreateOrderInput, conn: Conn
 }
 
 // Locks the order row for a state change. Throws NOT_FOUND when it isn't in this shop.
-async function lockOrder(tx: Conn, shopId: string, id: string) {
+export async function lockOrder(tx: Conn, shopId: string, id: string) {
   const [order] = await tx
     .select()
     .from(orders)
@@ -482,13 +510,115 @@ async function lockOrder(tx: Conn, shopId: string, id: string) {
   return order
 }
 
-const touch = (tx: Conn, id: string, patch: Partial<typeof orders.$inferInsert>) =>
+export const touch = (tx: Conn, id: string, patch: Partial<typeof orders.$inferInsert>) =>
   tx
     .update(orders)
     .set({ ...patch, updatedAt: new Date() })
     .where(eq(orders.id, id))
     .returning()
     .then((rows) => rows[0]!)
+
+/** SoftoChain: adds a line to the order's timeline (inside the transaction that made the change) */
+export async function logEvent(
+  tx: Conn,
+  orderId: string,
+  kind: OrderEventKind,
+  message: string,
+  data: Record<string, unknown> = {},
+  author: string | null = null,
+) {
+  // Stored as JSON: dates and the like arrive back as strings
+  const json = JSON.parse(JSON.stringify(data)) as OrderEventData
+  await tx.insert(orderEvents).values({ orderId, kind, message, data: json, author })
+}
+
+/** Tags are trimmed, de-duplicated case-insensitively and kept short */
+export function normalizeTags(tags: string[]) {
+  const seen = new Map<string, string>()
+  for (const raw of tags) {
+    const tag = raw.trim().replace(/\s+/g, ' ').slice(0, 40)
+    if (tag && !seen.has(tag.toLowerCase())) seen.set(tag.toLowerCase(), tag)
+  }
+  return [...seen.values()].slice(0, 50)
+}
+
+/** How many units of a line can still ship: ordered, minus shipped, minus refunded before shipping */
+export const fulfillable = (item: Pick<OrderItem, 'quantity' | 'fulfilledQuantity' | 'cancelledQuantity'>) =>
+  Math.max(0, item.quantity - item.fulfilledQuantity - item.cancelledQuantity)
+
+/** Shopify displayFulfillmentStatus from the lines: nothing shipped, some shipped with more to go, or all of it */
+export function fulfillmentStatusOf(items: Pick<OrderItem, 'quantity' | 'fulfilledQuantity' | 'cancelledQuantity'>[]) {
+  if (!items.some((i) => i.fulfilledQuantity > 0)) return 'unfulfilled' as const
+  return items.some((i) => fulfillable(i) > 0) ? ('partially_fulfilled' as const) : ('fulfilled' as const)
+}
+
+/** Adds up repeated lines and checks each names a line of the order with a whole quantity above zero */
+export function mergeLines(lines: OrderLineQuantity[], items: OrderItem[]) {
+  const merged = new Map<string, number>()
+  for (const l of lines) {
+    if (!Number.isInteger(l.quantity) || l.quantity < 1) {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'Each line needs a quantity of at least 1')
+    }
+    if (!items.some((i) => i.id === l.orderItemId)) {
+      throw new OrderError('ORDER_NOT_FOUND', `Line ${l.orderItemId} is not on this order`)
+    }
+    merged.set(l.orderItemId, (merged.get(l.orderItemId) ?? 0) + l.quantity)
+  }
+  return [...merged].map(([orderItemId, quantity]) => ({ orderItemId, quantity, item: items.find((i) => i.id === orderItemId)! }))
+}
+
+function parseMetadata(raw: string | null | undefined): Record<string, unknown> {
+  if (!raw) return {}
+  try {
+    const v: unknown = JSON.parse(raw)
+    return v && typeof v === 'object' ? (v as Record<string, unknown>) : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The shop's low-stock threshold (shop metadata `lowStockThreshold`, default 5) */
+export async function lowStockThreshold(tx: Conn, shopId: string) {
+  const [shop] = await tx.select({ metadata: shops.metadata }).from(shops).where(eq(shops.id, shopId))
+  const raw = parseMetadata(shop?.metadata).lowStockThreshold
+  const value = typeof raw === 'number' || typeof raw === 'string' ? Number(raw) : NaN
+  return raw !== '' && Number.isInteger(value) && value >= 0 ? value : 5
+}
+
+/**
+ * SoftoChain: after an order took `taken` units of a variant, alerts when its stock crossed the shop's threshold (above before,
+ * at or below now). Untracked variants never alert.
+ */
+export async function checkLowStock(tx: Conn, shopId: string, variantId: string, taken: number) {
+  const [v] = await tx
+    .select({
+      id: productVariants.id,
+      productId: productVariants.productId,
+      sku: productVariants.sku,
+      inventoryQuantity: productVariants.inventoryQuantity,
+    })
+    .from(productVariants)
+    .where(and(eq(productVariants.shopId, shopId), eq(productVariants.id, variantId)))
+  if (!v || v.inventoryQuantity == null) return
+  const threshold = await lowStockThreshold(tx, shopId)
+  if (v.inventoryQuantity > threshold || v.inventoryQuantity + taken <= threshold) return
+  const alert = {
+    shopId,
+    variantId: v.id,
+    productId: v.productId,
+    sku: v.sku,
+    inventoryQuantity: v.inventoryQuantity,
+    threshold,
+  }
+  await inventoryLow.run(tx, alert)
+  await emit(tx, shopId, 'inventory.low_stock', () => ({
+    variantId: alert.variantId,
+    productId: alert.productId,
+    sku: alert.sku,
+    inventoryQuantity: alert.inventoryQuantity,
+    threshold,
+  }))
+}
 
 // Sets the order's custom field values (null clears one); throws ORDER_NOT_FOUND
 export async function setCustomFields(shopId: string, id: string, updates: CustomFieldUpdates, conn: Conn) {
@@ -528,56 +658,168 @@ export async function markAsPaid(shopId: string, id: string, conn: Conn) {
       currency: order.currency,
     })
     const updated = await touch(tx, id, { financialStatus: 'paid' })
+    await logEvent(tx, id, 'paid', 'Marked as paid', { amountCents: order.totalCents - (paid?.cents ?? 0) })
     await emit(tx, shopId, 'order.paid', () => getById(shopId, id, tx))
     await orderEvent.run(tx, { shopId, event: 'order.paid', load: () => getById(shopId, id, tx) })
     return updated
   })
 }
 
-export type FulfillInput = { trackingCompany?: string; trackingNumber?: string; trackingUrl?: string }
+export type FulfillInput = {
+  trackingCompany?: string
+  trackingNumber?: string
+  trackingUrl?: string
+  /** SoftoChain: the lines and quantities in this shipment; omitted: everything still to ship */
+  lines?: OrderLineQuantity[]
+}
 
-// Ships every item (partial fulfillment comes later). Allowed before payment, as in Shopify.
-export async function fulfill(shopId: string, id: string, conn: Conn, tracking: FulfillInput = {}) {
+/**
+ * Ships some or all of what is left to ship, as one fulfillment with its own tracking (Shopify partial fulfillment). Allowed
+ * before payment, as in Shopify. Fires order.partially_fulfilled while lines remain, order.fulfilled when the last ships.
+ */
+export async function fulfill(shopId: string, id: string, conn: Conn, input: FulfillInput = {}) {
   return conn.transaction(async (tx) => {
     const order = await lockOrder(tx, shopId, id)
     if (order.cancelledAt) throw new OrderError('ORDER_CANCELLED', 'Order is cancelled')
     if (order.fulfillmentStatus === 'fulfilled') {
       throw new OrderError('INVALID_STATUS_TRANSITION', 'Order is already fulfilled')
     }
-    await tx.insert(fulfillmentsTable).values({
-      orderId: id,
-      trackingCompany: tracking.trackingCompany || null,
-      trackingNumber: tracking.trackingNumber || null,
-      trackingUrl: tracking.trackingUrl || null,
-    })
-    const updated = await touch(tx, id, { fulfillmentStatus: 'fulfilled' })
-    await emit(tx, shopId, 'order.fulfilled', () => getById(shopId, id, tx))
-    await orderEvent.run(tx, { shopId, event: 'order.fulfilled', load: () => getById(shopId, id, tx) })
+    const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id))
+    const wanted = input.lines?.length
+      ? mergeLines(input.lines, items)
+      : items.filter((i) => fulfillable(i) > 0).map((item) => ({ orderItemId: item.id, quantity: fulfillable(item), item }))
+    // An order without item rows (some imports) still ships as a whole
+    if (!wanted.length && items.length) {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'Nothing is left to ship on this order')
+    }
+    for (const w of wanted) {
+      if (w.quantity > fulfillable(w.item)) {
+        throw new OrderError(
+          'INVALID_STATUS_TRANSITION',
+          `Only ${fulfillable(w.item)} of "${w.item.title}" can still ship`,
+          { orderItemId: w.orderItemId, fulfillable: fulfillable(w.item) },
+        )
+      }
+      w.item.fulfilledQuantity += w.quantity
+      await tx
+        .update(orderItems)
+        .set({ fulfilledQuantity: w.item.fulfilledQuantity })
+        .where(eq(orderItems.id, w.orderItemId))
+    }
+    const lines = wanted.map(({ orderItemId, quantity }) => ({ orderItemId, quantity }))
+    const [shipment] = await tx
+      .insert(fulfillmentsTable)
+      .values({
+        orderId: id,
+        trackingCompany: input.trackingCompany || null,
+        trackingNumber: input.trackingNumber || null,
+        trackingUrl: input.trackingUrl || null,
+        lines,
+      })
+      .returning()
+    const status = items.length ? fulfillmentStatusOf(items) : 'fulfilled'
+    const updated = await touch(tx, id, { fulfillmentStatus: status })
+    const units = lines.reduce((n, l) => n + l.quantity, 0)
+    await logEvent(
+      tx,
+      id,
+      'fulfilled',
+      `Shipped ${units} item${units === 1 ? '' : 's'}${input.trackingNumber ? ` (tracking ${input.trackingNumber})` : ''}`,
+      { fulfillmentId: shipment!.id, lines, trackingCompany: input.trackingCompany || null },
+    )
+    const event = status === 'fulfilled' ? 'order.fulfilled' : 'order.partially_fulfilled'
+    await emit(tx, shopId, event, () => getById(shopId, id, tx))
+    await orderEvent.run(tx, { shopId, event, load: () => getById(shopId, id, tx) })
+    return updated
+  })
+}
+
+/** The shipment a courier update is about: the one named, or the latest still on its way */
+async function shipmentFor(tx: Conn, orderId: string, fulfillmentId?: string) {
+  const rows = await tx
+    .select()
+    .from(fulfillmentsTable)
+    .where(and(eq(fulfillmentsTable.orderId, orderId), eq(fulfillmentsTable.status, 'success')))
+    .orderBy(desc(fulfillmentsTable.createdAt))
+  const shipment = fulfillmentId ? rows.find((f) => f.id === fulfillmentId) : (rows.find((f) => !f.returnedAt) ?? rows[0])
+  if (!shipment) {
+    throw new OrderError(
+      fulfillmentId ? 'ORDER_NOT_FOUND' : 'INVALID_STATUS_TRANSITION',
+      fulfillmentId ? 'Shipment not found on this order' : 'Ship the order first',
+    )
+  }
+  return shipment
+}
+
+/**
+ * The parcel reached the customer (staff mark it, or a courier app reports it). Sets the delivery time on the named
+ * fulfillment (default: the latest) and sends the "delivered" email. Marking it again changes nothing.
+ */
+export async function markDelivered(shopId: string, id: string, conn: Conn, input: { fulfillmentId?: string } = {}) {
+  return conn.transaction(async (tx) => {
+    const order = await lockOrder(tx, shopId, id)
+    if (order.cancelledAt) throw new OrderError('ORDER_CANCELLED', 'Order is cancelled')
+    if (order.fulfillmentStatus === 'unfulfilled' && !input.fulfillmentId) {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'Ship the order before marking it delivered')
+    }
+    const latest = await shipmentFor(tx, id, input.fulfillmentId)
+    if (latest.returnedAt) throw new OrderError('INVALID_STATUS_TRANSITION', 'That shipment came back undelivered')
+    if (latest.deliveredAt) return order
+    await tx.update(fulfillmentsTable).set({ deliveredAt: new Date() }).where(eq(fulfillmentsTable.id, latest.id))
+    const updated = await touch(tx, id, {})
+    await logEvent(tx, id, 'delivered', 'Delivered to the customer', { fulfillmentId: latest.id })
+    await emit(tx, shopId, 'order.delivered', () => getById(shopId, id, tx))
+    await orderEvent.run(tx, { shopId, event: 'order.delivered', load: () => getById(shopId, id, tx) })
     return updated
   })
 }
 
 /**
- * The parcel reached the customer (staff mark it, or a courier app reports it). Sets the delivery time on the latest
- * fulfillment and sends the "delivered" email. Marking it again changes nothing.
+ * SoftoChain: the courier brought a shipment back undelivered (return to origin, common with cash on delivery). Its lines count
+ * as unshipped again (they can be shipped again, or the order cancelled), and go back into stock when `restock`.
  */
-export async function markDelivered(shopId: string, id: string, conn: Conn) {
+export async function markReturned(
+  shopId: string,
+  id: string,
+  conn: Conn,
+  input: { fulfillmentId?: string; restock?: boolean; reason?: string } = {},
+) {
   return conn.transaction(async (tx) => {
     const order = await lockOrder(tx, shopId, id)
     if (order.cancelledAt) throw new OrderError('ORDER_CANCELLED', 'Order is cancelled')
-    if (order.fulfillmentStatus !== 'fulfilled') {
-      throw new OrderError('INVALID_STATUS_TRANSITION', 'Ship the order before marking it delivered')
+    if (order.fulfillmentStatus === 'unfulfilled' && !input.fulfillmentId) {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'Nothing has shipped on this order')
     }
-    const [latest] = await tx
-      .select()
-      .from(fulfillmentsTable)
-      .where(eq(fulfillmentsTable.orderId, id))
-      .orderBy(desc(fulfillmentsTable.createdAt))
-      .limit(1)
-    if (!latest || latest.deliveredAt) return order
-    await tx.update(fulfillmentsTable).set({ deliveredAt: new Date() }).where(eq(fulfillmentsTable.id, latest.id))
-    const updated = await touch(tx, id, {})
-    await orderEvent.run(tx, { shopId, event: 'order.delivered', load: () => getById(shopId, id, tx) })
+    const shipment = await shipmentFor(tx, id, input.fulfillmentId)
+    if (shipment.returnedAt) return order
+    if (shipment.deliveredAt) {
+      throw new OrderError('INVALID_STATUS_TRANSITION', 'That shipment was delivered: create a return instead')
+    }
+    const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id))
+    // Shipments from before partial fulfilment carried everything
+    const lines = shipment.lines.length
+      ? shipment.lines
+      : items.map((i) => ({ orderItemId: i.id, quantity: i.fulfilledQuantity }))
+    const restock = input.restock ?? true
+    for (const line of lines) {
+      const item = items.find((i) => i.id === line.orderItemId)
+      if (!item || line.quantity < 1) continue
+      const back = Math.min(line.quantity, item.fulfilledQuantity)
+      item.fulfilledQuantity -= back
+      await tx.update(orderItems).set({ fulfilledQuantity: item.fulfilledQuantity }).where(eq(orderItems.id, item.id))
+      if (restock && item.variantId && back > 0) await variantService.restock(shopId, item.variantId, back, tx)
+    }
+    await tx.update(fulfillmentsTable).set({ returnedAt: new Date() }).where(eq(fulfillmentsTable.id, shipment.id))
+    const updated = await touch(tx, id, { fulfillmentStatus: fulfillmentStatusOf(items) })
+    await logEvent(
+      tx,
+      id,
+      'returned',
+      `Courier returned the shipment undelivered${input.reason ? `: ${input.reason}` : ''}${restock ? ' (restocked)' : ''}`,
+      { fulfillmentId: shipment.id, lines, restock },
+    )
+    await emit(tx, shopId, 'order.returned', () => getById(shopId, id, tx))
+    await orderEvent.run(tx, { shopId, event: 'order.returned', load: () => getById(shopId, id, tx) })
     return updated
   })
 }
@@ -592,22 +834,28 @@ export type CancelInput = {
 // Shopify-style cancel: unpaid → voided; paid → refunded (manual methods: money goes back outside ShopNex,
 // recorded as a refund transaction). Paid through a payments app: the refund transaction stays pending and the
 // order paid until the app confirms it (@shopnex/payments sends it a refund session).
-// Fulfilled orders can't be cancelled (returns come later).
+// SoftoChain rule: an order with shipped items can't be cancelled (refund the unshipped items, or create a return); once a
+// courier brings everything back (markReturned) it can be.
 export async function cancel(shopId: string, id: string, input: CancelInput, conn: Conn) {
   return conn.transaction(async (tx) => {
     const order = await lockOrder(tx, shopId, id)
     if (order.cancelledAt) throw new OrderError('ORDER_CANCELLED', 'Order is already cancelled')
-    if (order.fulfillmentStatus !== 'unfulfilled') {
-      throw new OrderError('INVALID_STATUS_TRANSITION', "Fulfilled orders can't be cancelled")
+    const lineItems = await tx.select().from(orderItems).where(eq(orderItems.orderId, id))
+    if (order.fulfillmentStatus !== 'unfulfilled' || lineItems.some((i) => i.fulfilledQuantity > 0)) {
+      throw new OrderError(
+        'INVALID_STATUS_TRANSITION',
+        "Fulfilled orders can't be cancelled: refund the unshipped items or create a return",
+      )
     }
     // Unpaid, or paid in part with a gift card only: the buyer never came back to pay the rest
     if (input.onlyIfUnpaid && order.financialStatus !== 'pending' && order.financialStatus !== 'partially_paid') {
       throw new OrderError('INVALID_STATUS_TRANSITION', 'The order is no longer unpaid')
     }
     if (input.restock) {
-      const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id))
-      for (const item of items) {
-        if (item.variantId) await variantService.restock(shopId, item.variantId, item.quantity, tx)
+      for (const item of lineItems) {
+        // Units refunded before shipping were restocked (or not) when they were refunded
+        const units = item.quantity - item.cancelledQuantity
+        if (item.variantId && units > 0) await variantService.restock(shopId, item.variantId, units, tx)
       }
     }
     let financialStatus = order.financialStatus
@@ -627,6 +875,10 @@ export async function cancel(shopId: string, id: string, input: CancelInput, con
       financialStatus = 'voided'
     }
     const updated = await touch(tx, id, { cancelledAt: new Date(), cancelReason: input.reason, financialStatus })
+    await logEvent(tx, id, 'cancelled', `Cancelled (${input.reason})${input.restock ? ', items restocked' : ''}`, {
+      reason: input.reason,
+      restock: input.restock,
+    })
     await emit(tx, shopId, 'order.cancelled', () => getById(shopId, id, tx))
     await orderEvent.run(tx, { shopId, event: 'order.cancelled', load: () => getById(shopId, id, tx) })
     return updated
@@ -695,7 +947,7 @@ async function splitRefund(tx: Conn, orderId: string, amountCents: number) {
 
 // Records the refund of `amountCents`: the card's part is settled at once (and credited back to the card), the rest follows the
 // order's payment method. Returns whether everything is settled, or a part waits for a payments app.
-async function recordRefund(
+export async function recordRefund(
   tx: Conn,
   shopId: string,
   order: typeof orders.$inferSelect,
@@ -756,31 +1008,125 @@ export async function moneyOf(tx: Conn, orderId: string) {
   return { taken, refunded, refunding, left: Math.max(0, taken - refunded - refunding) }
 }
 
+export type RefundInput = {
+  /** What goes back, in cents. Omitted with `lines`: the lines' value (their price after discounts, with tax), capped at what is left */
+  amountCents?: number
+  /** SoftoChain: the items given back, and whether each goes back into stock */
+  lines?: RefundLine[]
+  note?: string
+  author?: string | null
+  /** Internal (returns): the units came back after shipping, so none of the line's unshipped units are cancelled */
+  shipped?: boolean
+}
+
 /**
- * Gives back part of what an order took, and leaves the order as it is (stock and fulfilment are not touched).
- * Manual payment methods: recorded as refunded at once, staff send the money back themselves. Paid through a payments
- * app: a pending refund is booked and the order changes only when the app confirms (@shopnex/payments sends it).
+ * SoftoChain: what refunding `quantity` of each line is worth: its share of the line's price after discounts, plus its tax when
+ * taxes are added on top (at the order's tax rate; without tax lines, the order's tax spread over what it charged).
  */
-export async function refund(shopId: string, id: string, input: { amountCents: number }, conn: Conn) {
-  if (!Number.isInteger(input.amountCents) || input.amountCents <= 0) {
+export function refundValue(
+  order: Pick<typeof orders.$inferSelect, 'taxesIncluded' | 'taxCents' | 'totalCents'> & {
+    taxLines?: { ratePercent: number }[]
+  },
+  items: Pick<OrderItem, 'id' | 'unitPriceCents' | 'quantity' | 'discountCents'>[],
+  lines: OrderLineQuantity[],
+) {
+  // The rate itself: spreading the tax over the total would dilute it with untaxed shipping
+  const ratePercent = (order.taxLines ?? []).reduce((n, t) => n + t.ratePercent, 0)
+  const taxFactor =
+    order.taxesIncluded || order.taxCents <= 0 || order.totalCents <= order.taxCents
+      ? 1
+      : ratePercent > 0
+        ? 1 + ratePercent / 100
+        : 1 + order.taxCents / (order.totalCents - order.taxCents)
+  let cents = 0
+  for (const line of lines) {
+    const item = items.find((i) => i.id === line.orderItemId)
+    if (!item || item.quantity <= 0) continue
+    const net = item.unitPriceCents * item.quantity - item.discountCents
+    cents += (net * line.quantity) / item.quantity
+  }
+  return Math.round(cents * taxFactor)
+}
+
+/**
+ * Gives back money and/or items. Items: each refunded unit leaves the order (unshipped units first: they will never ship) and goes
+ * back into stock when its line says `restock`. Money: manual payment methods are recorded as refunded at once (staff send it back
+ * themselves); paid through a payments app, a pending refund is booked and the order's payment status changes when the app
+ * confirms (@shopnex/payments sends it). An unpaid order (cash on delivery) can refund items for 0.
+ */
+export async function refund(shopId: string, id: string, input: RefundInput, conn: Conn) {
+  const hasLines = !!input.lines?.length
+  if (
+    input.amountCents !== undefined &&
+    (!Number.isInteger(input.amountCents) || input.amountCents < 0 || (!hasLines && input.amountCents === 0))
+  ) {
+    throw new OrderError('INVALID_REFUND', 'Refund an amount above zero, in whole cents')
+  }
+  if (!hasLines && input.amountCents === undefined) {
     throw new OrderError('INVALID_REFUND', 'Refund an amount above zero, in whole cents')
   }
   return conn.transaction(async (tx) => {
     const order = await lockOrder(tx, shopId, id)
     const money = await moneyOf(tx, id)
-    if (money.left <= 0) throw new OrderError('INVALID_REFUND', 'Nothing is left to refund on this order')
-    if (input.amountCents > money.left) {
+    const items = await tx.select().from(orderItems).where(eq(orderItems.orderId, id))
+    const wanted = hasLines ? mergeLines(input.lines!, items) : []
+    for (const w of wanted) {
+      const left = w.item.quantity - w.item.refundedQuantity
+      if (w.quantity > left) {
+        throw new OrderError('INVALID_REFUND', `Only ${left} of "${w.item.title}" can still be refunded`, {
+          orderItemId: w.orderItemId,
+          refundable: left,
+        })
+      }
+    }
+    const amountCents = input.amountCents ?? Math.min(refundValue(order, items, wanted), money.left)
+    if (amountCents > 0 && money.left <= 0) throw new OrderError('INVALID_REFUND', 'Nothing is left to refund on this order')
+    if (amountCents > money.left) {
       throw new OrderError(
         'INVALID_REFUND',
         `At most ${formatMoney({ amountMinor: money.left, currencyCode: order.currency })} can be refunded`,
       )
     }
-    if (!(await recordRefund(tx, shopId, order, input.amountCents))) return order
-    const updated = await touch(tx, id, {
-      financialStatus: money.refunded + input.amountCents >= money.taken ? 'refunded' : 'partially_refunded',
-    })
+    if (!hasLines && amountCents <= 0) throw new OrderError('INVALID_REFUND', 'Nothing is left to refund on this order')
+
+    const lines: RefundLine[] = []
+    for (const w of wanted) {
+      const restock = input.lines!.some((l) => l.orderItemId === w.orderItemId && l.restock)
+      const unshipped = input.shipped ? 0 : Math.min(w.quantity, fulfillable(w.item))
+      w.item.cancelledQuantity += unshipped
+      w.item.refundedQuantity += w.quantity
+      await tx
+        .update(orderItems)
+        .set({ cancelledQuantity: w.item.cancelledQuantity, refundedQuantity: w.item.refundedQuantity })
+        .where(eq(orderItems.id, w.orderItemId))
+      if (restock && w.item.variantId) await variantService.restock(shopId, w.item.variantId, w.quantity, tx)
+      lines.push({ orderItemId: w.orderItemId, quantity: w.quantity, restock })
+    }
+    await tx.insert(orderRefunds).values({ orderId: id, amountCents, lines, note: input.note?.trim() || null })
+    const settled = amountCents > 0 ? await recordRefund(tx, shopId, order, amountCents) : true
+    const patch: Partial<typeof orders.$inferInsert> = {}
+    if (amountCents > 0 && settled) {
+      patch.financialStatus = money.refunded + amountCents >= money.taken ? 'refunded' : 'partially_refunded'
+    }
+    if (hasLines && !order.cancelledAt) patch.fulfillmentStatus = fulfillmentStatusOf(items)
+    if (!hasLines && !settled) return order
+    const updated = await touch(tx, id, patch)
+    const units = lines.reduce((n, l) => n + l.quantity, 0)
+    await logEvent(
+      tx,
+      id,
+      'refunded',
+      `Refunded ${formatMoney({ amountMinor: amountCents, currencyCode: order.currency })}${
+        units ? ` for ${units} item${units === 1 ? '' : 's'}` : ''
+      }${lines.some((l) => l.restock) ? ' (restocked)' : ''}${settled ? '' : ' (waiting for the payment app)'}`,
+      { amountCents, lines, note: input.note ?? null },
+      input.author ?? null,
+    )
+    await emit(tx, shopId, 'order.refunded', () => getById(shopId, id, tx))
     // The customer hears about a refund that went through (an app's pending one: when the app confirms it)
-    await orderEvent.run(tx, { shopId, event: 'order.refunded', load: () => getById(shopId, id, tx) })
+    if (amountCents > 0 && settled) {
+      await orderEvent.run(tx, { shopId, event: 'order.refunded', load: () => getById(shopId, id, tx) })
+    }
     return updated
   })
 }

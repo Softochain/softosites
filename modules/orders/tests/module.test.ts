@@ -20,13 +20,13 @@ describe('orders manifest', () => {
       const schema = (await import(`${srcDir}${file}`)) as Record<string, unknown>
       for (const value of Object.values(schema)) if (is(value, PgTable)) exported.add(value)
     }
-    assert.equal(exported.size, 6)
+    assert.equal(exported.size, 10)
     assert.deepEqual(new Set(Object.values(ordersModule.tables)), exported)
   })
 
   test('the name is the folder, and the route groups are the ones it was mounted with; cancel and refund are not here', () => {
     assert.equal(ordersModule.name, 'orders')
-    assert.deepEqual(Object.keys(ordersModule.router).sort(), ['analytics', 'orders'])
+    assert.deepEqual(Object.keys(ordersModule.router).sort(), ['analytics', 'draftOrders', 'invoices', 'orders'])
     assert.deepEqual(Object.keys(ordersModule.router.orders), [
       'importHistorical',
       'deleteMany',
@@ -37,6 +37,18 @@ describe('orders manifest', () => {
       'markAsPaid',
       'fulfill',
       'markDelivered',
+      'markReturned',
+      'edit',
+      'setTags',
+      'addNote',
+      'setRisk',
+      'requestReturn',
+      'approveReturn',
+      'rejectReturn',
+      'receiveReturn',
+      'resolveReturn',
+      'bulkFulfill',
+      'documents',
     ])
   })
 })

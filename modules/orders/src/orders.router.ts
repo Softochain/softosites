@@ -5,18 +5,36 @@ import { z } from 'zod'
 import { createProcedures, pagination } from '@shopnex/rpc'
 import {
   analyticsOverviewOutput,
+  documentOutput,
+  draftDetailOutput,
+  draftInput,
+  draftOutput,
+  editOrderInput,
+  orderReturnOutput,
+  resolveReturnInput,
+  returnLinesInput,
+  riskInput,
   fulfillOrderInput,
   orderCreatedOutput,
   orderDetailOutput,
   orderListItemOutput,
   orderOutput,
 } from './orders.contract'
-import { FINANCIAL_STATUSES, FULFILLMENT_STATUSES } from './orders.schema'
+import { DRAFT_ORDER_STATUSES, FINANCIAL_STATUSES, FULFILLMENT_STATUSES, RISK_LEVELS } from './orders.schema'
 import * as orderService from './orders'
 import * as orderAnalytics from './analytics'
+import * as orderOps from './order-ops'
+import * as drafts from './drafts'
+import { brandingFor, renderDocumentsPdf } from './documents'
 import { customFieldUpdates } from '@shopnex/custom-fields/contract'
 
-const { scoped } = createProcedures()
+const { scoped, pub } = createProcedures()
+
+/** Who made the change, for the timeline: the staff member's email; API tokens and apps stay anonymous */
+const authorOf = (context: object): string | null => {
+  const user = (context as { user?: { email?: string } }).user
+  return user?.email ?? null
+}
 const countOutput = z.number().int()
 
 const id = z.object({ id: z.uuid() })
@@ -104,6 +122,9 @@ export const orders = {
         cancelled: z.stringbool().or(z.boolean()).optional(),
         /** Order number (1001 / #1001), email or customer name */
         search: z.string().trim().max(200).optional(),
+        tag: z.string().trim().min(1).max(40).optional(),
+        riskLevel: z.enum(RISK_LEVELS).optional(),
+        cod: z.stringbool().or(z.boolean()).optional(),
       }),
     )
     .handler(({ input, context }) => orderService.list(context.shop.id, input, db)),
@@ -172,8 +193,224 @@ export const orders = {
   markDelivered: write
     .route({ method: 'POST', path: '/admin/orders/{id}/mark-delivered' })
     .output(orderOutput)
+    .input(id.extend({ fulfillmentId: z.uuid().optional() }))
+    .handler(({ input: { id, ...rest }, context }) => orderService.markDelivered(context.shop.id, id, db, rest)),
+
+  // Courier says the parcel came back undelivered (RTO): the shipment is undone and its items go back into stock
+  markReturned: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/mark-returned' })
+    .output(orderOutput)
+    .input(
+      id.extend({
+        fulfillmentId: z.uuid().optional(),
+        restock: z.boolean().optional(),
+        reason: z.string().trim().max(500).optional(),
+      }),
+    )
+    .handler(({ input: { id, ...rest }, context }) => orderService.markReturned(context.shop.id, id, db, rest)),
+
+  // Shopify "Edit order": add items, change quantities, replace shipping; totals are worked out again
+  edit: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/edit' })
+    .output(orderDetailOutput)
+    .input(id.extend(editOrderInput.shape))
+    .handler(async ({ input: { id, ...rest }, context }) => {
+      await orderOps.edit(context.shop.id, id, { ...rest, author: authorOf(context) }, db)
+      return (await orderService.getById(context.shop.id, id, db))!
+    }),
+
+  setTags: write
+    .route({ method: 'PUT', path: '/admin/orders/{id}/tags' })
+    .output(orderOutput)
+    .input(id.extend({ tags: z.array(z.string().max(40)).max(50) }))
+    .handler(({ input, context }) => orderOps.setTags(context.shop.id, input.id, input.tags, db, authorOf(context))),
+
+  addNote: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/notes' })
+    .output(orderDetailOutput)
+    .input(id.extend({ message: z.string().trim().min(1).max(5000) }))
+    .handler(({ input, context }) => orderOps.addNote(context.shop.id, input.id, input.message, db, authorOf(context))),
+
+  // Fraud / COD risk (the risk checker sets it; staff can override)
+  setRisk: write
+    .route({ method: 'PUT', path: '/admin/orders/{id}/risk' })
+    .output(orderOutput)
+    .input(id.extend(riskInput.shape))
+    .handler(({ input: { id, ...rest }, context }) => orderOps.setRisk(context.shop.id, id, rest, db, authorOf(context))),
+
+  requestReturn: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/returns' })
+    .output(orderReturnOutput)
+    .input(
+      id.extend({
+        lines: returnLinesInput,
+        reason: z.string().trim().max(500).optional(),
+        note: z.string().trim().max(2000).optional(),
+      }),
+    )
+    .handler(({ input: { id, ...rest }, context }) =>
+      orderOps.requestReturn(context.shop.id, id, { ...rest, author: authorOf(context) }, db),
+    ),
+
+  approveReturn: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/returns/{returnId}/approve' })
+    .output(orderReturnOutput)
+    .input(id.extend({ returnId: z.uuid() }))
+    .handler(({ input, context }) =>
+      orderOps.approveReturn(context.shop.id, input.id, input.returnId, db, authorOf(context)),
+    ),
+
+  rejectReturn: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/returns/{returnId}/reject' })
+    .output(orderReturnOutput)
+    .input(id.extend({ returnId: z.uuid(), note: z.string().trim().max(2000).optional() }))
+    .handler(({ input, context }) =>
+      orderOps.rejectReturn(context.shop.id, input.id, input.returnId, db, input.note, authorOf(context)),
+    ),
+
+  receiveReturn: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/returns/{returnId}/receive' })
+    .output(orderReturnOutput)
+    .input(id.extend({ returnId: z.uuid(), restock: z.boolean().optional() }))
+    .handler(({ input, context }) =>
+      orderOps.receiveReturn(
+        context.shop.id,
+        input.id,
+        input.returnId,
+        { restock: input.restock, author: authorOf(context) },
+        db,
+      ),
+    ),
+
+  resolveReturn: write
+    .route({ method: 'POST', path: '/admin/orders/{id}/returns/{returnId}/resolve' })
+    .output(orderReturnOutput)
+    .input(z.object({ id: z.uuid(), returnId: z.uuid(), resolution: resolveReturnInput }))
+    .handler(({ input, context }) =>
+      orderOps.resolveReturn(
+        context.shop.id,
+        input.id,
+        input.returnId,
+        { ...input.resolution, author: authorOf(context) },
+        db,
+      ),
+    ),
+
+  bulkFulfill: write
+    .route({ method: 'POST', path: '/admin/orders/bulk/fulfill' })
+    .output(z.object({ fulfilled: z.array(z.string()), failed: z.array(z.object({ id: z.string(), message: z.string() })) }))
+    .input(
+      z.object({
+        ids: z.array(z.uuid()).min(1).max(100),
+        trackingCompany: z.string().trim().max(100).optional(),
+      }),
+    )
+    .handler(({ input: { ids, ...tracking }, context }) => orderOps.fulfillMany(context.shop.id, ids, db, tracking)),
+
+  // Invoice or packing slip PDF for one or many orders (one page per order), base64 in JSON
+  documents: read
+    .route({ method: 'POST', path: '/admin/orders/documents' })
+    .output(documentOutput)
+    .input(
+      z.object({
+        kind: z.enum(['invoice', 'packing_slip']),
+        ids: z.array(z.uuid()).min(1).max(100),
+        locale: z.enum(['en', 'bn']).optional(),
+      }),
+    )
+    .handler(async ({ input, context }) => {
+      const found = await orderOps.getMany(context.shop.id, input.ids, db)
+      if (!found.length) throw new ORPCError('NOT_FOUND')
+      const branding = await brandingFor(context.shop.id, db, {
+        overrides: input.locale ? { locale: input.locale } : undefined,
+      })
+      const pdf = await renderDocumentsPdf(input.kind, found, branding)
+      const name = input.kind === 'invoice' ? 'invoice' : 'packing-slip'
+      const suffix = found.length === 1 ? `-${found[0]!.orderNumber}` : `-${found.length}-orders`
+      return {
+        filename: `${name}${suffix}.pdf`,
+        contentType: 'application/pdf' as const,
+        base64: Buffer.from(pdf).toString('base64'),
+      }
+    }),
+}
+
+const buyerInput = z.object({
+  name: z.string().trim().max(200).optional(),
+  phone: z.string().trim().max(50).optional(),
+  email: z.email().optional(),
+  shippingAddress: draftInput.shape.shippingAddress.unwrap().unwrap().optional(),
+})
+
+// Shopify "Draft orders": build an order for a customer, send them the invoice link, or complete it yourself
+export const draftOrders = {
+  list: read
+    .route({ method: 'GET', path: '/admin/draft-orders' })
+    .output(z.object({ items: z.array(draftOutput), total: z.number().int() }))
+    .input(pagination.extend({ status: z.enum(DRAFT_ORDER_STATUSES).optional() }))
+    .handler(({ input, context }) => drafts.listDrafts(context.shop.id, input, db)),
+
+  get: read
+    .route({ method: 'GET', path: '/admin/draft-orders/{id}' })
+    .output(draftDetailOutput)
     .input(id)
-    .handler(({ input, context }) => orderService.markDelivered(context.shop.id, input.id, db)),
+    .handler(({ input, context }) => drafts.getDraft(context.shop.id, input.id, db)),
+
+  create: write
+    .route({ method: 'POST', path: '/admin/draft-orders' })
+    .output(draftOutput)
+    .input(draftInput)
+    .handler(({ input, context }) => drafts.createDraft(context.shop.id, input, db)),
+
+  update: write
+    .route({ method: 'PATCH', path: '/admin/draft-orders/{id}' })
+    .output(draftOutput)
+    .input(id.extend(draftInput.partial().shape))
+    .handler(({ input: { id, ...rest }, context }) => drafts.updateDraft(context.shop.id, id, rest, db)),
+
+  delete: write
+    .route({ method: 'DELETE', path: '/admin/draft-orders/{id}' })
+    .output(z.boolean())
+    .input(id)
+    .handler(({ input, context }) => drafts.deleteDraft(context.shop.id, input.id, db)),
+
+  sendInvoice: write
+    .route({ method: 'POST', path: '/admin/draft-orders/{id}/send-invoice' })
+    .output(z.object({ draft: draftOutput, token: z.string(), path: z.string() }))
+    .input(id)
+    .handler(({ input, context }) => drafts.sendInvoice(context.shop.id, input.id, db)),
+
+  complete: write
+    .route({ method: 'POST', path: '/admin/draft-orders/{id}/complete' })
+    .output(z.object({ draft: draftOutput, order: orderCreatedOutput }))
+    .input(id.extend({ markAsPaid: z.boolean().optional() }))
+    .handler(({ input, context }) =>
+      drafts.completeDraft(context.shop.id, input.id, { markAsPaid: input.markAsPaid }, db),
+    ),
+}
+
+// Public: the invoice link a draft order sends to the buyer
+export const invoices = {
+  // What the buyer sees behind the invoice link
+  get: pub
+    .route({ method: 'GET', path: '/invoice/{token}' })
+    .output(draftDetailOutput)
+    .input(z.object({ token: z.string().max(100) }))
+    .handler(async ({ input }) => {
+      const draft = await drafts.findByToken(input.token, db)
+      if (!draft) throw new ORPCError('NOT_FOUND')
+      return draft
+    }),
+
+  // The buyer confirms the order from the invoice link (cash on delivery or manual payment)
+  confirm: pub
+    .route({ method: 'POST', path: '/invoice/{token}/confirm' })
+    .output(z.object({ orderNumber: z.number().int(), totalCents: z.number().int(), currency: z.string() }))
+    .input(z.object({ token: z.string().max(100), buyer: buyerInput.optional() }))
+    .handler(async ({ input }) => {
+      const { order } = await drafts.completeByToken(input.token, input.buyer ?? {}, db)
+      return { orderNumber: order.orderNumber, totalCents: order.totalCents, currency: order.currency }
+    }),
 }
 
 const timezone = z.string().refine(

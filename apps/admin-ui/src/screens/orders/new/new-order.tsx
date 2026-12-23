@@ -31,7 +31,7 @@ type Line = {
 }
 
 // Waits for the typing to pause, so a search isn't sent for every key
-function useDebounced(value: string, ms = 250) {
+export function useDebounced(value: string, ms = 250) {
   const [debounced, setDebounced] = useState(value)
   useEffect(() => {
     const id = setTimeout(() => setDebounced(value), ms)
@@ -258,7 +258,7 @@ export function NewOrder({ currency }: { currency: string }) {
   )
 }
 
-function ProductPicker({
+export function ProductPicker({
   onPick,
   currency,
 }: {

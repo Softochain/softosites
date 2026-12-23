@@ -40,6 +40,8 @@ export const router = {
   oauth: tagged('OAuth').router(appsModule.router.oauth),
   // The app marketplace verifies this instance's URL while connecting
   marketplace: tagged('Marketplace').router(appsModule.router.marketplace),
+  // Public: the buyer opens and confirms a draft order's invoice link
+  invoices: tagged('Invoices').router(ordersModule.router.invoices),
   admin: {
     // SoftoChain: per-shop features (ecommerce on/off); always available, whatever is switched off
     features: tagged('Admin · Features').router(softochainModule.router.features),
@@ -57,6 +59,7 @@ export const router = {
     }),
     orders: tagged('Admin · Orders').router({ ...ordersModule.router.orders, ...paymentsModule.router.orders }),
     analytics: tagged('Admin · Analytics').router(ordersModule.router.analytics),
+    draftOrders: tagged('Admin · Draft orders').router(ordersModule.router.draftOrders),
     discounts: tagged('Admin · Discounts').router(pricingModule.router.discounts),
     giftCards: tagged('Admin · Gift cards').router(giftCardsModule.router.giftCards),
     storeImport: tagged('Admin · Store import').router(storeImportModule.router.storeImport),
