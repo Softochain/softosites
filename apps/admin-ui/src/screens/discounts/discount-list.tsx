@@ -13,6 +13,7 @@ import {
   IntegerField,
   MoneyField,
   SelectField,
+  TagsField,
   TextField,
   setServerError,
   useZodForm,
@@ -37,6 +38,7 @@ import { orpc, type Outputs } from '@/lib/orpc'
 import { client } from '@/lib/orpc'
 import { ImportDiscountsDialog } from './import-discounts'
 import { ExportDiscountsDialog } from './export-discounts'
+import { ScopePicker } from './discount-scope'
 
 type Discount = Outputs['admin']['discounts']['list'][number]
 
@@ -44,6 +46,18 @@ const typeOptions: { value: DiscountType; label: string }[] = [
   { value: 'percentage', label: 'Percentage off the order' },
   { value: 'fixed_amount', label: 'Fixed amount off the order' },
   { value: 'free_shipping', label: 'Free shipping' },
+  { value: 'buy_x_get_y', label: 'Buy X get Y' },
+]
+
+const methodOptions = [
+  { value: 'code', label: 'Discount code' },
+  { value: 'automatic', label: 'Automatic (applied without a code)' },
+]
+
+const scopeOptions = [
+  { value: 'all', label: 'Everything' },
+  { value: 'products', label: 'Specific products' },
+  { value: 'collections', label: 'Specific collections' },
 ]
 
 // Shopify-style status, derived from the switch, the dates and usage
@@ -68,7 +82,7 @@ export function DiscountList({ currency }: { currency: string }) {
         const s = status(d)
         return (
           <span className="flex items-center gap-2">
-            <span className="font-mono font-medium">{d.code}</span>
+            <span className={d.code ? 'font-mono font-medium' : 'font-medium'}>{d.code ?? d.title}</span>
             <Badge variant={s.variant}>{s.label}</Badge>
           </span>
         )
@@ -79,7 +93,10 @@ export function DiscountList({ currency }: { currency: string }) {
       header: 'Discount',
       cell: ({ row: { original: d } }) =>
         [
+          d.method === 'automatic' && 'automatic',
           describeDiscount(d, money),
+          d.appliesTo !== 'all' && `on ${d.appliesTo}`,
+          d.minQuantity != null && `from ${d.minQuantity} items`,
           d.minSubtotalCents != null && `orders from ${money(d.minSubtotalCents)}`,
           d.oncePerCustomer && 'once per customer',
           d.endsAt && `until ${formatDate(d.endsAt)}`,
@@ -137,13 +154,27 @@ export function DiscountList({ currency }: { currency: string }) {
   )
 }
 
+const emptyBuyXGetY = { buyQuantity: 1, getQuantity: 1, getPercent: 100 }
+
 const empty = {
-  code: '',
+  code: '' as string | null,
+  method: 'code' as 'code' | 'automatic',
+  title: '',
   type: 'percentage' as DiscountType,
   value: 10,
+  appliesTo: 'all' as 'all' | 'products' | 'collections',
+  productIds: [] as string[],
+  collectionIds: [] as string[],
   minSubtotalCents: null,
+  minQuantity: null,
+  buyXGetY: null as typeof emptyBuyXGetY | null,
+  countryCodes: [] as string[],
   usageLimit: null,
+  usageLimitPerCustomer: null,
   oncePerCustomer: false,
+  combinesWithProduct: false,
+  combinesWithOrder: false,
+  combinesWithShipping: true,
   active: true,
   startsAt: null,
   endsAt: null,
@@ -159,11 +190,23 @@ function DiscountDialog({ discount, currency }: { discount?: Discount; currency:
     discount
       ? {
           code: discount.code,
+          method: discount.method,
+          title: discount.title,
           type: discount.type,
           value: discount.value,
+          appliesTo: discount.appliesTo,
+          productIds: discount.productIds,
+          collectionIds: discount.collectionIds,
           minSubtotalCents: discount.minSubtotalCents,
+          minQuantity: discount.minQuantity,
+          buyXGetY: discount.buyXGetY,
+          countryCodes: discount.countryCodes,
           usageLimit: discount.usageLimit,
+          usageLimitPerCustomer: discount.usageLimitPerCustomer,
           oncePerCustomer: discount.oncePerCustomer,
+          combinesWithProduct: discount.combinesWithProduct,
+          combinesWithOrder: discount.combinesWithOrder,
+          combinesWithShipping: discount.combinesWithShipping,
           active: discount.active,
           startsAt: discount.startsAt,
           endsAt: discount.endsAt,
@@ -177,11 +220,14 @@ function DiscountDialog({ discount, currency }: { discount?: Discount; currency:
 
   // The value means something else for each type: start over when the type changes
   const type = form.watch('type')
+  const method = form.watch('method')
+  const appliesTo = form.watch('appliesTo')
   const previousType = useRef(type)
   useEffect(() => {
     if (previousType.current === type) return
     previousType.current = type
-    form.setValue('value', type === 'free_shipping' ? 0 : (undefined as unknown as number))
+    form.setValue('value', type === 'free_shipping' || type === 'buy_x_get_y' ? 0 : (undefined as unknown as number))
+    form.setValue('buyXGetY', type === 'buy_x_get_y' ? emptyBuyXGetY : null)
   }, [type, form])
 
   const onSubmit = form.handleSubmit(async (values) => {
@@ -239,20 +285,58 @@ function DiscountDialog({ discount, currency }: { discount?: Discount; currency:
         </DialogHeader>
         <form onSubmit={onSubmit} noValidate>
           <FieldGroup>
-            <TextField
-              control={form.control}
-              name="code"
-              label="Code"
-              placeholder="SUMMER20"
-              autoComplete="off"
-              description="Not case-sensitive."
-            />
+            <SelectField control={form.control} name="method" label="Method" options={methodOptions} />
+            {method === 'automatic' ? (
+              <TextField
+                control={form.control}
+                name="title"
+                label="Title"
+                placeholder="Summer sale"
+                description="Shown to buyers on the product and in the cart."
+              />
+            ) : (
+              <TextField
+                control={form.control}
+                name="code"
+                label="Code"
+                placeholder="SUMMER20"
+                autoComplete="off"
+                description="Not case-sensitive."
+              />
+            )}
             <SelectField control={form.control} name="type" label="Type" options={typeOptions} />
             {type === 'percentage' && (
               <IntegerField control={form.control} name="value" label="Percentage" min={1} placeholder="10" />
             )}
             {type === 'fixed_amount' && (
               <MoneyField control={form.control} name="value" label="Amount" currency={currency} />
+            )}
+            {type === 'buy_x_get_y' && (
+              <div className="grid gap-4 sm:grid-cols-3">
+                <IntegerField control={form.control} name="buyXGetY.buyQuantity" label="Buy" min={1} />
+                <IntegerField control={form.control} name="buyXGetY.getQuantity" label="Get" min={1} />
+                <IntegerField control={form.control} name="buyXGetY.getPercent" label="% off the get items" min={1} />
+              </div>
+            )}
+            {type === 'free_shipping' && (
+              <TagsField
+                control={form.control}
+                name="countryCodes"
+                label="Countries (optional)"
+                description="Two-letter codes, e.g. US, BD. Empty means everywhere."
+              />
+            )}
+            {type !== 'free_shipping' && (
+              <>
+                <SelectField control={form.control} name="appliesTo" label="Applies to" options={scopeOptions} />
+                {appliesTo !== 'all' && (
+                  <ScopePicker
+                    kind={appliesTo}
+                    value={form.watch(appliesTo === 'products' ? 'productIds' : 'collectionIds') ?? []}
+                    onChange={(ids) => form.setValue(appliesTo === 'products' ? 'productIds' : 'collectionIds', ids)}
+                  />
+                )}
+              </>
             )}
             <MoneyField
               control={form.control}
@@ -261,6 +345,7 @@ function DiscountDialog({ discount, currency }: { discount?: Discount; currency:
               currency={currency}
               nullable
             />
+            <IntegerField control={form.control} name="minQuantity" label="Minimum quantity (optional)" min={1} nullable />
             <IntegerField
               control={form.control}
               name="usageLimit"
@@ -269,7 +354,17 @@ function DiscountDialog({ discount, currency }: { discount?: Discount; currency:
               nullable
               description="How many orders can use this code in total."
             />
+            <IntegerField
+              control={form.control}
+              name="usageLimitPerCustomer"
+              label="Uses per customer (optional)"
+              min={1}
+              nullable
+            />
             <CheckboxField control={form.control} name="oncePerCustomer" label="Limit to one use per customer" />
+            <CheckboxField control={form.control} name="combinesWithProduct" label="Combines with product discounts" />
+            <CheckboxField control={form.control} name="combinesWithOrder" label="Combines with order discounts" />
+            <CheckboxField control={form.control} name="combinesWithShipping" label="Combines with shipping discounts" />
             <div className="grid gap-4 sm:grid-cols-2">
               <DateTimeField control={form.control} name="startsAt" label="Starts (optional)" />
               <DateTimeField control={form.control} name="endsAt" label="Ends (optional)" />
