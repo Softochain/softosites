@@ -13,7 +13,7 @@ location ^~ /api/softochain/ { return 404; }
 location ^~ /api/tls/        { return 404; }
 
 # The checkout and the API stay on every host: the storefront needs them.
-location ~ ^/(_serverFn|api|checkout|assets|fonts)(/|$) {
+location ~ ^/(_serverFn|api|checkout|assets|fonts|brand)(/|$) {
     proxy_pass http://@@ADMIN_UPSTREAM@@;
     include @@PROXY_SNIPPET@@;
 }

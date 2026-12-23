@@ -47,7 +47,7 @@ server {
     # The provisioning API is called only by FOSSBilling on this same server (M6). A second layer behind the HMAC
     # signature: only these addresses may reach it (PROVISION_ALLOW_IPS in nginx.env); everyone else gets 403.
 @@PROVISION_ALLOW@@
-    location ~ ^/(admin|_serverFn|api|checkout|assets|fonts)(/|$) {
+    location ~ ^/(admin|_serverFn|api|checkout|assets|fonts|brand)(/|$) {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
     }

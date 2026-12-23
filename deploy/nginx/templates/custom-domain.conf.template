@@ -42,7 +42,7 @@ server {
     }
 
     # Admin, API and hosted checkout go to the admin app (same split as deploy/Caddyfile)
-    location ~ ^/(admin|_serverFn|api|checkout|assets|fonts)(/|$) {
+    location ~ ^/(admin|_serverFn|api|checkout|assets|fonts|brand)(/|$) {
         proxy_pass http://@@ADMIN_UPSTREAM@@;
         include @@PROXY_SNIPPET@@;
     }
