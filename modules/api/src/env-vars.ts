@@ -17,12 +17,14 @@ export const ENV_VARS: EnvVar[] = [
     name: 'PLATFORM_NAME',
     required: false,
     default: 'SoftoSites',
-    description: 'Platform name shown in the admin (sign-in, setup, sidebar, page titles), the API docs title and test webhooks. Up to 60 characters.',
+    description:
+      'Platform name shown in the admin (sign-in, setup, sidebar, page titles), the API docs title and test webhooks. Up to 60 characters.',
   },
   {
     name: 'PLATFORM_LOGO_URL',
     required: false,
-    description: 'Logo shown in the admin instead of the built-in mark. An https URL or a same-site path; anything else is ignored.',
+    description:
+      'Logo shown in the admin instead of the built-in mark. An https URL or a same-site path; anything else is ignored.',
   },
   {
     name: 'PLATFORM_FAVICON',
@@ -246,20 +248,131 @@ export const ENV_VARS: EnvVar[] = [
   {
     name: 'SOFTOCHAIN_PLAN_LIMITS',
     required: false,
-    description: 'SoftoChain fork: JSON that overrides the per-plan limits (products, domains, AI per day). Invalid JSON falls back to the built-in defaults.',
+    description:
+      'SoftoChain fork: JSON that overrides the per-plan limits (products, domains, AI per day). Invalid JSON falls back to the built-in defaults.',
   },
   {
     name: 'SOFTOCHAIN_SWEEPER',
     required: false,
     default: 'on',
-    description: 'SoftoChain fork: set to `off` to stop the background job that expires previews and purges deleted shops.',
+    description:
+      'SoftoChain fork: set to `off` to stop the background job that expires previews and purges deleted shops.',
   },
   {
     name: 'TLS_ASK_TOKEN',
     required: false,
-    description: 'SoftoChain fork: token the web server sends when it asks `/api/tls/allowed` whether a host may get a certificate. Unset means no token is required.',
+    description:
+      'SoftoChain fork: token the web server sends when it asks `/api/tls/allowed` whether a host may get a certificate. Unset means no token is required.',
+  },
+  {
+    name: 'PATHAO_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional Pathao courier app (SoftoChain WS-1). Set it on ShopNex to make the app installable. The courier posts status updates here, so it must be a public https URL.',
+  },
+  {
+    name: 'STEADFAST_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional Steadfast courier app (SoftoChain WS-1). Set it on ShopNex to make the app installable. The courier posts status updates here, so it must be a public https URL.',
+  },
+  {
+    name: 'REDX_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional RedX courier app (SoftoChain WS-1). Set it on ShopNex to make the app installable. The courier posts status updates here, so it must be a public https URL.',
+  },
+  {
+    name: 'PAPERFLY_APP_URL',
+    required: false,
+    description:
+      'Public URL of the optional Paperfly courier app (SoftoChain WS-1). Set it on ShopNex to make the app installable. The courier posts status updates here, so it must be a public https URL.',
+  },
+  {
+    name: 'SOFTOCHAIN_SHARED_SECRET_NEXT',
+    required: false,
+    description:
+      'The secret that replaces `SOFTOCHAIN_SHARED_SECRET` during a rotation. Requests signed with either secret are accepted; once every module signs with the new one, move it to `SOFTOCHAIN_SHARED_SECRET` and unset this.',
+  },
+  {
+    name: 'SOFTOCHAIN_LEGACY_SIGNATURES',
+    required: false,
+    default: 'on',
+    description:
+      'Set to `off` to stop accepting signatures made with the raw shared secret (modules from before the L2 signing scheme). Leave on until every billing module is updated.',
+  },
+  {
+    name: 'SOFTOCHAIN_PREVIEW_PURGE_DAYS',
+    required: false,
+    default: '14',
+    description: 'Days after its trial ended that an unpaid preview shop is purged. A whole number, 1 or more.',
+  },
+  {
+    name: 'SHOPNEX_SMTP_URL',
+    required: false,
+    description:
+      '`smtp(s)://user:pass@host:port` of the platform mail provider, used for shops without their own SMTP. Needs `SHOPNEX_MAIL_FROM`; without both such shops send nothing (messages are only logged).',
+  },
+  {
+    name: 'SHOPNEX_MAIL_FROM',
+    required: false,
+    description:
+      'The address platform mail is sent from (e.g. `orders@mail.example.com`). Used with `SHOPNEX_SMTP_URL`.',
+  },
+  {
+    name: 'SHOPNEX_SPF_INCLUDE',
+    required: false,
+    default: '_spf.<domain of SHOPNEX_MAIL_FROM>',
+    description: 'The SPF `include:` shown to shops in their sending-domain instructions.',
+  },
+  {
+    name: 'SHOPNEX_DMARC_RUA',
+    required: false,
+    description:
+      'Address for DMARC aggregate reports (`rua=`) in the sending-domain instructions shown to shops. Left out when unset.',
+  },
+  {
+    name: 'SHOPNEX_PLATFORM_EMAILS_PER_HOUR',
+    required: false,
+    default: '500',
+    description:
+      'Emails one shop may send per hour through the platform mail provider. A shop with its own SMTP has no limit here.',
+  },
+  {
+    name: 'MARKETING_WORKER',
+    required: false,
+    default: 'on',
+    description:
+      'Set to `off` to not run the marketing background worker (pixel and conversion-API deliveries) in this process: for tests or a web-only replica. Run it in exactly one process otherwise.',
+  },
+  {
+    name: 'MARKETING_PROXY_TOKEN',
+    required: false,
+    default: 'derived from SHOPNEX_SECRET',
+    description:
+      'Key the storefront server signs the buyer IP and user agent with when it relays a shop event to `/api/marketing/events`. Unsigned or wrongly signed relay headers are ignored and the proxy address is used. Derived from `SHOPNEX_SECRET` when unset; set the same value on both servers if they do not share `SHOPNEX_SECRET`.',
+  },
+  {
+    name: 'VISITORS_TRUSTED_HOPS',
+    required: false,
+    default: '1',
+    description:
+      'How many proxies in front of the server add to `X-Forwarded-For` (nginx is 1; Cloudflare plus nginx is 2). Only those rightmost entries are believed for the visitor address; 0 to 5.',
+  },
+  {
+    name: 'VISITORS_GEOIP_DB',
+    required: false,
+    default: 'data/geoip/dbip-city-lite.mmdb',
+    description: 'Path of the city GeoIP database (MaxMind `.mmdb` format) used for visitor countries and cities.',
+  },
+  {
+    name: 'VISITORS_JOBS',
+    required: false,
+    default: 'on',
+    description:
+      'Set to `off` to not run the visitor analytics background jobs (rollups, conversions, pruning) in this process.',
   },
 ]
 
 /** Read by the server but set by the Docker image or the release process, not by operators */
-export const INTERNAL_ENV_VARS = ['NODE_ENV', 'APP_VERSION', 'SHOPNEX_UPDATER_DIR'] as const
+export const INTERNAL_ENV_VARS = ['NODE_ENV', 'APP_VERSION', 'SHOPNEX_UPDATER_DIR', 'PROD'] as const

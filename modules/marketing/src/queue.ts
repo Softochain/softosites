@@ -188,9 +188,14 @@ export function startMarketingWorker(conn: Conn) {
     } catch (error) {
       log.error({ err: error instanceof Error ? error.message : String(error) }, 'marketing worker pass failed')
     }
-    if (!stopped) timer = setTimeout(tick, POLL_MS)
+    if (!stopped) schedule()
   }
-  timer = setTimeout(tick, POLL_MS)
+  // unref: the worker never keeps a process alive on its own (the server's listener does; a test run can exit)
+  const schedule = () => {
+    timer = setTimeout(tick, POLL_MS)
+    timer.unref?.()
+  }
+  schedule()
   const stop = () => {
     stopped = true
     if (timer) clearTimeout(timer)

@@ -36,6 +36,12 @@ for (const file of dirs.flatMap(sources)) {
   for (const m of text.matchAll(/urlEnv:\s*'([A-Z][A-Z0-9_]*)'/g)) used.add(m[1]!)
 }
 
+// A listed variable read through an env parameter (`brandFromEnv(process.env)` reads env.PLATFORM_LOGO_URL) counts as read
+const readSomehow = new Set(used)
+for (const file of dirs.flatMap(sources)) {
+  for (const m of readFileSync(file, 'utf8').matchAll(/\benv\.([A-Z][A-Z0-9_]*)/g)) readSomehow.add(m[1]!)
+}
+
 const listed = new Set(ENV_VARS.map((v) => v.name))
 const internal = new Set<string>(INTERNAL_ENV_VARS)
 
@@ -49,6 +55,6 @@ test('every variable the server reads is documented in ENV_VARS', () => {
 })
 
 test('every variable in ENV_VARS is still read by the server', () => {
-  const stale = ENV_VARS.filter((v) => !v.name.includes('<') && !used.has(v.name)).map((v) => v.name)
+  const stale = ENV_VARS.filter((v) => !v.name.includes('<') && !readSomehow.has(v.name)).map((v) => v.name)
   assert.deepEqual(stale, [], `No longer read, remove from modules/api/src/env-vars.ts: ${stale.join(', ')}`)
 })

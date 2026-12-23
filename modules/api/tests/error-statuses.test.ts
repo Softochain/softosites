@@ -70,9 +70,11 @@ const cases: Case[] = [
       'INVALID_REFUND',
       'INVALID_PAYMENT',
       'DISCOUNT_NOT_APPLICABLE',
+      'RETURN_NOT_FOUND',
+      'DRAFT_NOT_FOUND',
     ],
     status: (code) =>
-      code === 'ORDER_NOT_FOUND'
+      code === 'ORDER_NOT_FOUND' || code === 'RETURN_NOT_FOUND' || code === 'DRAFT_NOT_FOUND'
         ? 'NOT_FOUND'
         : code === 'ORDER_CANCELLED' || code === 'INVALID_STATUS_TRANSITION'
           ? 'CONFLICT'
@@ -127,11 +129,21 @@ const cases: Case[] = [
     name: 'CatalogError',
     cls: CatalogError,
     make: (code, message) => new CatalogError(code as never, message),
-    codes: ['SLUG_TAKEN', 'SKU_TAKEN', 'PRODUCT_NOT_FOUND', 'COLLECTION_NOT_FOUND', 'INVALID_VARIANTS', 'HAS_VARIANTS'],
+    codes: [
+      'SLUG_TAKEN',
+      'SKU_TAKEN',
+      'PRODUCT_NOT_FOUND',
+      'COLLECTION_NOT_FOUND',
+      'INVALID_VARIANTS',
+      'HAS_VARIANTS',
+      'INVALID_RULES',
+      'AUTOMATIC_COLLECTION',
+      'INVALID_CSV',
+    ],
     status: (code) =>
-      code === 'SLUG_TAKEN' || code === 'SKU_TAKEN'
+      code === 'SLUG_TAKEN' || code === 'SKU_TAKEN' || code === 'AUTOMATIC_COLLECTION'
         ? 'CONFLICT'
-        : code === 'INVALID_VARIANTS' || code === 'HAS_VARIANTS'
+        : code === 'INVALID_VARIANTS' || code === 'HAS_VARIANTS' || code === 'INVALID_RULES' || code === 'INVALID_CSV'
           ? 'BAD_REQUEST'
           : 'NOT_FOUND',
   },
@@ -209,11 +221,13 @@ const cases: Case[] = [
       'INVALID_SESSION_URL',
       'NOT_PAYABLE',
       'PROVIDER_UNAVAILABLE',
+      'COD_NOT_ALLOWED',
+      'AMOUNT_MISMATCH',
     ],
     status: (code) =>
       code === 'SESSION_NOT_FOUND'
         ? 'NOT_FOUND'
-        : code === 'SESSION_CLOSED' || code === 'NOT_PAYABLE'
+        : code === 'SESSION_CLOSED' || code === 'NOT_PAYABLE' || code === 'AMOUNT_MISMATCH'
           ? 'CONFLICT'
           : code === 'NOT_A_PAYMENTS_APP'
             ? 'FORBIDDEN'
