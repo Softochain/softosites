@@ -16,7 +16,7 @@ export const ENV_VARS: EnvVar[] = [
   {
     name: 'PLATFORM_NAME',
     required: false,
-    default: 'SoftoSites',
+    default: 'SoftoSites by SoftoChain',
     description:
       'Platform name shown in the admin (sign-in, setup, sidebar, page titles), the API docs title and test webhooks. Up to 60 characters.',
   },
@@ -24,7 +24,21 @@ export const ENV_VARS: EnvVar[] = [
     name: 'PLATFORM_LOGO_URL',
     required: false,
     description:
-      'Logo shown in the admin instead of the built-in mark. An https URL or a same-site path; anything else is ignored.',
+      'Logo shown in the admin instead of the SoftoChain mark (`/brand/softochain-mark.svg`). An https URL or a same-site path; anything else is ignored.',
+    default: '/brand/softochain-mark.svg',
+  },
+  {
+    name: 'PLATFORM_POWERED_BY',
+    required: false,
+    default: 'SoftoSites by SoftoChain',
+    description:
+      'The platform line under shop emails ("Sent with …") and in the storefront footer. Empty or `off` hides it.',
+  },
+  {
+    name: 'PLATFORM_URL',
+    required: false,
+    default: 'https://softochain.com',
+    description: 'Where the platform line links to. https only; anything else uses the default.',
   },
   {
     name: 'PLATFORM_FAVICON',

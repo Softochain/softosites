@@ -27,6 +27,7 @@ import {
   orderShippingLines,
 } from '@shopnex/orders/schema'
 import { type Customer, customers as customersTable } from '@shopnex/customers/schema'
+import { platformScope } from './platform'
 
 export type NotificationInfo = {
   notification: Notification
@@ -351,7 +352,7 @@ export async function renderEmail(
   const html = await attempt(
     layout,
     defaults.layout.body,
-    { locale, subject, content_for_layout: new SafeHtml(body) },
+    { locale, subject, content_for_layout: new SafeHtml(body), platform: platformScope() },
     true,
   )
   return { subject, html, problem }

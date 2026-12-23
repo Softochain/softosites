@@ -601,7 +601,7 @@ export function renderDocumentsPdf(
     info: {
       Title: `${kind === 'invoice' ? 'Invoice' : 'Packing slip'} ${orders.map(orderName).join(', ')}`.slice(0, 200),
       Author: branding.shopName,
-      Creator: 'ShopNex',
+      Creator: 'SoftoSites by SoftoChain',
     },
   })
   const f = fonts()
@@ -630,12 +630,16 @@ export function renderDocumentsPdf(
       sets.push({ first, count: doc.bufferedPageRange().count - first })
     }
     if (!orders.length) doc.addPage({ size: 'A4', margin: 0 })
+    // The platform line in the footer's middle (PLATFORM_POWERED_BY; empty or "off" hides it)
+    const rawPlatform = process.env.PLATFORM_POWERED_BY
+    const platform = (rawPlatform === undefined ? 'SoftoSites by SoftoChain' : rawPlatform.trim().slice(0, 80)).replace(/^off$/i, '')
     for (const set of sets) {
       for (let i = 0; i < set.count; i++) {
         doc.switchToPage(set.first + i)
         c.rule(M, RIGHT, A4.height - M - 8, '#e5e5e5')
         c.line(t.page(i + 1, set.count), M, A4.height - M - 4, { size: 7.5, color: GREY, align: 'right', width: RIGHT - M })
         c.line(branding.shopName, M, A4.height - M - 4, { size: 7.5, color: GREY })
+        if (platform) c.line(platform, M, A4.height - M - 4, { size: 7.5, color: GREY, align: 'center', width: RIGHT - M })
       }
     }
     doc.end()

@@ -61,6 +61,7 @@ import { RENDER, assetPath, createLiquid, type RenderData, type SectionObject } 
 import { consentScriptUrl } from './consent-script'
 import { previewScriptUrl } from './preview-script'
 import { navigationTags, optimizeImages, stickyAddToCartTags } from './html-perf'
+import { withPoweredBy } from './powered-by'
 import { cacheHeaders } from './page-cache'
 import { seoTags } from './seo'
 import * as marketing from './marketing'
@@ -695,7 +696,9 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
     if (!hasMain) content = template + content
   }
   context.push({ content_for_layout: new SafeHtml(content) })
-  const html = marketing.finishHtml(optimizeImages(await liquid.renderFile('layout/theme', context)), promo)
+  const html = withPoweredBy(
+    marketing.finishHtml(optimizeImages(await liquid.renderFile('layout/theme', context)), promo),
+  )
 
   return new Response(html, {
     status: page.template === '404' ? 404 : page.template === 'account' ? (page.status ?? 200) : 200,

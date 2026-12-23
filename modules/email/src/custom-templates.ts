@@ -19,6 +19,7 @@ import {
   type TemplateInput,
 } from './notifications'
 import { emailCustomTemplates, emailDeliveries, emailSettings } from './email.schema'
+import { platformScope } from './platform'
 
 export const MAX_CUSTOM_TEMPLATES = 50
 
@@ -107,7 +108,7 @@ async function renderCustom(source: TemplateInput, layout: string, scope: object
   }
   const subject = ((await part(source.subject, {}, false)) ?? '').replace(/\s+/g, ' ').trim()
   const body = (await part(source.body, {}, true)) ?? ''
-  const extra = { subject, content_for_layout: new SafeHtml(body) }
+  const extra = { subject, content_for_layout: new SafeHtml(body), platform: platformScope() }
   const html = (await part(layout, extra, true)) ?? (await part(DEFAULTS.layout.body, extra, true)) ?? ''
   return { subject, html, problem }
 }

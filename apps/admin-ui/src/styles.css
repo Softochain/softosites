@@ -10,6 +10,30 @@
   color-scheme: light dark;
 }
 
+/* SoftoChain brand fonts (from softochain.com): Inter for text, Plus Jakarta Sans for headings. Latin only; Geist
+   below still covers Cyrillic and Vietnamese, and the system font covers Bangla. */
+@font-face {
+  font-family: Inter;
+  font-style: normal;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('/fonts/inter-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Plus Jakarta Sans';
+  font-style: normal;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('/fonts/plus-jakarta-sans-latin.woff2') format('woff2');
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC,
+    U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
 @font-face {
   font-family: Geist;
   font-style: normal;
@@ -71,7 +95,7 @@
 }
 
 @theme inline {
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-heading);
   --font-sans: var(--font-sans);
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
@@ -128,7 +152,8 @@
   --card-foreground: oklch(0.18 0.005 95);
   --popover: oklch(1 0 0);
   --popover-foreground: oklch(0.18 0.005 95);
-  --primary: oklch(0.22 0.006 95);
+  /* SoftoChain emerald. 700 for filled buttons in light mode: white text on it passes WCAG AA */
+  --primary: oklch(0.508 0.118 165.612);
   --primary-foreground: oklch(0.985 0.002 95);
   --secondary: oklch(0.955 0.003 95);
   --secondary-foreground: oklch(0.22 0.006 95);
@@ -139,7 +164,7 @@
   --destructive: oklch(0.577 0.245 27.325);
   --border: oklch(0.915 0.004 95);
   --input: oklch(0.915 0.004 95);
-  --ring: oklch(0.6 0.15 155);
+  --ring: oklch(0.696 0.17 162.48);
   --brand: oklch(0.58 0.15 155);
   --brand-foreground: oklch(0.99 0 0);
   /* Series colors for charts: the brand green first, then hues that sit beside it without clashing */
@@ -151,12 +176,12 @@
   --radius: 0.625rem;
   --sidebar: oklch(0.982 0.002 95);
   --sidebar-foreground: oklch(0.18 0.005 95);
-  --sidebar-primary: oklch(0.22 0.006 95);
+  --sidebar-primary: oklch(0.508 0.118 165.612);
   --sidebar-primary-foreground: oklch(0.985 0 0);
   --sidebar-accent: oklch(0.945 0.004 95);
   --sidebar-accent-foreground: oklch(0.18 0.005 95);
   --sidebar-border: oklch(0.915 0.004 95);
-  --sidebar-ring: oklch(0.6 0.15 155);
+  --sidebar-ring: oklch(0.696 0.17 162.48);
 
   /* Layered "shadow borders": a hairline ring plus soft drop shadows instead of flat 1px borders */
   --elevation-card:
@@ -177,8 +202,8 @@
   --card-foreground: oklch(0.97 0.002 95);
   --popover: oklch(0.225 0.004 95);
   --popover-foreground: oklch(0.97 0.002 95);
-  --primary: oklch(0.95 0.003 95);
-  --primary-foreground: oklch(0.2 0.005 95);
+  --primary: oklch(0.765 0.177 163.223);
+  --primary-foreground: oklch(0.2 0.03 170);
   --secondary: oklch(0.27 0.005 95);
   --secondary-foreground: oklch(0.97 0.002 95);
   --muted: oklch(0.27 0.005 95);
@@ -188,7 +213,7 @@
   --destructive: oklch(0.704 0.191 22.216);
   --border: oklch(1 0 0 / 9%);
   --input: oklch(1 0 0 / 12%);
-  --ring: oklch(0.7 0.15 155);
+  --ring: oklch(0.765 0.177 163.223);
   --brand: oklch(0.72 0.15 155);
   --brand-foreground: oklch(0.18 0.03 155);
   --chart-1: oklch(0.72 0.15 155);
@@ -255,8 +280,15 @@
     @apply bg-background text-foreground;
   }
   html {
-    --font-sans: 'Geist', 'Geist Fallback', sans-serif;
+    --font-sans: 'Inter', 'Geist', 'Geist Fallback', system-ui, sans-serif;
+    --font-heading: 'Plus Jakarta Sans', 'Inter', 'Geist', 'Geist Fallback', system-ui, sans-serif;
     @apply font-sans;
+  }
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-heading);
+    letter-spacing: -0.012em;
   }
   /* The admin is compact by design; on large displays it would look tiny. Everything is sized in rem, so scaling the
      root size scales the whole UI together: 16px up to 1600px wide (unchanged), ~17.6px at 1870px, ~22px at 2560px. */

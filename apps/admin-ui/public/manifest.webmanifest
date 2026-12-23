@@ -2,7 +2,7 @@
   "id": "/admin",
   "name": "SoftoSites Admin",
   "short_name": "SoftoSites",
-  "description": "Run your SoftoSites shop: orders, products, customers and reports.",
+  "description": "Run your SoftoSites shop by SoftoChain: orders, products, customers and reports.",
   "start_url": "/admin",
   "scope": "/",
   "display": "standalone",

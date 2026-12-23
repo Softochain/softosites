@@ -9,6 +9,7 @@
 // AddToCart, InitiateCheckout and Purchase, each with an event_id. docs/softochain/TRACKING-EVENTS.md is the contract.
 import type { LandingDocument, LandingSection, SectionOf } from './landing.contract'
 import type { LandingProductView, LandingView } from './landing'
+import { poweredByHtml } from './powered-by'
 
 export interface RenderOptions {
   /** The shop's public origin (https://shop.example.com): canonical URL and absolute image URLs */
@@ -815,7 +816,7 @@ ${header}
 <main>
 ${body}
 </main>
-<footer class="foot">${esc(settings.footerText || `© ${String(new Date().getFullYear())} ${view.shop.name}`)}</footer>
+<footer class="foot">${esc(settings.footerText || `© ${String(new Date().getFullYear())} ${view.shop.name}`)}${poweredByHtml()}</footer>
 </div>
 ${sticky}
 <script type="application/json" id="lp-data">${jsonForScript(data)}</script>

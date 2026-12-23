@@ -20,12 +20,14 @@ export const Route = createRootRouteWithContext<RouterContext>()({
     meta: [
       { charSet: 'utf-8' },
       { name: 'viewport', content: 'width=device-width, initial-scale=1' },
-      { title: `${loaderData?.brand.name ?? DEFAULT_BRAND.name} Admin` },
+      { title: `Admin · ${loaderData?.brand.name ?? DEFAULT_BRAND.name}` },
+      { name: 'theme-color', content: '#10b981' },
       { name: 'darkreader-lock', content: 'true' },
       // Imported images (products, collections, descriptions) stay on the old store, and many refuse another site's Referer
       { name: 'referrer', content: 'same-origin' },
     ],
     links: [
+      { rel: 'apple-touch-icon', href: '/pwa/apple-touch-icon.png' },
       {
         rel: 'icon',
         href: loaderData?.brand.faviconUrl ?? DEFAULT_BRAND.faviconUrl,

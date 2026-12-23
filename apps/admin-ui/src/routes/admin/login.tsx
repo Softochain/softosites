@@ -25,21 +25,19 @@ export const Route = createFileRoute('/admin/login')({
   // A shared demo link (?demo, only set on a DEMO_MODE deployment) gets a link-preview card; a normal install's login page stays plain
   head: ({ loaderData }) => {
     if (!loaderData?.demoLogin) return {}
-    const title = 'ShopNex live demo: open-source Shopify alternative'
+    const title = 'SoftoSites by SoftoChain: live demo'
     const description =
-      'Try the ShopNex admin with a shared demo login. Products, orders, checkout and apps, self-hosted and MIT licensed.'
+      'Try the SoftoSites admin with a shared demo login: products, orders, Bangladesh checkout, landing pages and a visual editor.'
     return {
       meta: [
         { title },
         { name: 'description', content: description },
         { property: 'og:type', content: 'website' },
-        { property: 'og:site_name', content: 'ShopNex' },
+        { property: 'og:site_name', content: 'SoftoSites by SoftoChain' },
         { property: 'og:title', content: title },
         { property: 'og:description', content: description },
-        { property: 'og:image', content: 'https://shopnex.ai/og.png' },
-        { property: 'og:image:width', content: '1200' },
-        { property: 'og:image:height', content: '630' },
-        { name: 'twitter:card', content: 'summary_large_image' },
+        { property: 'og:image', content: '/pwa/icon-512.png' },
+        { name: 'twitter:card', content: 'summary' },
       ],
     }
   },

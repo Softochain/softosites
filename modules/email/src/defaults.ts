@@ -12,7 +12,8 @@ export const EMAIL_LOCALES: readonly EmailLocale[] = ['en', 'bn']
 export const localeOf = (language: string | null | undefined): EmailLocale =>
   language?.toLowerCase().startsWith('bn') ? 'bn' : 'en'
 
-const ACCENT = "{{ shop.accent_color | default: '#18181b' }}"
+// SoftoChain emerald (700: white button text on it passes WCAG AA) until the shop picks its own
+const ACCENT = "{{ shop.accent_color | default: '#047857' }}"
 const BUTTON = `display:inline-block;background:${ACCENT};color:#ffffff;text-decoration:none;padding:12px 20px;border-radius:6px;font-weight:600;`
 const BOX = 'background:#f4f4f5;border-radius:6px;padding:16px;margin:0 0 24px;'
 const MUTED = 'color:#71717a;'
@@ -255,6 +256,7 @@ function build(w: Words): Record<Notification, { subject: string; body: string }
         <p style="font-size:12px;${MUTED}margin:16px 0 0;">
           {{ shop.name }}{% if shop.url %} · <a href="{{ shop.url }}" style="${MUTED}">{{ shop.url | remove: 'https://' | remove: 'http://' }}</a>{% endif %}
         </p>
+        {% if platform.powered_by != blank %}<p style="font-size:11px;${MUTED}margin:8px 0 0;">Sent with <a href="{{ platform.url }}" style="${MUTED}">{{ platform.powered_by }}</a></p>{% endif %}
       </td>
     </tr>
   </table>
