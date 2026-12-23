@@ -28,7 +28,8 @@ after(fx.cleanup)
 let project = 92000
 const make = (extra: Record<string, unknown> = {}) =>
   life.createPreview({ project_no: ++project, kind: 'store', name: 'Rong Bazar', ...extra } as never)
-const rejects = (p: Promise<unknown>, code: string) => assert.rejects(p, (e: { code?: string }) => e.code === code, `expected ${code}`)
+const rejects = (p: Promise<unknown>, code: string) =>
+  assert.rejects(p, (e: { code?: string }) => e.code === code, `expected ${code}`)
 
 // A real router client, so each procedure knows its path in the tree (the gates read it)
 const invoke = (path: string, input: unknown, headers: Headers) => {
@@ -38,11 +39,21 @@ const invoke = (path: string, input: unknown, headers: Headers) => {
 }
 
 /** The admin of a shop: signs in as its owner (a fake session), then calls the real procedure */
-async function asOwner(shopId: string, procedure: unknown, input?: unknown, opts: { superAdmin?: boolean; role?: 'owner' | 'member' } = {}) {
+async function asOwner(
+  shopId: string,
+  procedure: unknown,
+  input?: unknown,
+  opts: { superAdmin?: boolean; role?: 'owner' | 'member' } = {},
+) {
   const [shop] = await db.select().from(shops).where(eq(shops.id, shopId))
   configureRpc({
-    session: () => Promise.resolve({ session: { activeOrganizationId: shopId }, user: { id: 'u1', email: 'o@sc-test.example' } } as never),
-    adminShop: () => Promise.resolve({ shop: shop!, role: opts.role ?? ('owner' as const), superAdmin: opts.superAdmin ?? false }),
+    session: () =>
+      Promise.resolve({
+        session: { activeOrganizationId: shopId },
+        user: { id: 'u1', email: 'o@sc-test.example' },
+      } as never),
+    adminShop: () =>
+      Promise.resolve({ shop: shop!, role: opts.role ?? ('owner' as const), superAdmin: opts.superAdmin ?? false }),
     token: () => Promise.resolve(null),
     hasScope: () => false,
   })
@@ -57,9 +68,14 @@ const orpcStatus = (p: Promise<unknown>) =>
   )
 
 describe('feature resolution (pure)', () => {
-  const row = (category: string, features = {}, featureOverrides = {}) => ({ category, features, featureOverrides }) as never
+  const row = (category: string, features = {}, featureOverrides = {}) =>
+    ({ category, features, featureOverrides }) as never
   test('the category decides when nobody has chosen', () => {
-    assert.deepEqual(ft.resolveFeature(row('ecommerce'), 'ecommerce'), { enabled: true, source: 'category', locked: false })
+    assert.deepEqual(ft.resolveFeature(row('ecommerce'), 'ecommerce'), {
+      enabled: true,
+      source: 'category',
+      locked: false,
+    })
     assert.deepEqual(ft.resolveFeature(row('blog'), 'ecommerce'), { enabled: false, source: 'category', locked: false })
     for (const c of ['business', 'portfolio', 'restaurant', 'education', 'nonprofit', 'other']) {
       assert.equal(ft.resolveFeature(row(c), 'ecommerce').enabled, false, c)
@@ -72,13 +88,34 @@ describe('feature resolution (pure)', () => {
     assert.deepEqual(platform, { enabled: false, source: 'platform', locked: true })
   })
   test('which routes belong to ecommerce', () => {
-    for (const g of ['products', 'orders', 'customers', 'discounts', 'paymentMethods', 'shippingRates', 'taxRates', 'giftCards', 'analytics']) {
+    for (const g of [
+      'products',
+      'orders',
+      'customers',
+      'discounts',
+      'paymentMethods',
+      'shippingRates',
+      'taxRates',
+      'giftCards',
+      'analytics',
+    ]) {
       assert.equal(ft.featureOfRoute(['admin', g, 'list']), 'ecommerce', g)
     }
     for (const g of ['cart', 'checkout', 'products', 'collections', 'customer']) {
       assert.equal(ft.featureOfRoute(['storefront', g, 'x']), 'ecommerce', g)
     }
-    for (const p of [['admin', 'pages', 'list'], ['admin', 'menus', 'list'], ['admin', 'features', 'get'], ['admin', 'shop', 'get'], ['admin', 'domains', 'list'], ['storefront', 'shop', 'get'], ['storefront', 'pages', 'list'], ['storefront', 'menu', 'get'], ['storefront', 'theme', 'get'], ['health']]) {
+    for (const p of [
+      ['admin', 'pages', 'list'],
+      ['admin', 'menus', 'list'],
+      ['admin', 'features', 'get'],
+      ['admin', 'shop', 'get'],
+      ['admin', 'domains', 'list'],
+      ['storefront', 'shop', 'get'],
+      ['storefront', 'pages', 'list'],
+      ['storefront', 'menu', 'get'],
+      ['storefront', 'theme', 'get'],
+      ['health'],
+    ]) {
       assert.equal(ft.featureOfRoute(p), null, p.join('.'))
     }
   })
@@ -120,25 +157,37 @@ describe('admin routes', () => {
   })
   test('ecommerce off (blog): the same routes answer 403 feature_disabled, other routes still work', async () => {
     const v = await make({ category: 'blog' })
-    for (const procedure of ['admin.products.list', 'admin.orders.list', 'admin.discounts.list', 'admin.customers.list']) {
-      await assert.rejects(asOwner(v.shop_id, procedure, {}), (e: { status?: number; data?: { code?: string; feature?: string } }) => e.status === 403 && e.data?.code === 'feature_disabled' && e.data?.feature === 'ecommerce')
+    for (const procedure of [
+      'admin.products.list',
+      'admin.orders.list',
+      'admin.discounts.list',
+      'admin.customers.list',
+    ]) {
+      await assert.rejects(
+        asOwner(v.shop_id, procedure, {}),
+        (e: { status?: number; data?: { code?: string; feature?: string } }) =>
+          e.status === 403 && e.data?.code === 'feature_disabled' && e.data?.feature === 'ecommerce',
+      )
     }
     assert.ok(await asOwner(v.shop_id, 'admin.features.get'), 'features stay reachable')
     assert.ok(await asOwner(v.shop_id, 'admin.shop.get'), 'shop settings stay reachable')
   })
   test('get reports what the admin nav needs', async () => {
-    const blog = await asOwner((await make({ category: 'blog' })).shop_id, 'admin.features.get') as any
+    const blog = (await asOwner((await make({ category: 'blog' })).shop_id, 'admin.features.get')) as any
     assert.equal(blog.managed, true)
     assert.equal(blog.category, 'blog')
     assert.equal(blog.features.ecommerce.enabled, false)
-    const store = await asOwner((await make()).shop_id, 'admin.features.get') as any
+    const store = (await asOwner((await make()).shop_id, 'admin.features.get')) as any
     assert.equal(store.features.ecommerce.enabled, true)
   })
 })
 
 describe('plan feature: point of sale', () => {
   const onPlan = (shopId: string, plan: string) =>
-    db.update(softochainShops).set({ plan: plan as never, status: 'active' }).where(eq(softochainShops.shopId, shopId))
+    db
+      .update(softochainShops)
+      .set({ plan: plan as never, status: 'active' })
+      .where(eq(softochainShops.shopId, shopId))
   const posCall = (shopId: string) => asOwner(shopId, 'admin.pos.searchVariants', { q: '' })
 
   test('placeholder plans: store and store pro include POS, business does not; the trial may try it', async () => {
@@ -162,18 +211,52 @@ describe('plan feature: point of sale', () => {
     const business = await make()
     await onPlan(business.shop_id, 'business')
     const out = (await asOwner(business.shop_id, 'admin.features.get')) as any
-    assert.deepEqual(out.entitlements, { pos: false })
+    assert.deepEqual(out.entitlements, { pos: false, posOutlets: 0 })
+    const store = await make()
+    await onPlan(store.shop_id, 'store')
+    assert.deepEqual(((await asOwner(store.shop_id, 'admin.features.get')) as any).entitlements, {
+      pos: true,
+      posOutlets: 1,
+    })
     const pro = await make()
     await onPlan(pro.shop_id, 'store_pro')
-    assert.deepEqual(((await asOwner(pro.shop_id, 'admin.features.get')) as any).entitlements, { pos: true })
+    assert.deepEqual(((await asOwner(pro.shop_id, 'admin.features.get')) as any).entitlements, {
+      pos: true,
+      posOutlets: null,
+    })
   })
 
-  test('SOFTOCHAIN_PLAN_LIMITS can switch POS on for a plan without a code change', async () => {
+  test('SOFTOCHAIN_PLAN_LIMITS can switch POS on for a plan without a code change (with at least one outlet)', async () => {
     const business = await make()
     await onPlan(business.shop_id, 'business')
-    process.env.SOFTOCHAIN_PLAN_LIMITS = JSON.stringify({ business: { pos: true } })
+    process.env.SOFTOCHAIN_PLAN_LIMITS = JSON.stringify({ business: { pos: true, posOutlets: 2 } })
     try {
       assert.equal(await orpcStatus(posCall(business.shop_id)), 200)
+      assert.deepEqual(((await asOwner(business.shop_id, 'admin.features.get')) as any).entitlements, {
+        pos: true,
+        posOutlets: 2,
+      })
+      // pos alone, with the plan's 0 outlets, is still no POS
+      process.env.SOFTOCHAIN_PLAN_LIMITS = JSON.stringify({ business: { pos: true } })
+      assert.equal(await orpcStatus(posCall(business.shop_id)), 403)
+    } finally {
+      delete process.env.SOFTOCHAIN_PLAN_LIMITS
+    }
+  })
+
+  test('0 POS outlets switches POS off, even on a plan that includes it', async () => {
+    const store = await make()
+    await onPlan(store.shop_id, 'store')
+    process.env.SOFTOCHAIN_PLAN_LIMITS = JSON.stringify({ store: { posOutlets: 0 } })
+    try {
+      await assert.rejects(
+        posCall(store.shop_id),
+        (e: { status?: number; data?: { code?: string } }) => e.status === 403 && e.data?.code === 'plan_feature',
+      )
+      assert.deepEqual(((await asOwner(store.shop_id, 'admin.features.get')) as any).entitlements, {
+        pos: false,
+        posOutlets: 0,
+      })
     } finally {
       delete process.env.SOFTOCHAIN_PLAN_LIMITS
     }
@@ -182,7 +265,10 @@ describe('plan feature: point of sale', () => {
   test('POS also needs ecommerce: a blog has no POS whatever its plan', async () => {
     const blog = await make({ category: 'blog' })
     await onPlan(blog.shop_id, 'store_pro')
-    await assert.rejects(posCall(blog.shop_id), (e: { status?: number; data?: { code?: string } }) => e.status === 403 && e.data?.code === 'feature_disabled')
+    await assert.rejects(
+      posCall(blog.shop_id),
+      (e: { status?: number; data?: { code?: string } }) => e.status === 403 && e.data?.code === 'feature_disabled',
+    )
   })
 })
 
@@ -190,7 +276,7 @@ describe('owner toggle', () => {
   test('a blog owner turns ecommerce on, then off again', async () => {
     const v = await make({ category: 'blog' })
     assert.equal(await orpcStatus(asOwner(v.shop_id, 'admin.products.list', {})), 403)
-    const on = await asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true }) as any
+    const on = (await asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true })) as any
     assert.deepEqual(on.features.ecommerce, { enabled: true, source: 'owner', locked: false })
     assert.equal(await orpcStatus(asOwner(v.shop_id, 'admin.products.list', {})), 200)
     await asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: false })
@@ -205,18 +291,27 @@ describe('owner toggle', () => {
     assert.equal(await orpcStatus(asOwner(v.shop_id, 'admin.products.list', {})), 403)
     assert.equal(await db.$count(products, eq(products.shopId, v.shop_id)), 1, 'nothing deleted while off')
     await asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true })
-    const list = (await asOwner(v.shop_id, 'admin.products.list', {})) as { items?: { title: string }[]; nodes?: { title: string }[] }
+    const list = (await asOwner(v.shop_id, 'admin.products.list', {})) as {
+      items?: { title: string }[]
+      nodes?: { title: string }[]
+    }
     const titles = (list.items ?? list.nodes ?? []).map((p) => p.title)
     assert.deepEqual(titles, ['Linen shirt'])
   })
   test('only the owner or an admin may switch it; a member may read', async () => {
     const v = await make({ category: 'blog' })
-    await assert.rejects(asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true }, { role: 'member' }), (e: { status?: number }) => e.status === 403)
+    await assert.rejects(
+      asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true }, { role: 'member' }),
+      (e: { status?: number }) => e.status === 403,
+    )
     assert.ok(await asOwner(v.shop_id, 'admin.features.get', undefined, { role: 'member' }))
   })
   test('an unknown feature is refused', async () => {
     const v = await make()
-    await assert.rejects(asOwner(v.shop_id, 'admin.features.set', { feature: 'teleport', enabled: true }), (e: { status?: number }) => e.status === 400)
+    await assert.rejects(
+      asOwner(v.shop_id, 'admin.features.set', { feature: 'teleport', enabled: true }),
+      (e: { status?: number }) => e.status === 400,
+    )
   })
 })
 
@@ -227,7 +322,10 @@ describe('platform override', () => {
     assert.equal(await orpcStatus(asOwner(v.shop_id, 'admin.products.list', {})), 403)
     const state = (await asOwner(v.shop_id, 'admin.features.get')) as any
     assert.deepEqual(state.features.ecommerce, { enabled: false, source: 'platform', locked: true })
-    await assert.rejects(asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true }), (e: { status?: number }) => e.status === 409)
+    await assert.rejects(
+      asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true }),
+      (e: { status?: number }) => e.status === 409,
+    )
     await ft.setPlatformFeature(db, v.shop_id, 'ecommerce', null)
     assert.equal((await ft.featuresOf(db, v.shop_id))?.features.ecommerce.source, 'category')
     await asOwner(v.shop_id, 'admin.features.set', { feature: 'ecommerce', enabled: true })
@@ -240,8 +338,16 @@ describe('platform override', () => {
   })
   test('a super admin can set it from the admin; a plain owner cannot', async () => {
     const v = await make()
-    await assert.rejects(asOwner(v.shop_id, 'admin.features.setPlatform', { feature: 'ecommerce', enabled: false }), (e: { status?: number }) => e.status === 403)
-    const out = (await asOwner(v.shop_id, 'admin.features.setPlatform', { feature: 'ecommerce', enabled: false }, { superAdmin: true })) as any
+    await assert.rejects(
+      asOwner(v.shop_id, 'admin.features.setPlatform', { feature: 'ecommerce', enabled: false }),
+      (e: { status?: number }) => e.status === 403,
+    )
+    const out = (await asOwner(
+      v.shop_id,
+      'admin.features.setPlatform',
+      { feature: 'ecommerce', enabled: false },
+      { superAdmin: true },
+    )) as any
     assert.equal(out.features.ecommerce.source, 'platform')
   })
 })
@@ -269,12 +375,18 @@ describe('storefront routes', () => {
     assert.equal(await orpcStatus(storefrontCall(v.slug, 'storefront.products.list', {})), 404)
   })
   test('a shop SoftoChain does not manage keeps every feature on', async () => {
-    const [shop] = await db.insert(shops).values({ id: 'plain-feat-shop', name: 'Plain', slug: 'plain-feat' }).returning()
+    const [shop] = await db
+      .insert(shops)
+      .values({ id: 'plain-feat-shop', name: 'Plain', slug: 'plain-feat' })
+      .returning()
     assert.equal(await ft.isFeatureEnabled(db, shop!.id, 'ecommerce'), true)
     assert.equal(await ft.featuresOf(db, shop!.id), null)
     const out = (await asOwner(shop!.id, 'admin.features.get')) as any
     assert.equal(out.managed, false)
-    assert.equal(await orpcStatus(asOwner(shop!.id, 'admin.features.set', { feature: 'ecommerce', enabled: false })), 400)
+    assert.equal(
+      await orpcStatus(asOwner(shop!.id, 'admin.features.set', { feature: 'ecommerce', enabled: false })),
+      400,
+    )
     assert.equal(await orpcStatus(asOwner(shop!.id, 'admin.products.list', {})), 200)
   })
 })
@@ -285,13 +397,23 @@ describe('provisioning API', () => {
     const timestamp = String(Math.floor(Date.now() / 1000))
     const nonce = randomBytes(16).toString('hex')
     const signature = sign(fx.SECRET, { timestamp, nonce, method, path: `/softochain${path}`, body: raw })
-    const headers: Record<string, string> = { 'x-sc-timestamp': timestamp, 'x-sc-nonce': nonce, 'x-sc-signature': signature, 'content-type': 'application/json' }
+    const headers: Record<string, string> = {
+      'x-sc-timestamp': timestamp,
+      'x-sc-nonce': nonce,
+      'x-sc-signature': signature,
+      'content-type': 'application/json',
+    }
     if (method === 'POST') headers['idempotency-key'] = `key-${randomBytes(8).toString('hex')}`
     const res = await softochainRoutes.request(`/softochain${path}`, { method, headers, body: raw || undefined })
     return { status: res.status, json: (await res.json()) as any }
   }
   test('create carries the category and the shop object reports category and features', async () => {
-    const r = await api('POST', '/shops', { project_no: ++project, kind: 'business', category: 'blog', name: 'My blog' })
+    const r = await api('POST', '/shops', {
+      project_no: ++project,
+      kind: 'business',
+      category: 'blog',
+      name: 'My blog',
+    })
     assert.equal(r.status, 201)
     assert.equal(r.json.category, 'blog')
     assert.equal(r.json.features.ecommerce.enabled, false)
@@ -315,8 +437,14 @@ describe('provisioning API', () => {
   })
   test('features: bad feature or bad value is 400, unknown shop is 404', async () => {
     const created = await api('POST', '/shops', { project_no: ++project, kind: 'store', name: 'Shop' })
-    assert.equal((await api('POST', `/shops/${created.json.shop_id}/features`, { feature: 'x', enabled: true })).status, 400)
-    assert.equal((await api('POST', `/shops/${created.json.shop_id}/features`, { feature: 'ecommerce', enabled: 'yes' })).status, 400)
+    assert.equal(
+      (await api('POST', `/shops/${created.json.shop_id}/features`, { feature: 'x', enabled: true })).status,
+      400,
+    )
+    assert.equal(
+      (await api('POST', `/shops/${created.json.shop_id}/features`, { feature: 'ecommerce', enabled: 'yes' })).status,
+      400,
+    )
     assert.equal((await api('POST', '/shops/nope/features', { feature: 'ecommerce', enabled: true })).status, 404)
   })
 })

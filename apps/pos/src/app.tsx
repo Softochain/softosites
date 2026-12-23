@@ -17,7 +17,7 @@
 //   GET  /api/sessions              Recent sessions with their Z reports
 //   POST /api/hold, GET /api/held, POST /api/held/:id/resume   Hold and resume carts
 //   GET  /api/reports/daily         Daily POS sales (from ShopNex)
-//   POST /api/settings, POST /api/registers   Owners and admins: settings, registers
+//   POST /api/settings, POST /api/registers   Owners and admins: settings, registers (capped at the plan's POS outlets)
 import { Hono, type Context } from 'hono'
 import { ShopnexError, type Session as ShopSession, type ShopnexApp } from '@shopnex/app'
 import { previewPayment } from './cart.js'
@@ -46,6 +46,8 @@ type Access = {
   cashier: string
   role: string | null
   entitled: boolean
+  /** The plan's POS outlets (active registers): null = no limit */
+  outlets: number | null
   allowed: boolean
 }
 
@@ -75,7 +77,17 @@ export function buildApp(deps: {
   const coreFor = deps.coreFor ?? ((session: ShopSession) => adminCore(session.admin))
   const fetchSms = deps.fetchSms ?? fetch
   // Whether a staff member may sell, and the plan check: asked once a minute, not on every scan
-  const accessCache = new Map<string, { at: number; entitled: boolean; allowed: boolean; role: string | null; name: string | null }>()
+  const accessCache = new Map<
+    string,
+    {
+      at: number
+      entitled: boolean
+      outlets: number | null
+      allowed: boolean
+      role: string | null
+      name: string | null
+    }
+  >()
 
   const app = new Hono()
   app.route('/', shopnex.routes)
@@ -83,7 +95,8 @@ export function buildApp(deps: {
   app.onError((error, c) => {
     if (error instanceof HttpError) return c.json({ error: error.message, code: error.code }, error.status)
     if (error instanceof PosStoreError) {
-      const status = error.code === 'NOT_FOUND' ? 404 : error.code === 'INVALID' ? 400 : 409
+      const status =
+        error.code === 'NOT_FOUND' ? 404 : error.code === 'INVALID' ? 400 : error.code === 'LIMIT_REACHED' ? 422 : 409
       return c.json({ error: error.message, code: error.code }, status)
     }
     if (error instanceof SettingsError) return c.json({ error: error.message }, 400)
@@ -108,8 +121,15 @@ export function buildApp(deps: {
     const cacheKey = `${session.instance}|${session.shopId}|${session.userId}`
     let cached = accessCache.get(cacheKey)
     if (!cached || Date.now() - cached.at > ACCESS_TTL) {
-      const [entitled, who] = await Promise.all([core.entitled(), core.access(session.userId)])
-      cached = { at: Date.now(), entitled, allowed: who.allowed, role: who.role, name: who.name }
+      const [plan, who] = await Promise.all([core.plan(), core.access(session.userId)])
+      cached = {
+        at: Date.now(),
+        entitled: plan.entitled,
+        outlets: plan.outlets,
+        allowed: who.allowed,
+        role: who.role,
+        name: who.name,
+      }
       accessCache.set(cacheKey, cached)
       if (accessCache.size > 5000) accessCache.delete(accessCache.keys().next().value!)
     }
@@ -121,20 +141,24 @@ export function buildApp(deps: {
       cashier: cached.name || 'Staff',
       role: cached.role,
       entitled: cached.entitled,
+      outlets: cached.outlets,
       allowed: cached.allowed,
     }
   }
 
   async function guard(c: Context) {
     const a = await access(c)
-    if (!a.entitled) throw new HttpError(403, 'Point of Sale is not part of your plan. Upgrade your plan to use it.', 'plan_feature')
-    if (!a.allowed) throw new HttpError(403, 'You do not have the Point of sale permission. Ask the shop owner.', 'no_permission')
+    if (!a.entitled)
+      throw new HttpError(403, 'Point of Sale is not part of your plan. Upgrade your plan to use it.', 'plan_feature')
+    if (!a.allowed)
+      throw new HttpError(403, 'You do not have the Point of sale permission. Ask the shop owner.', 'no_permission')
     return a
   }
 
   async function manager(c: Context) {
     const a = await guard(c)
-    if (a.role !== 'owner' && a.role !== 'admin') throw new HttpError(403, 'Only the owner or an admin can change POS settings', 'not_manager')
+    if (a.role !== 'owner' && a.role !== 'admin')
+      throw new HttpError(403, 'Only the owner or an admin can change POS settings', 'not_manager')
     return a
   }
 
@@ -170,7 +194,14 @@ export function buildApp(deps: {
       store.openSession(a.key),
       store.heldCarts(a.key),
     ])
-    return c.json({ settings: publicSettings(settings), registers, sessions, held, cashier: a.cashier, manager: a.role === 'owner' || a.role === 'admin' })
+    return c.json({
+      settings: publicSettings(settings),
+      registers,
+      sessions,
+      held,
+      cashier: a.cashier,
+      manager: a.role === 'owner' || a.role === 'admin',
+    })
   })
 
   // --- catalog and customers ---
@@ -204,7 +235,10 @@ export function buildApp(deps: {
     const offline = input.offline === true
     // The session it was rung in if that is still open, else whatever is open on the register now
     const claimed = typeof input.sessionId === 'string' ? await store.session(a.key, input.sessionId) : null
-    const session = claimed && !claimed.closedAt && claimed.registerId === register.id ? claimed : await store.currentSession(a.key, register.id)
+    const session =
+      claimed && !claimed.closedAt && claimed.registerId === register.id
+        ? claimed
+        : await store.currentSession(a.key, register.id)
     if (!session && !offline) throw new HttpError(409, 'Open the register before selling', 'no_session')
 
     const settings = await readSettings(a.session.data)
@@ -216,7 +250,8 @@ export function buildApp(deps: {
       name: typeof input.name === 'string' && input.name.trim() ? input.name.trim().slice(0, 200) : undefined,
       items: input.items,
       orderDiscountCents: input.orderDiscountCents,
-      tax: settings.taxRatePercent > 0 ? { ratePercent: settings.taxRatePercent, included: settings.taxIncluded } : null,
+      tax:
+        settings.taxRatePercent > 0 ? { ratePercent: settings.taxRatePercent, included: settings.taxIncluded } : null,
       roundingStepCents: settings.roundingStepCents,
       tenders,
       register: slug(register.name),
@@ -497,15 +532,20 @@ export function buildApp(deps: {
     return c.json({ message: 'Saved', settings: publicSettings(settings) })
   })
 
+  // A new (or switched back on) register past the plan's POS outlets: 422 LIMIT_REACHED
   app.post('/api/registers', async (c) => {
     const a = await manager(c)
     const input = await body(c)
-    const register = await store.saveRegister(a.key, {
-      id: typeof input.id === 'string' && input.id ? input.id : undefined,
-      name: input.name,
-      location: input.location,
-      active: input.active,
-    })
+    const register = await store.saveRegister(
+      a.key,
+      {
+        id: typeof input.id === 'string' && input.id ? input.id : undefined,
+        name: input.name,
+        location: input.location,
+        active: input.active,
+      },
+      a.outlets,
+    )
     return c.json(register)
   })
 

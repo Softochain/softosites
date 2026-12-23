@@ -65,7 +65,10 @@ describe('cash sessions', () => {
       totalCents: 15_000,
       tenders: [{ method: 'cash', amountCents: 15_000, reference: null }],
     })
-    await sale(null, register.id, { totalCents: 99_999, tenders: [{ method: 'cash', amountCents: 99_999, reference: null }] })
+    await sale(null, register.id, {
+      totalCents: 99_999,
+      tenders: [{ method: 'cash', amountCents: 99_999, reference: null }],
+    })
 
     const x = await store.xReport(shop, session.id)
     assert.equal(x.sales, 3)
@@ -86,7 +89,10 @@ describe('cash sessions', () => {
     assert.equal(report.countedCashCents, 77_500)
     await assert.rejects(store.closeSession(shop, session.id, 1, 'Rahim'), { code: 'NO_SESSION' })
     // The Z report is frozen: a late row does not change it
-    await sale(session.id, register.id, { totalCents: 1, tenders: [{ method: 'cash', amountCents: 1, reference: null }] })
+    await sale(session.id, register.id, {
+      totalCents: 1,
+      tenders: [{ method: 'cash', amountCents: 1, reference: null }],
+    })
     assert.equal((await store.xReport(shop, session.id)).grossSalesCents, 163_000)
 
     // The next session on the register gets Z #2
@@ -134,7 +140,11 @@ describe('the sale log', () => {
 
 describe('held carts', () => {
   test('a held cart is resumed once', async () => {
-    const held = await store.holdCart(shop, { label: 'Table 4', cart: { lines: [{ variantId: 'v', quantity: 1 }] }, user: 'Rahim' })
+    const held = await store.holdCart(shop, {
+      label: 'Table 4',
+      cart: { lines: [{ variantId: 'v', quantity: 1 }] },
+      user: 'Rahim',
+    })
     assert.equal(held.label, 'Table 4')
     assert.equal((await store.heldCarts(shop)).length, 1)
     assert.equal(await store.resumeCart(other, held.id), null)
@@ -145,5 +155,18 @@ describe('held carts', () => {
 
   test('an empty cart cannot be held', async () => {
     await assert.rejects(store.holdCart(shop, { label: '', cart: { lines: [] }, user: 'x' }), { code: 'INVALID' })
+  })
+})
+
+describe('register limit', () => {
+  test('saveRegister refuses an active register past maxActive, per shop; inactive ones do not count', async () => {
+    await store.saveRegister(shop, { name: 'One' }, 2)
+    await store.saveRegister(shop, { name: 'Two' }, 2)
+    await assert.rejects(store.saveRegister(shop, { name: 'Three' }, 2), { code: 'LIMIT_REACHED' })
+    await store.saveRegister(shop, { name: 'Spare', active: false }, 2)
+    await store.saveRegister(other, { name: 'Other shop' }, 1)
+    await assert.rejects(store.saveRegister(shop, { name: 'Four' }, 0), { code: 'LIMIT_REACHED' })
+    await store.saveRegister(shop, { name: 'Five' }, null)
+    assert.equal((await store.registers(shop)).length, 4)
   })
 })

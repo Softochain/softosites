@@ -39,7 +39,8 @@ export type SaleResult = {
 }
 
 export type PosCore = {
-  entitled(): Promise<boolean>
+  /** Whether the plan includes POS, and how many outlets (active registers) it allows: null = no limit */
+  plan(): Promise<{ entitled: boolean; outlets: number | null }>
   access(userId: string): Promise<{ allowed: boolean; role: string | null; name: string | null }>
   createSale(body: Record<string, unknown>): Promise<SaleResult>
   refund(orderId: string, body: Record<string, unknown>): Promise<CoreOrder>
@@ -55,10 +56,15 @@ const q = (params: Record<string, string | number>) =>
 
 export function adminCore(admin: AdminClient): PosCore {
   return {
-    async entitled() {
-      const features = await admin.get<{ entitlements?: { pos?: boolean } }>('/features')
-      // An install without SoftoChain plans answers without entitlements: POS is allowed there
-      return features.entitlements?.pos !== false
+    async plan() {
+      const features = await admin.get<{ entitlements?: { pos?: boolean; posOutlets?: number | null } }>('/features')
+      // An install without SoftoChain plans answers without entitlements: POS is allowed there. An older ShopNex without
+      // `posOutlets` sets no outlet limit.
+      const outlets = features.entitlements?.posOutlets
+      return {
+        entitled: features.entitlements?.pos !== false,
+        outlets: typeof outlets === 'number' && Number.isFinite(outlets) ? Math.max(0, Math.floor(outlets)) : null,
+      }
     },
     access: (userId) => admin.get(`/staff/pos-access/${encodeURIComponent(userId)}`),
     createSale: (body) => admin.post('/pos/sales', body),

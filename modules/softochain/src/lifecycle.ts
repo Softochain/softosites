@@ -16,7 +16,7 @@ import { attachDomain } from './domains'
 import { FieldError } from './errors'
 import { featureView, validateCategory, type FeatureView } from './features'
 import { makeOwner, resolveOwner, type OwnerInput } from './owner'
-import { limitsOf } from './plans'
+import { limitsOf, posOf } from './plans'
 import { buildView, kickSiteBuild, queueSiteBuild, type SiteBuildView } from './site-build'
 import {
   PLANS,
@@ -46,9 +46,11 @@ export function validateSlug(slug: string): string {
   if (!/^[a-z0-9-]{3,40}$/.test(value)) {
     throw new FieldError('VALIDATION_FAILED', 'Use 3 to 40 letters, digits or hyphens', { slug: 'invalid' })
   }
-  if (!isSubdomainSlug(value)) throw new FieldError('VALIDATION_FAILED', 'This name is not available', { slug: 'reserved' })
+  if (!isSubdomainSlug(value))
+    throw new FieldError('VALIDATION_FAILED', 'This name is not available', { slug: 'reserved' })
   // p10234 is a project's preview address: nobody may claim it by choosing it as a name
-  if (/^p\d+$/.test(value)) throw new FieldError('VALIDATION_FAILED', 'This name is not available', { slug: 'reserved' })
+  if (/^p\d+$/.test(value))
+    throw new FieldError('VALIDATION_FAILED', 'This name is not available', { slug: 'reserved' })
   return value
 }
 
@@ -105,8 +107,15 @@ export async function load(conn: Conn, shopId: string) {
 
 export async function toView(conn: Conn, shop: Shop, sc: SoftochainShop, now = new Date()): Promise<ShopView> {
   const status = effectiveStatus(sc, now)
-  const domains = await conn.select().from(shopDomains).where(eq(shopDomains.shopId, shop.id)).orderBy(asc(shopDomains.createdAt))
-  const preview = sc.projectNo != null && shop.slug === previewSlug(sc.projectNo) && ROOT_DOMAIN ? subdomainUrl(shop.slug, ROOT_DOMAIN) : null
+  const domains = await conn
+    .select()
+    .from(shopDomains)
+    .where(eq(shopDomains.shopId, shop.id))
+    .orderBy(asc(shopDomains.createdAt))
+  const preview =
+    sc.projectNo != null && shop.slug === previewSlug(sc.projectNo) && ROOT_DOMAIN
+      ? subdomainUrl(shop.slug, ROOT_DOMAIN)
+      : null
   const live = status === 'active' ? ((await withStorefrontUrl(shop, conn)).storefrontUrl ?? null) : null
   return {
     shop_id: shop.id,
@@ -143,19 +152,24 @@ export async function getViewByProjectNo(conn: Conn, projectNo: number, now = ne
   if (!Number.isInteger(projectNo) || projectNo < 1 || projectNo > 2_000_000_000) {
     throw new FieldError('VALIDATION_FAILED', 'project_no is invalid', { project_no: 'invalid' })
   }
-  const [row] = await conn.select({ shopId: softochainShops.shopId }).from(softochainShops).where(eq(softochainShops.projectNo, projectNo))
+  const [row] = await conn
+    .select({ shopId: softochainShops.shopId })
+    .from(softochainShops)
+    .where(eq(softochainShops.projectNo, projectNo))
   if (!row) throw new FieldError('NOT_FOUND', 'Shop not found')
   return getView(conn, row.shopId, now)
 }
 
 function validateCreate(input: CreatePreviewInput) {
   const fields: Record<string, string> = {}
-  if (!Number.isInteger(input.project_no) || input.project_no < 1 || input.project_no > 2_000_000_000) fields.project_no = 'invalid'
+  if (!Number.isInteger(input.project_no) || input.project_no < 1 || input.project_no > 2_000_000_000)
+    fields.project_no = 'invalid'
   if (!SHOP_KINDS.includes(input.kind)) fields.kind = 'invalid'
   if (input.category != null && !SHOP_CATEGORIES.includes(input.category as ShopCategory)) fields.category = 'invalid'
   const name = typeof input.name === 'string' ? input.name.trim() : ''
   if (!name || name.length > 100) fields.name = 'invalid'
-  if (input.prompt != null && (typeof input.prompt !== 'string' || input.prompt.length > 2000)) fields.prompt = 'too_long'
+  if (input.prompt != null && (typeof input.prompt !== 'string' || input.prompt.length > 2000))
+    fields.prompt = 'too_long'
   if (input.language != null && !LANGUAGE.test(input.language)) fields.language = 'invalid'
   if (input.currency != null && !CURRENCY.test(input.currency)) fields.currency = 'invalid'
   const hours = input.trial_hours ?? 24
@@ -176,9 +190,13 @@ export async function createPreview(input: CreatePreviewInput, now = new Date())
   // The person first: if that fails nothing is half made
   const ownerUser = input.owner ? await resolveOwner(input.owner) : null
   const view = await db.transaction(async (tx) => {
-    const [dupProject] = await tx.select({ id: softochainShops.shopId }).from(softochainShops).where(eq(softochainShops.projectNo, input.project_no))
+    const [dupProject] = await tx
+      .select({ id: softochainShops.shopId })
+      .from(softochainShops)
+      .where(eq(softochainShops.projectNo, input.project_no))
     const [dupSlug] = await tx.select({ id: shops.id }).from(shops).where(eq(shops.slug, slug))
-    if (dupProject || dupSlug) throw new FieldError('CONFLICT', 'This project already has a shop', { project_no: 'taken' })
+    if (dupProject || dupSlug)
+      throw new FieldError('CONFLICT', 'This project already has a shop', { project_no: 'taken' })
     const id = randomUUID()
     const [shop] = await tx
       .insert(shops)
@@ -236,7 +254,12 @@ export async function claim(shopId: string, owner: OwnerInput, now = new Date())
   })
 }
 
-export type ActivateInput = { plan: string; order_id?: number | null; slug?: string | null; custom_domain?: string | null }
+export type ActivateInput = {
+  plan: string
+  order_id?: number | null
+  slug?: string | null
+  custom_domain?: string | null
+}
 
 /** Payment received: the shop goes live on a plan. Allowed from trial or expired (a late payment revives the preview). */
 export async function activate(shopId: string, input: ActivateInput, now = new Date()): Promise<ShopView> {
@@ -280,23 +303,32 @@ export async function activate(shopId: string, input: ActivateInput, now = new D
 }
 
 export async function suspend(shopId: string, now = new Date()): Promise<ShopView> {
-  return db.transaction(async (tx) => {
-    const { shop, sc } = await load(tx, shopId)
-    if (sc.status === 'suspended') return toView(tx, shop, sc, now)
-    if (sc.status === 'expired' || sc.status === 'deleted') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be suspended`)
-    return toView(tx, shop, await touch(tx, shopId, { status: 'suspended', suspendedAt: now }), now)
-  }).finally(() => purgeStorefront(shopId))
+  return db
+    .transaction(async (tx) => {
+      const { shop, sc } = await load(tx, shopId)
+      if (sc.status === 'suspended') return toView(tx, shop, sc, now)
+      if (sc.status === 'expired' || sc.status === 'deleted')
+        throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be suspended`)
+      return toView(tx, shop, await touch(tx, shopId, { status: 'suspended', suspendedAt: now }), now)
+    })
+    .finally(() => purgeStorefront(shopId))
 }
 
 /** Back to what it was: active when it had been paid for, else its trial (or expired when the trial has run out meanwhile) */
 export async function unsuspend(shopId: string, now = new Date()): Promise<ShopView> {
-  return db.transaction(async (tx) => {
-    const { shop, sc } = await load(tx, shopId)
-    if (sc.status === 'active' || sc.status === 'trial') return toView(tx, shop, sc, now)
-    if (sc.status !== 'suspended') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be unsuspended`)
-    const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
-    return toView(tx, shop, await touch(tx, shopId, { status, suspendedAt: null }), now)
-  }).finally(() => purgeStorefront(shopId))
+  return db
+    .transaction(async (tx) => {
+      const { shop, sc } = await load(tx, shopId)
+      if (sc.status === 'active' || sc.status === 'trial') return toView(tx, shop, sc, now)
+      if (sc.status !== 'suspended') throw new FieldError('CONFLICT', `A ${sc.status} shop cannot be unsuspended`)
+      const status: ShopStatus = sc.activatedAt
+        ? 'active'
+        : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime()
+          ? 'trial'
+          : 'expired'
+      return toView(tx, shop, await touch(tx, shopId, { status, suspendedAt: null }), now)
+    })
+    .finally(() => purgeStorefront(shopId))
 }
 
 /**
@@ -304,17 +336,19 @@ export async function unsuspend(shopId: string, now = new Date()): Promise<ShopV
  * (status-gate.ts); as well, its API tokens are revoked and the staff sessions working in it are signed out (H4).
  */
 export async function terminate(shopId: string, now = new Date()): Promise<ShopView> {
-  return db.transaction(async (tx) => {
-    const { shop, sc } = await load(tx, shopId)
-    if (sc.status === 'deleted') return toView(tx, shop, sc, now)
-    const next = await touch(tx, shopId, {
-      status: 'deleted',
-      terminatedAt: now,
-      purgeAfter: new Date(now.getTime() + PURGE_AFTER_DAYS * DAY),
+  return db
+    .transaction(async (tx) => {
+      const { shop, sc } = await load(tx, shopId)
+      if (sc.status === 'deleted') return toView(tx, shop, sc, now)
+      const next = await touch(tx, shopId, {
+        status: 'deleted',
+        terminatedAt: now,
+        purgeAfter: new Date(now.getTime() + PURGE_AFTER_DAYS * DAY),
+      })
+      await revokeAccess(tx, shopId, now)
+      return toView(tx, shop, next, now)
     })
-    await revokeAccess(tx, shopId, now)
-    return toView(tx, shop, next, now)
-  }).finally(() => purgeStorefront(shopId))
+    .finally(() => purgeStorefront(shopId))
 }
 
 /**
@@ -323,13 +357,19 @@ export async function terminate(shopId: string, now = new Date()): Promise<ShopV
  * revoked at termination stay revoked. Restoring a shop that is not deleted changes nothing; a purged shop is NOT_FOUND.
  */
 export async function restore(shopId: string, now = new Date()): Promise<ShopView> {
-  return db.transaction(async (tx) => {
-    const { shop, sc } = await load(tx, shopId)
-    if (sc.status !== 'deleted') return toView(tx, shop, sc, now)
-    const status: ShopStatus = sc.activatedAt ? 'active' : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime() ? 'trial' : 'expired'
-    const next = await touch(tx, shopId, { status, terminatedAt: null, purgeAfter: null, suspendedAt: null })
-    return toView(tx, shop, next, now)
-  }).finally(() => purgeStorefront(shopId))
+  return db
+    .transaction(async (tx) => {
+      const { shop, sc } = await load(tx, shopId)
+      if (sc.status !== 'deleted') return toView(tx, shop, sc, now)
+      const status: ShopStatus = sc.activatedAt
+        ? 'active'
+        : sc.trialEndsAt && sc.trialEndsAt.getTime() > now.getTime()
+          ? 'trial'
+          : 'expired'
+      const next = await touch(tx, shopId, { status, terminatedAt: null, purgeAfter: null, suspendedAt: null })
+      return toView(tx, shop, next, now)
+    })
+    .finally(() => purgeStorefront(shopId))
 }
 
 /** Revokes every live API token of the shop and ends the staff sessions whose active shop it is */
@@ -339,17 +379,23 @@ export async function revokeAccess(conn: Conn, shopId: string, now = new Date())
     .set({ revokedAt: now })
     .where(and(eq(apiTokens.shopId, shopId), isNull(apiTokens.revokedAt)))
     .returning({ id: apiTokens.id })
-  const sessions = await conn.delete(session).where(eq(session.activeOrganizationId, shopId)).returning({ id: session.id })
+  const sessions = await conn
+    .delete(session)
+    .where(eq(session.activeOrganizationId, shopId))
+    .returning({ id: session.id })
   return { tokens: tokens.length, sessions: sessions.length }
 }
 
 export async function changePlan(shopId: string, planInput: string, now = new Date()): Promise<ShopView> {
-  if (!PAID_PLANS.includes(planInput as never)) throw new FieldError('VALIDATION_FAILED', 'Unknown plan', { plan: 'invalid' })
-  return db.transaction(async (tx) => {
-    const { shop, sc } = await load(tx, shopId)
-    if (sc.status !== 'active') throw new FieldError('CONFLICT', 'Only an active shop can change plan')
-    return toView(tx, shop, await touch(tx, shopId, { plan: planInput }), now)
-  }).finally(() => purgeStorefront(shopId))
+  if (!PAID_PLANS.includes(planInput as never))
+    throw new FieldError('VALIDATION_FAILED', 'Unknown plan', { plan: 'invalid' })
+  return db
+    .transaction(async (tx) => {
+      const { shop, sc } = await load(tx, shopId)
+      if (sc.status !== 'active') throw new FieldError('CONFLICT', 'Only an active shop can change plan')
+      return toView(tx, shop, await touch(tx, shopId, { plan: planInput }), now)
+    })
+    .finally(() => purgeStorefront(shopId))
 }
 
 /** Gives a preview more time (1 to 720 hours from the later of now and its current end); an expired one comes back */
@@ -357,27 +403,33 @@ export async function extendPreview(shopId: string, hours: number, now = new Dat
   if (!Number.isInteger(hours) || hours < 1 || hours > 720) {
     throw new FieldError('VALIDATION_FAILED', 'hours must be 1 to 720', { hours: 'invalid' })
   }
-  return db.transaction(async (tx) => {
-    const { shop, sc } = await load(tx, shopId)
-    if (sc.status !== 'trial' && sc.status !== 'expired') throw new FieldError('CONFLICT', 'Only a preview can be extended')
-    const base = Math.max(now.getTime(), sc.trialEndsAt?.getTime() ?? 0)
-    const next = await touch(tx, shopId, { status: 'trial', trialEndsAt: new Date(base + hours * HOUR) })
-    return toView(tx, shop, next, now)
-  }).finally(() => purgeStorefront(shopId))
+  return db
+    .transaction(async (tx) => {
+      const { shop, sc } = await load(tx, shopId)
+      if (sc.status !== 'trial' && sc.status !== 'expired')
+        throw new FieldError('CONFLICT', 'Only a preview can be extended')
+      const base = Math.max(now.getTime(), sc.trialEndsAt?.getTime() ?? 0)
+      const next = await touch(tx, shopId, { status: 'trial', trialEndsAt: new Date(base + hours * HOUR) })
+      return toView(tx, shop, next, now)
+    })
+    .finally(() => purgeStorefront(shopId))
 }
 
 /** Deletes a preview for good (rows go with the shop). Active, suspended and already-deleted shops are refused. */
 export async function deletePreview(shopId: string, now = new Date()) {
-  return db.transaction(async (tx) => {
-    const { sc } = await load(tx, shopId)
-    if (effectiveStatus(sc, now) !== 'trial' && effectiveStatus(sc, now) !== 'expired') {
-      throw new FieldError('CONFLICT', 'Only a preview can be deleted; terminate a live shop instead')
-    }
-    return purgeShop(tx, shopId)
-  }).then(async (purged) => {
-    await deleteStorage(purged)
-    return { ok: true as const }
-  }).finally(() => purgeStorefront(shopId))
+  return db
+    .transaction(async (tx) => {
+      const { sc } = await load(tx, shopId)
+      if (effectiveStatus(sc, now) !== 'trial' && effectiveStatus(sc, now) !== 'expired') {
+        throw new FieldError('CONFLICT', 'Only a preview can be deleted; terminate a live shop instead')
+      }
+      return purgeShop(tx, shopId)
+    })
+    .then(async (purged) => {
+      await deleteStorage(purged)
+      return { ok: true as const }
+    })
+    .finally(() => purgeStorefront(shopId))
 }
 
 type Purged = { shopId: string; objects: StoredObject[] }
@@ -467,7 +519,10 @@ export async function reserveAi(shopId: string, kind: 'build' | 'edit', day: str
   const cap = kind === 'build' ? limits.aiBuildsPerDay : limits.aiEditsPerDay
   const column = kind === 'build' ? softochainUsage.aiBuilds : softochainUsage.aiEdits
   const refuse = () => {
-    throw new FieldError('LIMIT_REACHED', `The daily limit of ${String(cap)} AI ${kind === 'build' ? 'builds' : 'edits'} is used up. It resets tomorrow, or upgrade the plan.`)
+    throw new FieldError(
+      'LIMIT_REACHED',
+      `The daily limit of ${String(cap)} AI ${kind === 'build' ? 'builds' : 'edits'} is used up. It resets tomorrow, or upgrade the plan.`,
+    )
   }
   if (cap !== null && cap < 1) refuse()
   const rows = await conn
@@ -488,12 +543,19 @@ export async function releaseAi(shopId: string, kind: 'build' | 'edit', day: str
   const column = kind === 'build' ? softochainUsage.aiBuilds : softochainUsage.aiEdits
   await conn
     .update(softochainUsage)
-    .set(kind === 'build' ? { aiBuilds: sql`greatest(${column} - 1, 0)` } : { aiEdits: sql`greatest(${column} - 1, 0)` })
+    .set(
+      kind === 'build' ? { aiBuilds: sql`greatest(${column} - 1, 0)` } : { aiEdits: sql`greatest(${column} - 1, 0)` },
+    )
     .where(and(eq(softochainUsage.shopId, shopId), eq(softochainUsage.day, day)))
 }
 
 /** Adds the tokens of an AI run to the shop's day */
-export async function recordAiTokens(shopId: string, day: string, tokens: { inputTokens?: number; outputTokens?: number }, conn: Conn = db) {
+export async function recordAiTokens(
+  shopId: string,
+  day: string,
+  tokens: { inputTokens?: number; outputTokens?: number },
+  conn: Conn = db,
+) {
   const input = Math.max(0, Math.floor(tokens.inputTokens ?? 0))
   const output = Math.max(0, Math.floor(tokens.outputTokens ?? 0))
   if (!input && !output) return
@@ -526,7 +588,8 @@ export async function usage(shopId: string, days: number, now = new Date(), conn
     ai_edits_limit: limits.aiEditsPerDay,
     storage_limit_mb: limits.storageMb,
     landing_pages_limit: limits.landingPages,
-    pos_outlets: limits.posOutlets,
+    // The outlets the POS app may run (null: unlimited); 0 whenever the plan has no POS
+    pos_outlets: posOf(limits).posOutlets,
     // Visitor and order counts come from storefront analytics, which this install does not have yet: reported as null, not made up
     visitors_7d: null as number | null,
     orders_7d: null as number | null,

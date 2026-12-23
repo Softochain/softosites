@@ -11,7 +11,7 @@ type Db = NodePgDatabase<Record<string, never>>
 
 export class PosStoreError extends Error {
   constructor(
-    readonly code: 'NOT_FOUND' | 'SESSION_OPEN' | 'NO_SESSION' | 'INVALID',
+    readonly code: 'NOT_FOUND' | 'SESSION_OPEN' | 'NO_SESSION' | 'INVALID' | 'LIMIT_REACHED',
     message: string,
   ) {
     super(message)
@@ -47,10 +47,21 @@ export type SessionReport = {
   overShortCents: number | null
 }
 
-const clip = (s: unknown, max: number) => String(s ?? '').trim().slice(0, max)
+const clip = (s: unknown, max: number) =>
+  String(s ?? '')
+    .trim()
+    .slice(0, max)
+
+/** The refusal when a shop already runs every POS outlet (active register) its plan allows */
+export const outletLimitMessage = (limit: number) =>
+  `Your plan allows ${limit} POS outlet${limit === 1 ? '' : 's'} (registers). Switch one off or upgrade the plan to add more.`
 
 /** Pure: the report of a session from its sale and return rows (tests use it directly) */
-export function sessionReport(session: Session, rows: SaleRow[], countedCashCents: number | null = null): SessionReport {
+export function sessionReport(
+  session: Session,
+  rows: SaleRow[],
+  countedCashCents: number | null = null,
+): SessionReport {
   const byMethod: Record<string, number> = { cash: 0, card: 0, bkash: 0 }
   let grossSalesCents = 0
   let discountCents = 0
@@ -100,6 +111,22 @@ export function openStore(db: Db) {
   const scope = (t: { instance: AnyPgColumn; shopId: AnyPgColumn }, key: ShopKey) =>
     and(eq(t.instance, key.instance), eq(t.shopId, key.shopId))
 
+  // Refuses one more active register past the plan's outlet limit (null/undefined: unlimited). Locks the shop's registers
+  // for the transaction first, so two owners adding one at once cannot both get past the count.
+  async function assertOutletRoom(
+    tx: Parameters<Parameters<Db['transaction']>[0]>[0],
+    key: ShopKey,
+    maxActive: number | null | undefined,
+  ) {
+    if (maxActive === null || maxActive === undefined) return
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`pos-registers|${key.instance}|${key.shopId}`}))`)
+    const [row] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(registers)
+      .where(and(scope(registers, key), eq(registers.active, true)))
+    if ((row?.n ?? 0) >= maxActive) throw new PosStoreError('LIMIT_REACHED', outletLimitMessage(maxActive))
+  }
+
   const store = {
     // --- registers ---
     async registers(key: ShopKey): Promise<Register[]> {
@@ -114,25 +141,42 @@ export function openStore(db: Db) {
       return row ?? null
     },
 
-    async saveRegister(key: ShopKey, input: { id?: string; name: unknown; location?: unknown; active?: unknown }) {
+    /**
+     * Adds or edits a register. `maxActive` is the plan's POS outlet limit (null/undefined: unlimited): adding an active
+     * register, or switching an inactive one back on, past it is refused with LIMIT_REACHED. Renaming or switching off
+     * always works, so a shop over its limit after a downgrade can still tidy up.
+     */
+    async saveRegister(
+      key: ShopKey,
+      input: { id?: string; name: unknown; location?: unknown; active?: unknown },
+      maxActive?: number | null,
+    ) {
       const name = clip(input.name, 60)
       if (!name) throw new PosStoreError('INVALID', 'A register needs a name')
       const location = clip(input.location, 120)
       const active = input.active !== false
-      if (input.id) {
-        const [row] = await db
-          .update(registers)
-          .set({ name, location, active })
-          .where(and(scope(registers, key), eq(registers.id, input.id)))
+      return db.transaction(async (tx) => {
+        if (input.id) {
+          const [current] = await tx
+            .select()
+            .from(registers)
+            .where(and(scope(registers, key), eq(registers.id, input.id)))
+          if (!current) throw new PosStoreError('NOT_FOUND', 'No such register')
+          if (active && !current.active) await assertOutletRoom(tx, key, maxActive)
+          const [row] = await tx
+            .update(registers)
+            .set({ name, location, active })
+            .where(and(scope(registers, key), eq(registers.id, input.id)))
+            .returning()
+          return row!
+        }
+        if (active) await assertOutletRoom(tx, key, maxActive)
+        const [row] = await tx
+          .insert(registers)
+          .values({ id: randomUUID(), ...key, name, location, active, createdAt: Date.now() })
           .returning()
-        if (!row) throw new PosStoreError('NOT_FOUND', 'No such register')
-        return row
-      }
-      const [row] = await db
-        .insert(registers)
-        .values({ id: randomUUID(), ...key, name, location, active, createdAt: Date.now() })
-        .returning()
-      return row!
+        return row!
+      })
     },
 
     /** The first register, made on first use so a new shop can sell straight away */
@@ -249,7 +293,10 @@ export function openStore(db: Db) {
     },
 
     /** Records a sale or return once per client key; a second record of the same key returns the first */
-    async recordSale(key: ShopKey, row: Omit<SaleRow, 'id' | 'instance' | 'shopId' | 'createdAt'> & { createdAt?: number }) {
+    async recordSale(
+      key: ShopKey,
+      row: Omit<SaleRow, 'id' | 'instance' | 'shopId' | 'createdAt'> & { createdAt?: number },
+    ) {
       const [inserted] = await db
         .insert(sales)
         .values({ id: randomUUID(), ...key, createdAt: Date.now(), ...row })

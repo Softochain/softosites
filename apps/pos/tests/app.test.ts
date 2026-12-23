@@ -16,9 +16,14 @@ const VARIANT = '33333333-3333-4333-8333-333333333333'
 // Each test sets these
 let user = 'owner-1'
 let entitled = true
+let outlets: number | null = null
 let staff: Record<string, { allowed: boolean; role: string | null; name: string | null }> = {}
 const saved = new Map<string, unknown>()
-const calls: { createSale: Record<string, unknown>[]; refund: unknown[]; email: unknown[] } = { createSale: [], refund: [], email: [] }
+const calls: { createSale: Record<string, unknown>[]; refund: unknown[]; email: unknown[] } = {
+  createSale: [],
+  refund: [],
+  email: [],
+}
 let refunds: { id: string; amountCents: number; createdAt: string }[] = []
 let smsRequests: { url: string; body: unknown }[] = []
 
@@ -32,13 +37,15 @@ const order = (): CoreOrder => ({
   taxCents: 6_261,
   taxesIncluded: true,
   totalCents: 48_000,
-  items: [{ id: 'i1', title: 'Panjabi', variantTitle: 'L / Blue', quantity: 2, unitPriceCents: 25_000, discountCents: 2_000 }],
+  items: [
+    { id: 'i1', title: 'Panjabi', variantTitle: 'L / Blue', quantity: 2, unitPriceCents: 25_000, discountCents: 2_000 },
+  ],
   customer: { id: 'c1', name: 'Karim', email: 'karim@example.com', phone: '01712345678' },
   refunds,
 })
 
 const core: PosCore = {
-  entitled: async () => entitled,
+  plan: async () => ({ entitled, outlets }),
   access: async (id) => staff[id] ?? { allowed: false, role: null, name: null },
   createSale: async (body) => {
     calls.createSale.push(body)
@@ -85,6 +92,7 @@ beforeEach(async () => {
   saved.clear()
   user = 'owner-1'
   entitled = true
+  outlets = null
   staff = {
     'owner-1': { allowed: true, role: 'owner', name: 'Sohan' },
     'cashier-1': { allowed: true, role: 'staff', name: 'Rahim' },
@@ -169,7 +177,10 @@ describe('selling', () => {
     const res = await post('/api/sales', saleBody(register.id))
     assert.equal(res.status, 409)
     assert.equal(((await res.json()) as { code: string }).code, 'no_session')
-    const offline = await post('/api/sales', saleBody(register.id, 'offline-key-01', { offline: true, soldAt: '2026-12-23T07:00:00.000Z' }))
+    const offline = await post(
+      '/api/sales',
+      saleBody(register.id, 'offline-key-01', { offline: true, soldAt: '2026-12-23T07:00:00.000Z' }),
+    )
     assert.equal(offline.status, 200)
     assert.equal(calls.createSale[0]!.offline, true)
     assert.equal(calls.createSale[0]!.soldAt, '2026-12-23T07:00:00.000Z')
@@ -180,7 +191,11 @@ describe('selling', () => {
     const { register, session } = await openRegister()
     const first = await post('/api/sales', saleBody(register.id))
     assert.equal(first.status, 200)
-    const answer = (await first.json()) as { replayed: boolean; changeCents: number; sale: { sessionId: string; tenders: unknown } }
+    const answer = (await first.json()) as {
+      replayed: boolean
+      changeCents: number
+      sale: { sessionId: string; tenders: unknown }
+    }
     assert.equal(answer.replayed, false)
     assert.equal(answer.changeCents, 2_000)
     assert.equal(answer.sale.sessionId, session.id)
@@ -196,7 +211,10 @@ describe('selling', () => {
     assert.equal(((await again.json()) as { replayed: boolean }).replayed, true)
     assert.equal(calls.createSale.length, 1, 'nothing sold twice')
 
-    const x = (await (await app.request(`/api/sessions/${session.id}/x`)).json()) as { byMethod: { cash: number }; expectedCashCents: number }
+    const x = (await (await app.request(`/api/sessions/${session.id}/x`)).json()) as {
+      byMethod: { cash: number }
+      expectedCashCents: number
+    }
     assert.equal(x.byMethod.cash, 48_000)
     assert.equal(x.expectedCashCents, 148_000)
   })
@@ -212,7 +230,10 @@ describe('selling', () => {
     const { register, session } = await openRegister()
     await post('/api/sales', saleBody(register.id))
     const res = await post(`/api/sessions/${session.id}/close`, { countedCashCents: 147_000 })
-    const { report, session: closed } = (await res.json()) as { report: { overShortCents: number }; session: { zNumber: number } }
+    const { report, session: closed } = (await res.json()) as {
+      report: { overShortCents: number }
+      session: { zNumber: number }
+    }
     assert.equal(report.overShortCents, -1_000)
     assert.equal(closed.zNumber, 1)
     assert.equal((await post('/api/sales', saleBody(register.id, 'after-close-1'))).status, 409)
@@ -229,13 +250,20 @@ describe('returns and receipts', () => {
     assert.equal(((await res.json()) as { refundedCents: number }).refundedCents, 23_000)
     assert.equal(((await (await post('/api/returns', body)).json()) as { replayed: boolean }).replayed, true)
     assert.equal(calls.refund.length, 1)
-    const x = (await (await app.request(`/api/sessions/${session.id}/x`)).json()) as { byMethod: { cash: number }; refundsCents: number }
+    const x = (await (await app.request(`/api/sessions/${session.id}/x`)).json()) as {
+      byMethod: { cash: number }
+      refundsCents: number
+    }
     assert.equal(x.refundsCents, 23_000)
     assert.equal(x.byMethod.cash, 25_000)
   })
 
   test('only POS sales of this shop can be returned or printed', async () => {
-    assert.equal((await post('/api/returns', { key: 'return-key-02', orderId: ORDER, lines: [{ itemId: 'i1', quantity: 1 }] })).status, 404)
+    assert.equal(
+      (await post('/api/returns', { key: 'return-key-02', orderId: ORDER, lines: [{ itemId: 'i1', quantity: 1 }] }))
+        .status,
+      404,
+    )
     assert.equal((await app.request(`/api/receipt/${ORDER}`)).status, 404)
     assert.equal((await app.request('/api/orders/not-a-uuid')).status, 404)
   })
@@ -250,7 +278,15 @@ describe('returns and receipts', () => {
     const { register } = await openRegister()
     await post('/api/sales', saleBody(register.id))
     const html = await (await app.request(`/api/receipt/${ORDER}`)).text()
-    for (const text of ['80mm', 'Dhaka Fashion', 'Dhanmondi 27, Dhaka', 'BIN 000123456', '#1042', 'Panjabi', 'No exchange after 7 days']) {
+    for (const text of [
+      '80mm',
+      'Dhaka Fashion',
+      'Dhanmondi 27, Dhaka',
+      'BIN 000123456',
+      '#1042',
+      'Panjabi',
+      'No exchange after 7 days',
+    ]) {
       assert.ok(html.includes(text), `receipt shows ${text}`)
     }
     // Handed over ৳500 cash, ৳20 change
@@ -276,7 +312,11 @@ describe('settings, holds and reports', () => {
     assert.equal((await post('/api/settings', { smsWebhookUrl: 'https://127.0.0.1/x' })).status, 400)
     assert.equal((await post('/api/settings', { smsWebhookUrl: 'https://192.168.1.5/x' })).status, 400)
     assert.equal((await post('/api/settings', { smsWebhookUrl: 'https://localhost/x' })).status, 400)
-    const ok = await post('/api/settings', { taxRatePercent: 7.5, language: 'bn', smsWebhookUrl: 'https://sms.example.com/send' })
+    const ok = await post('/api/settings', {
+      taxRatePercent: 7.5,
+      language: 'bn',
+      smsWebhookUrl: 'https://sms.example.com/send',
+    })
     assert.equal(ok.status, 200)
     const state = (await (await app.request('/api/state')).json()) as { settings: Record<string, unknown> }
     assert.equal(state.settings.smsEnabled, true)
@@ -285,14 +325,18 @@ describe('settings, holds and reports', () => {
   })
 
   test('hold a cart and resume it once', async () => {
-    const held = (await (await post('/api/hold', { label: 'Mr. Alam', cart: { lines: [{ variantId: VARIANT, quantity: 1 }] } })).json()) as { id: string }
+    const held = (await (
+      await post('/api/hold', { label: 'Mr. Alam', cart: { lines: [{ variantId: VARIANT, quantity: 1 }] } })
+    ).json()) as { id: string }
     assert.equal(((await (await app.request('/api/held')).json()) as unknown[]).length, 1)
     assert.equal((await post(`/api/held/${held.id}/resume`)).status, 200)
     assert.equal((await post(`/api/held/${held.id}/resume`)).status, 404)
   })
 
   test('daily sales come from ShopNex for the asked days and time zone', async () => {
-    const [{ query }] = (await (await app.request('/api/reports/daily?days=3&tz=360')).json()) as [{ query: { from: string; to: string; tzOffsetMinutes: number } }]
+    const [{ query }] = (await (await app.request('/api/reports/daily?days=3&tz=360')).json()) as [
+      { query: { from: string; to: string; tzOffsetMinutes: number } },
+    ]
     assert.equal(query.tzOffsetMinutes, 360)
     assert.equal(Math.round((Date.parse(query.to) - Date.parse(query.from)) / 86_400_000), 3)
   })
@@ -300,5 +344,41 @@ describe('settings, holds and reports', () => {
   test('assets are served', async () => {
     assert.equal((await app.request('/assets/pos.js')).headers.get('content-type'), 'text/javascript')
     assert.equal(await (await app.request('/assets/cart.js')).text(), '/* cart */')
+  })
+})
+
+describe('POS outlets (the plan caps active registers)', () => {
+  const addRegister = async (body: Record<string, unknown>) => {
+    const res = await post('/api/registers', body)
+    return { status: res.status, json: (await res.json()) as { id?: string; code?: string; error?: string } }
+  }
+
+  test('Online Store (1 outlet): the first register is made, a second is refused with 422 LIMIT_REACHED', async () => {
+    outlets = 1
+    assert.equal((await app.request('/')).status, 200, 'the counter page still makes the first register')
+    const second = await addRegister({ name: 'Back door' })
+    assert.equal(second.status, 422)
+    assert.equal(second.json.code, 'LIMIT_REACHED')
+    assert.match(second.json.error!, /1 POS outlet/)
+    assert.equal((await store.registers(shop)).length, 1)
+  })
+
+  test('renaming works at the limit; a switched-off register frees the outlet but cannot come back past it', async () => {
+    outlets = 1
+    const first = await store.ensureRegister(shop)
+    assert.equal((await addRegister({ id: first.id, name: 'Front counter', active: true })).status, 200)
+    assert.equal((await addRegister({ id: first.id, name: 'Front counter', active: false })).status, 200)
+    const second = await addRegister({ name: 'Back door' })
+    assert.equal(second.status, 200)
+    const back = await addRegister({ id: first.id, name: 'Front counter', active: true })
+    assert.equal(back.status, 422)
+    assert.equal(back.json.code, 'LIMIT_REACHED')
+  })
+
+  test('Store Pro (unlimited) and an older ShopNex without posOutlets: no limit', async () => {
+    outlets = null
+    await store.ensureRegister(shop)
+    for (const name of ['Two', 'Three', 'Four']) assert.equal((await addRegister({ name })).status, 200)
+    assert.equal((await store.registers(shop)).length, 4)
   })
 })

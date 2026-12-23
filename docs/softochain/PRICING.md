@@ -3,30 +3,30 @@
 Three plans, BDT, paid by bKash / Nagad / Rocket / Upay through PiPra. Every plan: **0% transaction fee, unlimited
 orders**, the AI site builder, ad landing pages, BD couriers (Pathao, Steadfast, RedX) and COD + mobile-wallet checkout.
 
-| | **Business Site** | **Online Store** | **Store Pro** |
-|---|---|---|---|
-| Monthly | ৳499 | ৳1,199 | ৳2,499 |
-| 3 months | ৳1,349 (save 10%) | ৳3,249 (save 10%) | ৳6,749 (save 10%) |
-| Yearly | ৳4,788 (= ৳399/mo, save 20%) | ৳10,788 (= ৳899/mo, save 25%) | ৳23,988 (= ৳1,999/mo, save 20%) |
-| Storage | **5 GB** | 25 GB | 100 GB |
-| Products | 500 | 5,000 | Unlimited |
-| Orders / transaction fee | Unlimited / 0% | Unlimited / 0% | Unlimited / 0% |
-| Staff accounts | 3 | 10 | 25 |
-| Custom domains | 1 | 2 | 5 |
-| Ad landing pages | 10 | 50 | Unlimited |
-| AI builds / edits per day | 10 / 50 | 20 / 200 | 50 / 500 |
-| POS | — | 1 outlet included | Unlimited outlets |
-| Support | Chat & email | Chat & email | Priority |
+|                           | **Business Site**            | **Online Store**              | **Store Pro**                   |
+| ------------------------- | ---------------------------- | ----------------------------- | ------------------------------- |
+| Monthly                   | ৳499                         | ৳1,199                        | ৳2,499                          |
+| 3 months                  | ৳1,349 (save 10%)            | ৳3,249 (save 10%)             | ৳6,749 (save 10%)               |
+| Yearly                    | ৳4,788 (= ৳399/mo, save 20%) | ৳10,788 (= ৳899/mo, save 25%) | ৳23,988 (= ৳1,999/mo, save 20%) |
+| Storage                   | **5 GB**                     | 25 GB                         | 100 GB                          |
+| Products                  | 500                          | 5,000                         | Unlimited                       |
+| Orders / transaction fee  | Unlimited / 0%               | Unlimited / 0%                | Unlimited / 0%                  |
+| Staff accounts            | 3                            | 10                            | 25                              |
+| Custom domains            | 1                            | 2                             | 5                               |
+| Ad landing pages          | 10                           | 50                            | Unlimited                       |
+| AI builds / edits per day | 10 / 50                      | 20 / 200                      | 50 / 500                        |
+| POS                       | —                            | 1 outlet included             | Unlimited outlets               |
+| Support                   | Chat & email                 | Chat & email                  | Priority                        |
 
 Free preview (trial, 24 h): 20 products, 1 staff, no custom domain, 500 MB, 2 landing pages, 5 builds / 20 edits.
 
 ## Why these numbers (competitors read 2026-12-23, USD at 124.975 BDT, Wise mid-market)
 
-| Our plan | Closest competitor tier | Their price | Why ours is better value |
-|---|---|---|---|
-| Business Site ৳499 | Zatiq Starter ৳599 (500 products); BDBONIK Starter ৳450 (500 products, 1 courier, no AI); DeshiCommerce Starter ৳4,800/yr (50 products) | ৳450–৳599/mo | Same 500 products as Zatiq for ৳100 less, every courier (BDBONIK: 1), AI builder (neither has it), 5 GB. Yearly ৳4,788 vs DeshiCommerce ৳4,800 with 10× the products. |
-| Online Store ৳1,199 | BitCommerz SME ৳1,299 (৳999/mo yearly = ৳11,988), 1,000 products, 20 GB, 5 staff, **450 orders/mo cap**, no built-in POS | ৳1,299/mo | ৳100/mo cheaper and ৳1,200/yr cheaper yearly; 5× products, 25 GB vs 20, 10 staff vs 5, unlimited orders vs 450, POS included. Also undercuts Zatiq Pro ৳1,099 on value (5,000 vs 2,000 products). |
-| Store Pro ৳2,499 | BitCommerz Startup ৳2,999 (৳2,499/mo yearly), 100 GB, 20 staff, 1,500 orders/mo cap; SeloraX Starter ৳2,999 (3 staff); BDBONIK Advanced ৳2,950 | ৳2,950–৳2,999/mo | ৳500/mo cheaper than BitCommerz Startup with the same 100 GB, more staff (25 vs 20), no order cap, unlimited POS outlets; yearly ৳1,999/mo vs their ৳2,499. |
+| Our plan            | Closest competitor tier                                                                                                                        | Their price      | Why ours is better value                                                                                                                                                                          |
+| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Business Site ৳499  | Zatiq Starter ৳599 (500 products); BDBONIK Starter ৳450 (500 products, 1 courier, no AI); DeshiCommerce Starter ৳4,800/yr (50 products)        | ৳450–৳599/mo     | Same 500 products as Zatiq for ৳100 less, every courier (BDBONIK: 1), AI builder (neither has it), 5 GB. Yearly ৳4,788 vs DeshiCommerce ৳4,800 with 10× the products.                             |
+| Online Store ৳1,199 | BitCommerz SME ৳1,299 (৳999/mo yearly = ৳11,988), 1,000 products, 20 GB, 5 staff, **450 orders/mo cap**, no built-in POS                       | ৳1,299/mo        | ৳100/mo cheaper and ৳1,200/yr cheaper yearly; 5× products, 25 GB vs 20, 10 staff vs 5, unlimited orders vs 450, POS included. Also undercuts Zatiq Pro ৳1,099 on value (5,000 vs 2,000 products). |
+| Store Pro ৳2,499    | BitCommerz Startup ৳2,999 (৳2,499/mo yearly), 100 GB, 20 staff, 1,500 orders/mo cap; SeloraX Starter ৳2,999 (3 staff); BDBONIK Advanced ৳2,950 | ৳2,950–৳2,999/mo | ৳500/mo cheaper than BitCommerz Startup with the same 100 GB, more staff (25 vs 20), no order cap, unlimited POS outlets; yearly ৳1,999/mo vs their ৳2,499.                                       |
 
 Global options cost more and lack BD rails: Shopify Basic $25/mo ≈ ৳3,124 (+2% fee on third-party gateways, no
 bKash/Nagad or BD couriers natively), Hostinger Website Builder ecommerce (BD page) ৳239–৳1,099 intro, renewing
@@ -51,7 +51,12 @@ Pro yearly: same price, but the site is built and managed for the customer. Onli
 - **Enforcement:** products, staff, domains (existing), AI per day (existing), **storage** (new: an upload that would
   pass the plan's storage is refused with "Your plan includes 5 GB of storage and … is used … Delete images you no
   longer use, or upgrade the plan"), **landing pages** (new: creating or duplicating a page past the cap is refused).
-  `posOutlets` is published in the usage API (`pos_outlets`) for the POS app to read; nothing enforces it yet.
+  **POS outlets** (new): a plan has POS only with at least one outlet (`pos` counts as off while `posOutlets` is 0, also
+  after a `SOFTOCHAIN_PLAN_LIMITS` override), so Business Site has no POS, Online Store 1 outlet, Store Pro unlimited.
+  The limit is published in the usage API (`pos_outlets`) and in the admin's `GET /admin/features`
+  (`entitlements.posOutlets`); the POS app (`apps/pos`) counts its active registers against it and refuses a new one,
+  or switching one back on, past the limit with 422 `LIMIT_REACHED` ("Your plan allows 1 POS outlet (registers) …").
+  Registers a shop already has after a downgrade keep working; it just cannot add more.
 
 ## Sources (accessed 2026-12-23)
 

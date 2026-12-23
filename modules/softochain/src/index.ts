@@ -4,7 +4,7 @@ export { registerHooks, refusalFor, assertWithinLimit, storefrontGate, shopLimit
 export * as shopLifecycle from './lifecycle'
 export * as shopFeatures from './features'
 export { effectiveStatus, previewSlug, validateSlug } from './lifecycle'
-export { limitsFor, limitsOf, limitOf, formatBytes, DEFAULT_LIMITS, type Limits } from './plans'
+export { limitsFor, limitsOf, limitOf, posOf, formatBytes, DEFAULT_LIMITS, type Limits } from './plans'
 export { SoftochainError, FieldError } from './errors'
 export { isHostAllowed, normalizeHost } from './tls'
 export { makeSsoToken, verifySsoToken, safeNext, type SsoPayload } from './sso'

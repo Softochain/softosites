@@ -10,7 +10,7 @@ import { eq } from 'drizzle-orm'
 import type { Conn } from '@shopnex/db'
 import { addRouteGate } from '@shopnex/rpc'
 import { FieldError } from './errors'
-import { limitsOf } from './plans'
+import { limitsOf, posOf } from './plans'
 import {
   FEATURES,
   SHOP_CATEGORIES,
@@ -49,7 +49,13 @@ export const ECOMMERCE_ADMIN_GROUPS: readonly string[] = [
 export const PLAN_FEATURE_GROUPS: Readonly<Record<string, 'pos'>> = { pos: 'pos' }
 
 /** Storefront routes (`storefront.<group>`) that belong to ecommerce. `shop`, `pages`, `menu` and `theme` stay on. */
-export const ECOMMERCE_STOREFRONT_GROUPS: readonly string[] = ['products', 'collections', 'cart', 'customer', 'checkout']
+export const ECOMMERCE_STOREFRONT_GROUPS: readonly string[] = [
+  'products',
+  'collections',
+  'cart',
+  'customer',
+  'checkout',
+]
 
 /** The feature a route belongs to, or null when the route is always available */
 export function featureOfRoute(path: readonly string[]): Feature | null {
@@ -127,12 +133,18 @@ function checkFeature(feature: unknown): Feature {
 }
 
 function checkEnabled(enabled: unknown) {
-  if (typeof enabled !== 'boolean') throw new FieldError('VALIDATION_FAILED', 'enabled must be true or false', { enabled: 'invalid' })
+  if (typeof enabled !== 'boolean')
+    throw new FieldError('VALIDATION_FAILED', 'enabled must be true or false', { enabled: 'invalid' })
   return enabled
 }
 
 /** The shop owner turns a feature on or off. Refused while the platform has fixed it. Data is never touched. */
-export async function setOwnerFeature(conn: Conn, shopId: string, featureInput: unknown, enabledInput: unknown): Promise<FeatureView> {
+export async function setOwnerFeature(
+  conn: Conn,
+  shopId: string,
+  featureInput: unknown,
+  enabledInput: unknown,
+): Promise<FeatureView> {
   const feature = checkFeature(featureInput)
   const enabled = checkEnabled(enabledInput)
   const row = await rowOf(conn, shopId)
@@ -149,7 +161,12 @@ export async function setOwnerFeature(conn: Conn, shopId: string, featureInput: 
 }
 
 /** The platform admin forces a feature on or off, or (null) hands the decision back to the owner and the category */
-export async function setPlatformFeature(conn: Conn, shopId: string, featureInput: unknown, enabledInput: unknown): Promise<FeatureView> {
+export async function setPlatformFeature(
+  conn: Conn,
+  shopId: string,
+  featureInput: unknown,
+  enabledInput: unknown,
+): Promise<FeatureView> {
   const feature = checkFeature(featureInput)
   if (enabledInput !== null) checkEnabled(enabledInput)
   const row = await rowOf(conn, shopId)
@@ -178,14 +195,21 @@ export async function gateRoute(conn: Conn, shopId: string, path: readonly strin
 }
 
 /** Whether the shop's plan includes a plan feature. Shops SoftoChain does not manage have everything. */
+// POS counts as included only with at least one outlet (posOf), whichever of the two an override changed
 export async function planIncludes(conn: Conn, shopId: string, feature: 'pos'): Promise<boolean> {
   const row = await rowOf(conn, shopId)
-  return row ? limitsOf(row)[feature] === true : true
+  return row ? posOf(limitsOf(row))[feature] : true
 }
 
-/** The plan features of a shop, for the admin (Apps page, POS app): null-safe for unmanaged shops (everything on) */
-export async function entitlementsOf(conn: Conn, shopId: string): Promise<{ pos: boolean }> {
-  return { pos: await planIncludes(conn, shopId, 'pos') }
+export type Entitlements = { pos: boolean; posOutlets: number | null }
+
+/**
+ * The plan features of a shop, for the admin (Apps page, POS app): null-safe for unmanaged shops (everything on).
+ * `posOutlets` is how many POS outlets (registers) the plan allows: null = unlimited, 0 = no POS.
+ */
+export async function entitlementsOf(conn: Conn, shopId: string): Promise<Entitlements> {
+  const row = await rowOf(conn, shopId)
+  return row ? posOf(limitsOf(row)) : { pos: true, posOutlets: null }
 }
 
 /** Refuses (403 `plan_feature`) an admin route of a plan feature the shop's plan does not include */

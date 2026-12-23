@@ -49,15 +49,33 @@ describe('A2 project-number slug', () => {
   })
 
   test('input is validated with field names', async () => {
-    for (const bad of [{ project_no: 0 }, { project_no: 1.5 }, { kind: 'nope' as never }, { name: '  ' }, { currency: 'bdt' }, { trial_hours: 0 }, { trial_hours: 721 }, { prompt: 'x'.repeat(2001) }]) {
-      await assert.rejects(preview(bad as never), (e: { code?: string; fields?: object }) => e.code === 'VALIDATION_FAILED' && Object.keys(e.fields ?? {}).length > 0, JSON.stringify(bad))
+    for (const bad of [
+      { project_no: 0 },
+      { project_no: 1.5 },
+      { kind: 'nope' as never },
+      { name: '  ' },
+      { currency: 'bdt' },
+      { trial_hours: 0 },
+      { trial_hours: 721 },
+      { prompt: 'x'.repeat(2001) },
+    ]) {
+      await assert.rejects(
+        preview(bad as never),
+        (e: { code?: string; fields?: object }) =>
+          e.code === 'VALIDATION_FAILED' && Object.keys(e.fields ?? {}).length > 0,
+        JSON.stringify(bad),
+      )
     }
   })
 
   test('validateSlug: valid, reserved, malformed, preview-looking', () => {
     assert.equal(sc.validateSlug(' RongBazar '), 'rongbazar')
     for (const bad of ['admin', 'www', 'ab', '-abc', 'abc-', 'a b c', 'x'.repeat(41), 'p10234', 'bad_name']) {
-      assert.throws(() => sc.validateSlug(bad), (e: { code?: string }) => e.code === 'VALIDATION_FAILED', bad)
+      assert.throws(
+        () => sc.validateSlug(bad),
+        (e: { code?: string }) => e.code === 'VALIDATION_FAILED',
+        bad,
+      )
     }
   })
 
@@ -262,7 +280,10 @@ describe('A1 storefront gate', () => {
     await life.terminate(v.shop_id)
     assert.deepEqual(await resolve('p90701'), { ok: false, reason: 'shop_deleted' })
 
-    const lapsed = await life.createPreview({ project_no: 90702, kind: 'store', name: 'Lapsed', trial_hours: 1 }, new Date(Date.now() - 2 * HOUR))
+    const lapsed = await life.createPreview(
+      { project_no: 90702, kind: 'store', name: 'Lapsed', trial_hours: 1 },
+      new Date(Date.now() - 2 * HOUR),
+    )
     assert.deepEqual(await resolve(lapsed.slug), { ok: false, reason: 'shop_expired' }, 'lapsed, sweeper not run')
     await life.sweepExpired()
     assert.deepEqual(await resolve(lapsed.slug), { ok: false, reason: 'shop_expired' }, 'stored expired')
@@ -271,7 +292,10 @@ describe('A1 storefront gate', () => {
   test('a shop with no softochain row (an ordinary shop) is never refused', async () => {
     const { shop } = await import('../../tenancy/tests/fixtures').catch(() => ({ shop: null }))
     void shop
-    const [row] = await db.insert(shops).values({ id: `t-${fx.unique()}`, name: 'Plain', slug: `plain${fx.unique()}` }).returning()
+    const [row] = await db
+      .insert(shops)
+      .values({ id: `t-${fx.unique()}`, name: 'Plain', slug: `plain${fx.unique()}` })
+      .returning()
     const found = await resolve(row!.slug)
     assert.ok(found.ok && found.shop.id === row!.id)
   })
@@ -287,7 +311,8 @@ describe('A1 storefront gate', () => {
 })
 
 describe('A3 plan limits', () => {
-  const addProduct = (shopId: string, title: string) => productService.create(shopId, { title, priceCents: 1000 } as never, db)
+  const addProduct = (shopId: string, title: string) =>
+    productService.create(shopId, { title, priceCents: 1000 } as never, db)
 
   test('limits per plan: trial 20 products / 1 staff / 0 domains, and the table is ordered by plan size', () => {
     assert.equal(sc.limitsFor('trial').products, 20)
@@ -299,6 +324,33 @@ describe('A3 plan limits', () => {
     assert.ok(sc.limitsFor('store').storageMb! < sc.limitsFor('store_pro').storageMb!)
     assert.equal(sc.limitsFor('business').posOutlets, 0)
     assert.equal(sc.limitsFor('store').posOutlets, 1)
+    assert.equal(sc.limitsFor('store_pro').posOutlets, null)
+  })
+
+  test('POS: Business Site none, Online Store 1 outlet, Store Pro unlimited; 0 outlets always means no POS', () => {
+    assert.deepEqual(sc.posOf(sc.limitsFor('business')), { pos: false, posOutlets: 0 })
+    assert.deepEqual(sc.posOf(sc.limitsFor('store')), { pos: true, posOutlets: 1 })
+    assert.deepEqual(sc.posOf(sc.limitsFor('store_pro')), { pos: true, posOutlets: null })
+    assert.deepEqual(sc.posOf(sc.limitsFor('trial')), { pos: true, posOutlets: 1 })
+    // Overrides of either field stay consistent
+    assert.deepEqual(sc.posOf({ pos: true, posOutlets: 0 }), { pos: false, posOutlets: 0 })
+    assert.deepEqual(sc.posOf({ pos: false, posOutlets: 3 }), { pos: false, posOutlets: 0 })
+    process.env.SOFTOCHAIN_PLAN_LIMITS = '{"store":{"posOutlets":0},"business":{"pos":true,"posOutlets":2}}'
+    try {
+      assert.deepEqual(sc.posOf(sc.limitsFor('store')), { pos: false, posOutlets: 0 })
+      assert.deepEqual(sc.posOf(sc.limitsFor('business')), { pos: true, posOutlets: 2 })
+    } finally {
+      delete process.env.SOFTOCHAIN_PLAN_LIMITS
+    }
+  })
+
+  test('usage publishes pos_outlets: 1 on the trial and Online Store, null on Store Pro, 0 on Business Site', async () => {
+    const v = await preview({ project_no: 90841 })
+    assert.equal((await life.usage(v.shop_id, 1, NOW)).pos_outlets, 1)
+    await life.activate(v.shop_id, { plan: 'business' }, NOW)
+    assert.equal((await life.usage(v.shop_id, 1, NOW)).pos_outlets, 0)
+    await life.activate(v.shop_id, { plan: 'store_pro' }, NOW)
+    assert.equal((await life.usage(v.shop_id, 1, NOW)).pos_outlets, null)
   })
 
   test('storage quota: an upload that would pass the plan storage is refused with a clear message; no file is kept', async () => {
@@ -314,7 +366,10 @@ describe('A3 plan limits', () => {
       const v = await preview({ project_no: 90811 })
       await life.activate(v.shop_id, { plan: 'business' }, NOW)
       // A 1x1 PNG, padded to 600 KB after its IEND chunk (image sniffing reads the header only)
-      const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64')
+      const png = Buffer.from(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=',
+        'base64',
+      )
       const big = () => new File([png, new Uint8Array(600 * 1024)], 'big.png', { type: 'image/png' })
       await files.upload(v.shop_id, big(), {}, db) // 600 KB of 1 MB: allowed
       await assert.rejects(files.upload(v.shop_id, big(), {}, db), (e: { code?: string; message?: string }) => {
@@ -337,7 +392,10 @@ describe('A3 plan limits', () => {
     const v = await preview({ project_no: 90812 })
     await life.activate(v.shop_id, { plan: 'business' }, NOW)
     await sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 9 })
-    await rejects(sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 10 }), 'LIMIT_REACHED')
+    await rejects(
+      sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 10 }),
+      'LIMIT_REACHED',
+    )
     await life.changePlan(v.shop_id, 'store_pro', NOW)
     await sc.assertWithinLimit(db, { shopId: v.shop_id, resource: 'landingPages', current: 10_000 }) // unlimited
   })
@@ -365,7 +423,13 @@ describe('A3 plan limits', () => {
       await addProduct(v.shop_id, 'One')
       await addProduct(v.shop_id, 'Two')
       await rejects(addProduct(v.shop_id, 'Three'), 'LIMIT_REACHED')
-      assert.equal(await db.$count((await import('@shopnex/catalog/schema')).products, eq((await import('@shopnex/catalog/schema')).products.shopId, v.shop_id)), 2)
+      assert.equal(
+        await db.$count(
+          (await import('@shopnex/catalog/schema')).products,
+          eq((await import('@shopnex/catalog/schema')).products.shopId, v.shop_id),
+        ),
+        2,
+      )
       await life.changePlan(v.shop_id, 'store_pro', NOW)
       await addProduct(v.shop_id, 'Three') // a bigger plan: allowed at once, nothing else changed
     } finally {
@@ -374,7 +438,10 @@ describe('A3 plan limits', () => {
   })
 
   test('a shop with no softochain row has no limit', async () => {
-    const [row] = await db.insert(shops).values({ id: `t-${fx.unique()}`, name: 'Plain', slug: `plain${fx.unique()}` }).returning()
+    const [row] = await db
+      .insert(shops)
+      .values({ id: `t-${fx.unique()}`, name: 'Plain', slug: `plain${fx.unique()}` })
+      .returning()
     for (let i = 0; i < 25; i++) await addProduct(row!.id, `P${i}`)
   })
 
@@ -391,11 +458,17 @@ describe('A3 plan limits', () => {
     const [ownerMember] = await db.select().from(shopMembers).where(eq(shopMembers.organizationId, v.shop_id))
     const actor = { userId: ownerMember!.userId, role: 'owner' as const, superAdmin: false }
     // trial: 1 staff (the owner already fills it)
-    await rejects(tenancy.staffService.invite(v.shop_id, actor, { email: 'a@sc-test.example', role: 'member' }, 7), 'LIMIT_REACHED')
+    await rejects(
+      tenancy.staffService.invite(v.shop_id, actor, { email: 'a@sc-test.example', role: 'member' }, 7),
+      'LIMIT_REACHED',
+    )
     await life.activate(v.shop_id, { plan: 'business' }, NOW) // 3 staff
     await tenancy.staffService.invite(v.shop_id, actor, { email: 'a@sc-test.example', role: 'member' }, 7)
     await tenancy.staffService.invite(v.shop_id, actor, { email: 'b@sc-test.example', role: 'member' }, 7)
-    await rejects(tenancy.staffService.invite(v.shop_id, actor, { email: 'c@sc-test.example', role: 'member' }, 7), 'LIMIT_REACHED')
+    await rejects(
+      tenancy.staffService.invite(v.shop_id, actor, { email: 'c@sc-test.example', role: 'member' }, 7),
+      'LIMIT_REACHED',
+    )
   })
 
   test('daily AI cap: refused at the cap, counted per day, passes again the next day; usage reports it', async () => {

@@ -13,14 +13,21 @@ import { FEATURES, SHOP_CATEGORIES } from './softochain.schema'
 // SoftoChainError (FieldError) answers with its declared status through the default domain error mapper
 const { adminOrToken, shopManager, superAdminOnly } = createProcedures()
 
-const featureState = z.object({ enabled: z.boolean(), source: z.enum(['platform', 'owner', 'category']), locked: z.boolean() })
+const featureState = z.object({
+  enabled: z.boolean(),
+  source: z.enum(['platform', 'owner', 'category']),
+  locked: z.boolean(),
+})
 const featuresOutput = z.object({
   /** false for a shop SoftoChain does not manage: every feature is on and there is nothing to switch */
   managed: z.boolean(),
   category: z.enum(SHOP_CATEGORIES).nullable(),
   features: z.object({ ecommerce: featureState }),
-  /** Plan features: what the shop's plan includes (unmanaged shops: everything). The Apps page and the POS app read `pos`. */
-  entitlements: z.object({ pos: z.boolean() }),
+  /**
+   * Plan features: what the shop's plan includes (unmanaged shops: everything). The Apps page and the POS app read `pos`;
+   * the POS app caps its registers at `posOutlets` (null: unlimited, 0 whenever `pos` is false).
+   */
+  entitlements: z.object({ pos: z.boolean(), posOutlets: z.number().int().nonnegative().nullable() }),
   /** H4: why the shop is read-only (suspended, preview ended), for the admin's banner; null while in good standing */
   standing: z
     .object({
@@ -37,16 +44,21 @@ const UNMANAGED: Output = {
   managed: false,
   category: null,
   features: { ecommerce: { enabled: true, source: 'category', locked: true } },
-  entitlements: { pos: true },
+  entitlements: { pos: true, posOutlets: null },
   standing: null,
 }
-const output = (view: FeatureView | null, entitlements: Output['entitlements'] = { pos: true }): Output =>
-  view ? { managed: true, standing: null, entitlements, ...view } : UNMANAGED
+const output = (
+  view: FeatureView | null,
+  entitlements: Output['entitlements'] = { pos: true, posOutlets: null },
+): Output => (view ? { managed: true, standing: null, entitlements, ...view } : UNMANAGED)
 
 async function withStanding(shopId: string, out: Output): Promise<Output> {
   const code = out.managed ? await refusalFor(db, shopId) : null
   if (!code) return out
-  return { ...out, standing: { code, readOnly: code !== 'shop_deleted', message: statusMessage(code), billingUrl: billingUrl() } }
+  return {
+    ...out,
+    standing: { code, readOnly: code !== 'shop_deleted', message: statusMessage(code), billingUrl: billingUrl() },
+  }
 }
 
 export const features = {
@@ -65,8 +77,12 @@ export const features = {
     .input(z.object({ feature: z.enum(FEATURES), enabled: z.boolean() }))
     .output(featuresOutput)
     .handler(async ({ input, context }) => {
-      if (!(await featuresOf(db, context.shop.id))) throw new ORPCError('BAD_REQUEST', { message: 'This shop has no switchable features' })
-      return output(await setOwnerFeature(db, context.shop.id, input.feature, input.enabled), await entitlementsOf(db, context.shop.id))
+      if (!(await featuresOf(db, context.shop.id)))
+        throw new ORPCError('BAD_REQUEST', { message: 'This shop has no switchable features' })
+      return output(
+        await setOwnerFeature(db, context.shop.id, input.feature, input.enabled),
+        await entitlementsOf(db, context.shop.id),
+      )
     }),
 
   /** Platform: `enabled: null` gives the decision back to the owner */
