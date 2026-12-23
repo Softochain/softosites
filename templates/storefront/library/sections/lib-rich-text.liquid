@@ -1,0 +1,9 @@
+{%- comment -%} Library: a heading, text and an optional button {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx--{{ s.scheme }}{% if s.align == 'center' %} sx--center{% endif %}" style="--sx-pad: {{ s.padding }}px">
+  <div class="sx__wrap sx__narrow">
+    {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+    {%- if s.text != blank %}<p class="sx__text">{{ s.text }}</p>{% endif -%}
+    {%- if s.button_label != blank and s.button_link != blank %}<a class="sx__btn" href="{{ s.button_link }}">{{ s.button_label }}</a>{% endif -%}
+  </div>
+</section>

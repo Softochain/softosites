@@ -1,0 +1,14 @@
+{%- comment -%} Library: one image across the page, optionally a different one on phones, optionally a link {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx-banner{% if s.mobile_image != blank %} sx-banner--has-mobile{% endif %}">
+  {%- if s.link != blank %}<a href="{{ s.link }}">{% endif -%}
+  {%- if s.image != blank -%}
+    <img class="sx-banner__desktop" src="{{ s.image | image_url: width: 1920 }}" alt="{{ s.alt }}" loading="lazy">
+  {%- else -%}
+    <div class="sx__ph" style="min-height:320px">Add an image</div>
+  {%- endif -%}
+  {%- if s.mobile_image != blank -%}
+    <img class="sx-banner__mobile" src="{{ s.mobile_image | image_url: width: 900 }}" alt="{{ s.alt }}" loading="lazy">
+  {%- endif -%}
+  {%- if s.link != blank %}</a>{% endif -%}
+</section>

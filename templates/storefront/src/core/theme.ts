@@ -38,7 +38,11 @@ import {
   type ThemeDocument,
   type ThemeSection,
   type ThemeSettings,
+  globalGroupSections,
   resolveBlocks,
+  themeStyleCss,
+  themeStyleVariables,
+  withSectionLibrary,
 } from '@shopnex/storefront-sdk'
 import { catalogHref, labelText, sayFilters, sortOptions, type CatalogFilters } from './catalog'
 import {
@@ -102,7 +106,8 @@ function readTheme(id: string): Theme {
     ...Object.keys(definition.sections).map((s) => `sections/${s}`),
   ].filter((f) => !existsSync(join(dir, `${f}.liquid`)))
   if (missing.length) throw new Error(`[theme] ${id} is missing ${missing.map((f) => `${f}.liquid`).join(', ')}`)
-  return { id, dir, definition, liquid: createLiquid(id, dir) }
+  // Plus the shared section library (hero, FAQ, product grid…), rendered from the storefront's library folder
+  return { id, dir, definition: withSectionLibrary(definition), liquid: createLiquid(id, dir) }
 }
 
 function readThemes(): Theme[] {
@@ -384,6 +389,11 @@ const adminOrigin = new URL(browserConfig.baseUrl).origin
  * What the storefront adds to every page's head: Storefront API settings for theme scripts, the preview, the consent
  * runtime and the page's SEO tags (core/seo)
  */
+function themeStyleTags(definition: ThemeDefinition, settings: ThemeSettings): string[] {
+  const css = themeStyleCss(themeStyleVariables(definition, settings))
+  return css ? [`<style data-shopnex-styles>${css}</style>`] : []
+}
+
 function contentForHeader(
   preview: boolean,
   seo: string[] = [],
@@ -581,6 +591,14 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
       if (!definition) return null
       return objectOf({ id: name, type: name, settings: resolveSettings(definition.settings), blocks: [] })
     },
+    sectionGroup(name) {
+      const global = loaded.sections(THEME_STATIC_PAGE)
+      const found = global.find((s) => s.id === name) ?? global.find((s) => s.type === name)
+      if (!found) return { before: [], after: [] }
+      const known = (s: ThemeSection) => s.type in theme.definition.sections
+      const { before, after } = globalGroupSections(theme.definition, global, found)
+      return { before: before.filter(known).map(objectOf), after: after.filter(known).map(objectOf) }
+    },
   }
   const globals = {
     shop: shopObject(shop),
@@ -612,6 +630,8 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
         ],
         Boolean(shop?.cookieBanner),
         [
+          // The theme's colors and fonts as variables, for the section library (and any theme CSS that wants them)
+          ...themeStyleTags(theme.definition, loaded.settings),
           ...appHeaderTags(page, shop?.scripts ?? [], loaded.preview),
           ...(page.template === 'product' && !loaded.preview ? stickyAddToCartTags() : []),
         ],

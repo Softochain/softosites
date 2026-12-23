@@ -1,0 +1,13 @@
+{%- comment -%} Library: delivery, payment, returns… badges, one per block {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx--{{ s.scheme }}" style="--sx-pad: {{ s.padding }}px">
+  <div class="sx__wrap sx-badges">
+    {%- for block in section.blocks -%}
+      <div class="sx-badge" {{ block.shopify_attributes }}>
+        {%- render 'lib-icon', name: block.settings.icon -%}
+        <h3>{{ block.settings.title }}</h3>
+        {%- if block.settings.text != blank %}<p>{{ block.settings.text }}</p>{% endif -%}
+      </div>
+    {%- endfor -%}
+  </div>
+</section>

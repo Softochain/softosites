@@ -20,6 +20,8 @@ import {
   THEME_STATIC_PAGE,
   applyPreset,
   defaultTemplateSections,
+  globalSectionGroup,
+  isLibrarySection,
   parseTemplatePageId,
   type ThemeTemplateBase,
   resolveDocument,
@@ -29,6 +31,7 @@ import {
   type ThemeDefinition,
   type ThemeDocument,
   type ThemeSection,
+  type ThemeSectionGroup,
   type ThemeSettingValue,
 } from '@shopnex/storefront-sdk/theme'
 import { Button } from '@/components/ui/button'
@@ -48,6 +51,7 @@ import { cn } from '@/lib/utils'
 import type { ThemeAddPosition, ThemePreviewLabel } from '@shopnex/storefront-sdk/theme-preview'
 import { AddSectionDialog, type AddableSection } from './add-section-dialog'
 import { VersionHistoryDialog } from './version-history-dialog'
+import { SaveSectionButton, SavedSectionList } from './saved-sections'
 import {
   canRedo,
   canUndo,
@@ -116,7 +120,8 @@ export function ThemeEditor({
   const [confirmDiscard, setConfirmDiscard] = useState(false)
   const [confirmPublish, setConfirmPublish] = useState(false)
   // The add-section picker, and where the picked section goes (index in the page's sections)
-  const [adding, setAdding] = useState<{ at: number } | null>(null)
+  // Where "Add section" puts the new one: a position on the page, or the end of the header / start of the footer group
+  const [adding, setAdding] = useState<{ at: number; group?: ThemeSectionGroup } | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [showVersions, setShowVersions] = useState(false)
 
@@ -229,7 +234,8 @@ export function ThemeEditor({
   // Complete: a theme saved before it had a global section (the footer) still lists it, as the storefront shows it
   const group = groupDefinition ? resolveGlobalSections(definition, draft.pages[THEME_STATIC_PAGE]?.sections) : []
   // Which list a global section is in is its definition's to say (the footer group, else the header's)
-  const inFooter = (s: ThemeSection) => definition.sections[s.type]?.group === 'footer'
+  // (a section the merchant added to a group says which itself)
+  const inFooter = (s: ThemeSection) => globalSectionGroup(definition, s) === 'footer'
   const headerGroup = group.filter((s) => !inFooter(s))
   const footerGroup = group.filter(inFooter)
   const setGroup = (header: ThemeSection[], footer: ThemeSection[]) =>
@@ -281,6 +287,7 @@ export function ThemeEditor({
     items: ThemeSection[],
     onChange: (next: ThemeSection[]) => void,
     className: string,
+    groupName: ThemeSectionGroup,
   ) =>
     items.length > 0 && (
       <div className={className}>
@@ -290,7 +297,7 @@ export function ThemeEditor({
           names={sectionNames}
           noun="section"
           addable={[]}
-          canAdd={false}
+          onAddClick={() => setAdding({ at: 0, group: groupName })}
           selectedId={selected}
           onSelect={(id) => {
             setSelected(id)
@@ -310,14 +317,23 @@ export function ThemeEditor({
     return index === -1 ? sections.length : index + 1
   }
 
-  function addSection(type: string, at = defaultInsertAt()) {
-    const section: ThemeSection = {
-      id: newSectionId(),
-      type,
-      settings: resolveSettings(definition.sections[type]!.settings),
+  function addSection(type: string, at = defaultInsertAt(), group?: ThemeSectionGroup) {
+    insertSection({ id: newSectionId(), type, settings: resolveSettings(definition.sections[type]!.settings) }, at, group)
+  }
+
+  // A saved section goes in as a copy with ids of its own (it can be added more than once)
+  function addSavedSection(saved: ThemeSection, at = defaultInsertAt(), group?: ThemeSectionGroup) {
+    const { group: _group, disabled: _disabled, ...copy } = structuredClone(saved)
+    insertSection({ ...copy, id: newSectionId(), blocks: copy.blocks?.map((b) => ({ ...b, id: newBlockId() })) }, at, group)
+  }
+
+  function insertSection(section: ThemeSection, at: number, group?: ThemeSectionGroup) {
+    if (group === 'header') setGroup([...headerGroup, { ...section, group }], footerGroup)
+    else if (group === 'footer') setGroup(headerGroup, [{ ...section, group }, ...footerGroup])
+    else {
+      const index = Math.max(0, Math.min(at, sections.length))
+      setSections([...sections.slice(0, index), section, ...sections.slice(index)])
     }
-    const index = Math.max(0, Math.min(at, sections.length))
-    setSections([...sections.slice(0, index), section, ...sections.slice(index)])
     setSelected(section.id)
     setSelectedBlockId(null)
     setAdding(null)
@@ -334,15 +350,21 @@ export function ThemeEditor({
   const addableSections: AddableSection[] = Object.entries(definition.sections)
     // Global sections (header, footer) belong to their group, not to a page
     .filter(([type, def]) => !def.group && !groupDefinition?.sections.some((s) => s.type === type))
+    // A header or footer group takes library sections: the theme's own may expect a page around them
+    .filter(([type]) => !adding?.group || isLibrarySection(type))
     .map(([type, def]) => ({
       type,
       name: def.name,
-      source: 'theme' as const,
-      full: def.limit != null && sections.filter((s) => s.type === type).length >= def.limit,
+      source: isLibrarySection(type) ? ('library' as const) : ('theme' as const),
+      full:
+        def.limit != null &&
+        (adding?.group ? group : sections).filter((s) => s.type === type).length >= def.limit,
     }))
 
   function removeSection(id: string) {
-    setSections(sections.filter((s) => s.id !== id))
+    if (sections.some((s) => s.id === id)) setSections(sections.filter((s) => s.id !== id))
+    // Only what the merchant added to a group can go; the theme's own global sections can only be hidden
+    else setPageSections(THEME_STATIC_PAGE, group.filter((s) => s.id !== id || !s.group))
     setSelected(null)
     setSelectedBlockId(null)
     setPane('sections')
@@ -575,7 +597,7 @@ export function ThemeEditor({
               onCreate={createTemplate}
               onDelete={deleteTemplate}
             />
-            {groupList(groupDefinition?.name, headerGroup, (next) => setGroup(next, footerGroup), 'mb-4')}
+            {groupList(groupDefinition?.name, headerGroup, (next) => setGroup(next, footerGroup), 'mb-4', 'header')}
             <h2 className="mb-2 px-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">Sections</h2>
             <SectionList
               definition={definition}
@@ -591,7 +613,7 @@ export function ThemeEditor({
               onAddClick={() => setAdding({ at: defaultInsertAt() })}
               hoveredId={hoveredId}
             />
-            {groupList('Footer', footerGroup, (next) => setGroup(headerGroup, next), 'mt-4')}
+            {groupList('Footer', footerGroup, (next) => setGroup(headerGroup, next), 'mt-4', 'footer')}
           </div>
           <button
             type="button"
@@ -666,17 +688,26 @@ export function ThemeEditor({
                 <h2 className="font-semibold">
                   {selectedDefinition?.name ?? sectionNames[selectedSection.type] ?? `Unknown section (${selectedSection.type})`}
                 </h2>
-                {!isGlobal && selectedSection.type !== THEME_MAIN_SECTION && (
-                  <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => removeSection(selectedSection.id)}
-                    aria-label="Remove section"
-                    title="Remove section"
-                  >
-                    <Trash2Icon />
-                  </Button>
-                )}
+                <div className="flex items-center gap-1">
+                  {selectedDefinition && selectedSection.type !== THEME_MAIN_SECTION && (
+                    <SaveSectionButton
+                      themeId={definition.id}
+                      section={selectedSection}
+                      defaultName={selectedDefinition.name}
+                    />
+                  )}
+                  {(!isGlobal || !!selectedSection.group) && selectedSection.type !== THEME_MAIN_SECTION && (
+                    <Button
+                      variant="ghost"
+                      size="icon-sm"
+                      onClick={() => removeSection(selectedSection.id)}
+                      aria-label="Remove section"
+                      title="Remove section"
+                    >
+                      <Trash2Icon />
+                    </Button>
+                  )}
+                </div>
               </div>
               {selectedDefinition ? (
                 <>
@@ -753,9 +784,16 @@ export function ThemeEditor({
       <AddSectionDialog
         open={adding !== null}
         onOpenChange={(open) => !open && setAdding(null)}
+        title={adding?.group ? `Add to the ${adding.group === 'header' ? 'header' : 'footer'} group` : undefined}
         sections={addableSections}
-        onPick={(type) => addSection(type, adding?.at)}
-      />
+        onPick={(type) => addSection(type, adding?.at, adding?.group)}
+      >
+        <SavedSectionList
+          themeId={definition.id}
+          definition={definition}
+          onPick={(saved) => addSavedSection(saved, adding?.at, adding?.group)}
+        />
+      </AddSectionDialog>
 
       <Dialog open={confirmPublish} onOpenChange={setConfirmPublish}>
         <DialogContent>

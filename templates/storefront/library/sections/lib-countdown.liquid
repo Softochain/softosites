@@ -1,0 +1,30 @@
+{%- comment -%} Library: a timer counting down to a date, then a message {%- endcomment -%}
+{%- assign s = section.settings -%}
+<section class="sx sx-count sx--center sx--{{ s.scheme }}">
+  <div class="sx__wrap" data-sx-countdown="{{ s.ends_at }}">
+    {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
+    <div class="sx-count__clock" role="timer" aria-live="off">
+      <div class="sx-count__unit"><b data-u="d">00</b><span>Days</span></div>
+      <div class="sx-count__unit"><b data-u="h">00</b><span>Hours</span></div>
+      <div class="sx-count__unit"><b data-u="m">00</b><span>Minutes</span></div>
+      <div class="sx-count__unit"><b data-u="s">00</b><span>Seconds</span></div>
+    </div>
+    <p class="sx__text" data-sx-ended hidden>{{ s.ended_text }}</p>
+    {%- if s.button_label != blank and s.button_link != blank %}<a class="sx__btn" href="{{ s.button_link }}">{{ s.button_label }}</a>{% endif -%}
+  </div>
+  <script>
+    (() => {
+      const root = document.currentScript.previousElementSibling
+      const end = Date.parse(root.dataset.sxCountdown)
+      const set = (u, n) => (root.querySelector(`[data-u="${u}"]`).textContent = String(n).padStart(2, '0'))
+      const tick = () => {
+        const left = Math.max(0, (end || 0) - Date.now())
+        set('d', Math.floor(left / 864e5)); set('h', Math.floor(left / 36e5) % 24)
+        set('m', Math.floor(left / 6e4) % 60); set('s', Math.floor(left / 1e3) % 60)
+        if (!left) { root.querySelector('[data-sx-ended]').hidden = !end; clearInterval(timer) }
+      }
+      const timer = setInterval(tick, 1000)
+      tick()
+    })()
+  </script>
+</section>

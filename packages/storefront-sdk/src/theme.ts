@@ -92,6 +92,8 @@ export const ThemeSectionDefinition = z.object({
   blocks: z.record(Id, ThemeBlockDefinition).default({}),
   /** How many blocks (of any type) the section can hold; Shopify's `max_blocks` */
   max_blocks: z.number().int().min(1).max(MAX_SECTION_BLOCKS).optional(),
+  /** Where the add-section picker files it (Text, Media, Products…) */
+  category: z.string().min(1).max(40).optional(),
 })
 
 // ── document (the merchant's choices, stored by ShopNex) ──────────────────────
@@ -116,6 +118,11 @@ export const ThemeSection = z.object({
   type: Id,
   /** Hidden on the storefront but kept with its settings */
   disabled: z.boolean().optional(),
+  /**
+   * On the global page only: a section the merchant added to the header or footer group (`globalGroupSections`). The
+   * theme's own global sections have none: their definition's `group` says where they are.
+   */
+  group: z.enum(['header', 'footer']).optional(),
   settings: ThemeSettings,
   /** In the merchant's order. Absent: none (a section whose definition has no block types). */
   blocks: z.array(ThemeBlock).max(MAX_SECTION_BLOCKS).optional(),
@@ -332,6 +339,46 @@ export function resolveGlobalSections(definition: ThemeDefinition, stored?: read
     result.splice(insertAt, 0, base)
     insertAt++
   }
+  return result
+}
+
+export type ThemeSectionGroup = 'header' | 'footer'
+
+/** Whether a section on the global page is one of the theme's own (`{% section %}` in its layout) */
+export function isThemeGlobalSection(definition: ThemeDefinition, section: ThemeSection): boolean {
+  if (section.group) return false
+  return (
+    !!definition.sections[section.type]?.group ||
+    !!definition.pages[THEME_STATIC_PAGE]?.sections.some((s) => s.type === section.type)
+  )
+}
+
+/** Which group a section of the global page is listed (and rendered) in */
+export function globalSectionGroup(definition: ThemeDefinition, section: ThemeSection): ThemeSectionGroup {
+  return (section.group ?? definition.sections[section.type]?.group) === 'footer' ? 'footer' : 'header'
+}
+
+/**
+ * Header and footer groups, as in Shopify: the sections the merchant added to a group render next to the theme's own
+ * global section in that group. Each one goes after the theme section above it in the group's order, or before the
+ * group's first theme section when nothing of the theme's is above it. A group without any theme section renders
+ * nothing extra (its layout has nowhere to put them).
+ */
+export function globalGroupSections(
+  definition: ThemeDefinition,
+  global: readonly ThemeSection[],
+  anchor: ThemeSection,
+): { before: ThemeSection[]; after: ThemeSection[] } {
+  const group = globalSectionGroup(definition, anchor)
+  const members = global.filter((s) => globalSectionGroup(definition, s) === group)
+  const index = members.findIndex((s) => s.id === anchor.id)
+  const result = { before: [] as ThemeSection[], after: [] as ThemeSection[] }
+  if (index === -1) return result
+  for (let i = index + 1; i < members.length && !isThemeGlobalSection(definition, members[i]!); i++) {
+    result.after.push(members[i]!)
+  }
+  const firstTheme = members.findIndex((s) => isThemeGlobalSection(definition, s))
+  if (firstTheme === index) result.before = members.slice(0, index)
   return result
 }
 
@@ -621,3 +668,4 @@ export function dynamicSourceLabel(source: DynamicSource): string {
   if (source.path[0] === DYNAMIC_SOURCE_CUSTOM_FIELDS) return `${root} · custom field ${source.path[1]}`
   return `${root} · ${source.path.join('.')}`
 }
+export * from './section-library'

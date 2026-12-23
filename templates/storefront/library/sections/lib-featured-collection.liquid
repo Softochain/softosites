@@ -1,0 +1,24 @@
+{%- comment -%} Library: a collection's title, text and first products, with a link to the whole collection {%- endcomment -%}
+{%- assign s = section.settings -%}
+{%- assign c = s.collection -%}
+{%- if c == blank %}{% assign c = collections.all %}{% endif -%}
+<section class="sx sx--{{ s.scheme }}">
+  <div class="sx__wrap">
+    <div class="sx__head">
+      <div>
+        <h2 class="sx__h">{{ c.title | default: 'Featured collection' }}</h2>
+        {%- if s.text != blank -%}
+          <p class="sx__text" style="margin:0">{{ s.text }}</p>
+        {%- elsif c.description != blank -%}
+          <div class="sx__text" style="margin:0">{{ c.description }}</div>
+        {%- endif -%}
+      </div>
+      {%- if s.button_label != blank %}<a class="sx__btn" href="{{ s.button_link | default: c.url }}">{{ s.button_label }}</a>{% endif -%}
+    </div>
+    <ul class="sx-grid" role="list" style="list-style:none;margin:0;padding:0;--sx-cols: 4">
+      {%- for product in c.products limit: s.limit -%}
+        <li>{% render 'lib-product-card', product: product, show_price: true %}</li>
+      {%- endfor -%}
+    </ul>
+  </div>
+</section>

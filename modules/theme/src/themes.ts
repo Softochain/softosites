@@ -9,11 +9,13 @@ import type { Conn } from '@shopnex/db'
 import { applyChanges, draftJoin, draftService, entityDrafts, hasDraft } from '@shopnex/drafts'
 import {
   marketplaceThemes,
+  shopSavedSections,
   shopTemplateAssignments,
   shopThemeVersions,
   shopThemes,
   type TemplateResource,
   type NewMarketplaceTheme,
+  type ShopSavedSection,
   type ShopTheme,
   type StoredThemeDocument,
 } from './theme.schema'
@@ -375,4 +377,49 @@ export async function assignTemplate(
     })
     .returning({ id: ta.resourceId })
   return rows.length
+}
+
+// ── saved sections ────────────────────────────────────────────────────────────
+
+/** How many saved sections a shop keeps per theme */
+export const MAX_SAVED_SECTIONS = 50
+
+type SavedSectionInput = { themeId: string; name: string; section: ShopSavedSection['section'] }
+
+/** A shop's saved sections for a theme, newest first */
+export function savedSections(shopId: string, themeId: string, conn: Conn) {
+  const s = shopSavedSections
+  return conn
+    .select()
+    .from(s)
+    .where(and(eq(s.shopId, shopId), eq(s.themeId, themeId)))
+    .orderBy(desc(s.createdAt), desc(s.id))
+}
+
+/**
+ * Keeps a section (its settings and blocks) to add again on any page of any copy of the theme. Null when the theme
+ * already has MAX_SAVED_SECTIONS.
+ */
+export async function saveSection(shopId: string, input: SavedSectionInput, conn: Conn) {
+  const s = shopSavedSections
+  const [count] = await conn
+    .select({ n: sql<number>`count(*)::int` })
+    .from(s)
+    .where(and(eq(s.shopId, shopId), eq(s.themeId, input.themeId)))
+  if ((count?.n ?? 0) >= MAX_SAVED_SECTIONS) return null
+  const [row] = await conn
+    .insert(s)
+    .values({ shopId, themeId: input.themeId, name: input.name, section: input.section })
+    .returning()
+  return row!
+}
+
+/** Whether there was such a saved section */
+export async function deleteSavedSection(shopId: string, id: string, conn: Conn) {
+  const s = shopSavedSections
+  const rows = await conn
+    .delete(s)
+    .where(and(eq(s.shopId, shopId), eq(s.id, id)))
+    .returning({ id: s.id })
+  return rows.length > 0
 }

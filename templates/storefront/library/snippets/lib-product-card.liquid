@@ -1,0 +1,14 @@
+{%- comment -%} A product in the library's grids: image, title, price {%- endcomment -%}
+<a class="sx-card" href="{{ product.url }}">
+  <div class="sx-card__media">
+    {%- if product.featured_image -%}
+      <img class="sx__img" src="{{ product.featured_image | image_url: width: 600 }}" alt="{{ product.featured_image.alt | default: product.title }}" loading="lazy">
+    {%- else -%}
+      <div class="sx__ph">{{ product.title }}</div>
+    {%- endif -%}
+  </div>
+  <p class="sx-card__title">{{ product.title }}</p>
+  {%- if show_price -%}
+    <p class="sx-card__price">{{ product.price | money }}{% if product.compare_at_price > product.price %}<s>{{ product.compare_at_price | money }}</s>{% endif %}</p>
+  {%- endif -%}
+</a>

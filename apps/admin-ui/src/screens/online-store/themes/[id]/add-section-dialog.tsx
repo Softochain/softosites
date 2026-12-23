@@ -19,12 +19,14 @@ type Props = {
   open: boolean
   onOpenChange: (open: boolean) => void
   sections: AddableSection[]
+  /** Default "Add section" */
+  title?: string
   onPick: (type: string) => void
   /** Extra tabs' content (saved sections, AI), shown under the list */
   children?: React.ReactNode
 }
 
-export function AddSectionDialog({ open, onOpenChange, sections, onPick, children }: Props) {
+export function AddSectionDialog({ open, onOpenChange, sections, title, onPick, children }: Props) {
   const [query, setQuery] = useState('')
   const shown = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -45,7 +47,7 @@ export function AddSectionDialog({ open, onOpenChange, sections, onPick, childre
     >
       <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Add section</DialogTitle>
+          <DialogTitle>{title ?? 'Add section'}</DialogTitle>
           <DialogDescription>Pick a section. It shows in the preview right away; buyers see it once you publish.</DialogDescription>
         </DialogHeader>
         <label className="relative block">
