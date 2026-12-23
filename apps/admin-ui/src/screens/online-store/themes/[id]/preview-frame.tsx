@@ -157,8 +157,9 @@ export function PreviewFrame({
       <div className="flex flex-1 justify-center overflow-hidden bg-muted/40 p-3">
         <div
           className={cn(
-            'relative h-full overflow-hidden rounded-md border bg-white shadow-sm transition-[width]',
-            device === 'mobile' ? 'w-[390px] max-w-full' : device === 'tablet' ? 'w-[820px] max-w-full' : 'w-full',
+            'relative h-full overflow-hidden rounded-md border bg-white shadow-sm transition-[max-width]',
+            // Full width up to the device's: a fixed width would make the editor wider than the window
+            device === 'mobile' ? 'w-full max-w-[390px]' : device === 'tablet' ? 'w-full max-w-[820px]' : 'w-full',
           )}
         >
           {src && (
