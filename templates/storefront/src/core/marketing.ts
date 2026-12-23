@@ -169,9 +169,32 @@ export function adjustSeoTags(tags: string[], m: MarketingPage | null, origin: s
   }
   for (const h of s.hreflang) out.push(`<link rel="alternate" hreflang="${attr(h.lang)}" href="${attr(h.url)}">`)
   if (s.twitterSite) out.push(`<meta name="twitter:site" content="${attr(s.twitterSite)}">`)
-  for (const data of m.jsonLd) out.push(ldScript(data))
+  // The shop's organization (Settings → Marketing → SEO) refines core's Organization instead of adding a second one
+  const isOrg = (d: unknown): d is Record<string, unknown> =>
+    !!d &&
+    typeof d === 'object' &&
+    (String((d as Record<string, unknown>)['@id'] ?? '').endsWith('#organization') ||
+      ORGANIZATION_TYPES.has(String((d as Record<string, unknown>)['@type'])))
+  const org = m.jsonLd.find(isOrg)
+  let merged = false
+  if (org) {
+    out = out.map((t) => {
+      if (merged || !t.includes('"@type":"Organization"')) return t
+      const json = t.slice(t.indexOf('>') + 1, t.lastIndexOf('</script>'))
+      try {
+        const data = JSON.parse(json) as Record<string, unknown>
+        merged = true
+        return ldScript({ ...data, ...org })
+      } catch {
+        return t
+      }
+    })
+  }
+  for (const data of m.jsonLd) if (!(merged && data === org)) out.push(ldScript(data))
   return out
 }
+
+const ORGANIZATION_TYPES = new Set(['Organization', 'LocalBusiness', 'Store', 'Restaurant', 'ProfessionalService'])
 
 /** What the tracking runtime needs to know about the page (the product a ViewContent is about); same for every visitor */
 export function pageData(page: ThemePage) {

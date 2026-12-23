@@ -52,7 +52,7 @@ import type { ThemeAddPosition, ThemePreviewLabel } from '@shopnex/storefront-sd
 import { AddSectionDialog, type AddableSection } from './add-section-dialog'
 import { VersionHistoryDialog } from './version-history-dialog'
 import { SaveSectionButton, SavedSectionList } from './saved-sections'
-import { GenerateSection } from './ai-section'
+import { GenerateSection, GenerateSectionButton } from './ai-section'
 import {
   canRedo,
   canUndo,
@@ -70,7 +70,7 @@ import { TemplatePanel } from './template-panel'
 import { SettingFields } from './setting-fields'
 import { StylePicker } from './style-picker'
 import { PreviewPageSelect } from '../preview-page-select'
-import { previewPagePath, type PreviewCatalog } from '../preview-pages'
+import { pageLabel, previewPagePath, type PreviewCatalog } from '../preview-pages'
 
 const HOME = 'home'
 const AUTOSAVE_MS = 700
@@ -203,6 +203,8 @@ export function ThemeEditor({
   // The add-section picker, and where the picked section goes (index in the page's sections)
   // Where "Add section" puts the new one: a position on the page, or the end of the header / start of the footer group
   const [adding, setAdding] = useState<{ at: number; group?: ThemeSectionGroup } | null>(null)
+  // The AI dialog replaces the add-section dialog (never on top of it) and remembers where the section goes
+  const [generating, setGenerating] = useState<{ at: number; group?: ThemeSectionGroup } | null>(null)
   const [hoveredId, setHoveredId] = useState<string | null>(null)
   const [showVersions, setShowVersions] = useState(false)
 
@@ -586,7 +588,7 @@ export function ThemeEditor({
       <ThemeHeader
         id={id}
         mode="visual"
-        name={`${theme.name} · ${definition.pages[page]?.name ?? page}`}
+        name={`${theme.name} · ${pageLabel(page, definition)}`}
         live={live}
         actions={
           <>
@@ -885,12 +887,22 @@ export function ThemeEditor({
           definition={definition}
           onPick={(saved) => addSavedSection(saved, adding?.at, adding?.group)}
         />
-        <GenerateSection
+        <GenerateSectionButton
           definition={definition}
-          newId={(kind) => (kind === 'section' ? newSectionId() : newBlockId())}
-          onUse={(section) => insertSection(section, adding?.at ?? defaultInsertAt(), adding?.group)}
+          onOpen={() => {
+            setGenerating(adding ?? { at: defaultInsertAt() })
+            setAdding(null)
+          }}
         />
       </AddSectionDialog>
+
+      <GenerateSection
+        definition={definition}
+        open={generating !== null}
+        onOpenChange={(open) => !open && setGenerating(null)}
+        newId={(kind) => (kind === 'section' ? newSectionId() : newBlockId())}
+        onUse={(section) => insertSection(section, generating?.at ?? defaultInsertAt(), generating?.group)}
+      />
 
       <Dialog open={confirmPublish} onOpenChange={setConfirmPublish}>
         <DialogContent>

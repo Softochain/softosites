@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { ThemeDefinition } from '@shopnex/storefront-sdk/theme'
-import { previewPageOptions } from '../src/screens/online-store/themes/preview-pages'
+import { pageLabel, previewPageOptions } from '../src/screens/online-store/themes/preview-pages'
 
 const definition = ThemeDefinition.parse({
   id: 't',
@@ -40,4 +40,15 @@ test('names the usual pages, uses the theme’s own name for others, and offers 
     { value: 'page', label: 'Content page' },
     { value: '404', label: '404 page' },
   ])
+})
+
+test('the editor header names the open page, never a raw id', () => {
+  assert.equal(pageLabel('home', definition), 'Home page')
+  assert.equal(pageLabel('product', definition), 'Product')
+  assert.equal(pageLabel('product-offer', definition), 'Product · offer')
+  assert.equal(pageLabel('static', definition), 'Header')
+  assert.equal(pageLabel('product.json', definition), 'Product')
+  assert.equal(pageLabel('templates/index.json', definition), 'Home page')
+  assert.equal(pageLabel('gift_card', null), 'Gift card')
+  assert.equal(pageLabel('3f2504e0-4f89-11d3-9a0c-0305e82c3301', definition), 'Page')
 })

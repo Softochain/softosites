@@ -40,13 +40,15 @@ export function AiDialog<C extends AiCapability>({
   input,
   preview,
   onUse,
+  open: openProp,
+  onOpenChange,
 }: {
   capability: C
   /** What it is about: { productId }, { collectionId } or { pageId } */
   subject: Record<string, string | undefined>
   title: string
-  /** The button that opens the dialog */
-  trigger?: string
+  /** The button that opens the dialog; null: no button, the caller opens it with `open` */
+  trigger?: string | null
   description: string
   /** The capability's options (a form the caller owns) */
   fields?: ReactNode
@@ -54,9 +56,17 @@ export function AiDialog<C extends AiCapability>({
   input: () => Promise<object | null>
   preview: (output: AiOutput<C>) => ReactNode
   onUse: (output: AiOutput<C>) => void
+  /** Controlled: the caller decides when it is open (e.g. so it never sits on top of another dialog) */
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const providers = useAiProviders(capability)
-  const [open, setOpen] = useState(false)
+  const [ownOpen, setOwnOpen] = useState(false)
+  const open = openProp ?? ownOpen
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next)
+    onOpenChange?.(next)
+  }
   const [providerId, setProviderId] = useState<string | null>(null)
   const [result, setResult] = useState<Generated<C> | null>(null)
   const run = useMutation(orpc.admin.ai.run.mutationOptions())
@@ -91,10 +101,12 @@ export function AiDialog<C extends AiCapability>({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? setOpen(true) : close(false))}>
-      <DialogTrigger render={<Button type="button" variant="ghost" size="sm" />}>
-        <SparklesIcon />
-        {trigger}
-      </DialogTrigger>
+      {trigger !== null && (
+        <DialogTrigger render={<Button type="button" variant="ghost" size="sm" />}>
+          <SparklesIcon />
+          {trigger}
+        </DialogTrigger>
+      )}
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

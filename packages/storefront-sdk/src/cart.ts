@@ -12,6 +12,25 @@ export const $cart = atom<Cart | null>(null)
 /** False until the saved cart was loaded */
 export const $cartReady = atom(false)
 export const $cartOpen = atom(false)
+/** True for a page opened as /?cart=open (where /cart sends the buyer): the cart drawer starts open */
+export function cartOpenRequested(url: string | URL): boolean {
+  try {
+    return new URL(url, 'http://localhost').searchParams.get('cart') === 'open'
+  } catch {
+    return false
+  }
+}
+if (typeof location !== 'undefined' && cartOpenRequested(location.href)) {
+  $cartOpen.set(true)
+  // Reloading or sharing the page should not open the drawer again
+  try {
+    const url = new URL(location.href)
+    url.searchParams.delete('cart')
+    history.replaceState(history.state, '', url.pathname + url.search + url.hash)
+  } catch {
+    // no history API
+  }
+}
 /** The last failed cart action's message, for the theme to show */
 export const $cartError = atom<string | null>(null)
 

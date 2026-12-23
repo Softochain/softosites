@@ -1,7 +1,11 @@
-{%- comment -%} Library: a timer counting down to a date, then a message {%- endcomment -%}
+{%- comment -%}
+  Library: a timer counting down to a date, then a message. Without an end date it shows only in the editor (a timer
+  of zeros means nothing to a shopper); a date the browser cannot read hides it the same way.
+{%- endcomment -%}
 {%- assign s = section.settings -%}
+{%- if s.ends_at != blank or request.design_mode -%}
 <section class="sx sx-count sx--center sx--{{ s.scheme }}">
-  <div class="sx__wrap" data-sx-countdown="{{ s.ends_at }}">
+  <div class="sx__wrap" data-sx-countdown="{{ s.ends_at }}"{% if request.design_mode %} data-sx-editor{% endif %}>
     {%- if s.heading != blank %}<h2 class="sx__h">{{ s.heading }}</h2>{% endif -%}
     <div class="sx-count__clock" role="timer" aria-live="off">
       <div class="sx-count__unit"><b data-u="d">00</b><span>Days</span></div>
@@ -16,6 +20,7 @@
     (() => {
       const root = document.currentScript.previousElementSibling
       const end = Date.parse(root.dataset.sxCountdown)
+      if (!end && !root.hasAttribute('data-sx-editor')) return void (root.parentElement.hidden = true)
       const set = (u, n) => (root.querySelector(`[data-u="${u}"]`).textContent = String(n).padStart(2, '0'))
       const tick = () => {
         const left = Math.max(0, (end || 0) - Date.now())
@@ -28,3 +33,4 @@
     })()
   </script>
 </section>
+{%- endif -%}

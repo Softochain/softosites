@@ -91,6 +91,21 @@ describe('the section library', () => {
     const editor = await render([sectionOf('lib-newsletter')])
     assert.match(editor, /<form/)
   })
+
+  test('a countdown without an end date renders nothing on the live shop, only in the editor', async () => {
+    const live = await render([sectionOf('lib-countdown')], {}, { request: { design_mode: false } })
+    assert.doesNotMatch(live, /class="sx sx-count/)
+    const editor = await render([sectionOf('lib-countdown')])
+    assert.match(editor, /sx-count__clock/)
+    const dated = sectionOf('lib-countdown')
+    dated.settings = settingsObject(
+      SECTION_LIBRARY['lib-countdown']!.settings as ThemeSettingField[],
+      resolveSettings(SECTION_LIBRARY['lib-countdown']!.settings, { ends_at: '2027-01-31T23:59' }),
+      {} as never,
+    )
+    const withDate = await render([dated], {}, { request: { design_mode: false } })
+    assert.match(withDate, /data-sx-countdown="2027-01-31T23:59">/)
+  })
 })
 
 describe('header and footer groups', () => {

@@ -616,3 +616,37 @@ describe('Storefront SDK Cart Helpers', () => {
     })
   })
 })
+
+describe('/cart opens the drawer (?cart=open)', () => {
+  beforeEach(() => setupGlobalMocks())
+  afterEach(() => {
+    restoreGlobalMocks()
+    delete (globalThis as Record<string, unknown>).location
+    delete (globalThis as Record<string, unknown>).history
+  })
+
+  test('cartOpenRequested reads the cart=open parameter', async () => {
+    const { cartOpenRequested } = await getFreshCartModule()
+    assert.equal(cartOpenRequested('https://shop.example/?cart=open'), true)
+    assert.equal(cartOpenRequested('/?cart=open&x=1'), true)
+    assert.equal(cartOpenRequested('https://shop.example/'), false)
+    assert.equal(cartOpenRequested('/?cart=closed'), false)
+  })
+
+  test('a page loaded with ?cart=open starts with the drawer open and drops the parameter', async () => {
+    const replaced: string[] = []
+    Object.assign(globalThis, {
+      location: { href: 'https://shop.example/?cart=open&utm=x#top' },
+      history: { state: null, replaceState: (_s: unknown, _t: string, url: string) => replaced.push(url) },
+    })
+    const { $cartOpen } = await getFreshCartModule()
+    assert.equal($cartOpen.get(), true)
+    assert.deepEqual(replaced, ['/?utm=x#top'])
+  })
+
+  test('without the parameter the drawer starts closed', async () => {
+    Object.assign(globalThis, { location: { href: 'https://shop.example/products/a' } })
+    const { $cartOpen } = await getFreshCartModule()
+    assert.equal($cartOpen.get(), false)
+  })
+})

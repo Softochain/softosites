@@ -32,6 +32,24 @@ export function templateLabel(page: string): string | null {
   return `${PAGE_LABELS[parsed.base]} · ${parsed.suffix}`
 }
 
+/**
+ * What the editor's header calls the open page: the same name as the page picker (usual pages, alternate templates, the
+ * theme's own name), and for an id nobody named a readable form of it ("product.json" → "Product", "gift_card" → "Gift
+ * card"), never a raw id.
+ */
+export function pageLabel(page: string, definition: Pick<ThemeDefinition, 'pages'> | null): string {
+  const named = PAGE_LABELS[page] ?? templateLabel(page) ?? definition?.pages[page]?.name
+  if (named) return named
+  const base = page.replace(/^templates\//, '').replace(/\.(json|liquid)$/, '')
+  if (PAGE_LABELS[base === 'index' ? 'home' : base]) return PAGE_LABELS[base === 'index' ? 'home' : base]!
+  // An internal id (uuid, long hex) says nothing to a merchant
+  if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(base) || /^[0-9a-f]{16,}$/i.test(base)) {
+    return 'Page'
+  }
+  const words = base.replace(/[._-]+/g, ' ').trim()
+  return words ? words[0]!.toUpperCase() + words.slice(1) : 'Page'
+}
+
 export function previewPageOptions(
   definition: ThemeDefinition | null,
   catalog: PreviewCatalog,

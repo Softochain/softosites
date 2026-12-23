@@ -41,7 +41,16 @@ const promo = (over: Partial<MarketingPage> = {}): MarketingPage => ({
     defaultDescription: 'Demo shop default description',
     defaultImage: 'https://demo.example/og.jpg',
   },
-  jsonLd: [{ '@context': 'https://schema.org', '@type': 'Organization', name: 'Demo Shop', url: 'https://demo.example/' }],
+  jsonLd: [
+    {
+      '@context': 'https://schema.org',
+      '@type': 'Organization',
+      '@id': 'https://demo.example/#organization',
+      name: 'Demo Shop',
+      url: 'https://demo.example/',
+      telephone: '+8801700000000',
+    },
+  ],
   schema: { searchAction: true, faq: true },
   ...over,
 })
@@ -96,7 +105,8 @@ describe('marketing on a rendered page', () => {
     const types = ld.map((d) => d['@type'])
     assert.deepEqual(types.filter((t) => t === 'WebSite').length, 1, 'core’s WebSite is adjusted, not repeated')
     assert.equal(ld.find((d) => d['@type'] === 'WebSite').potentialAction['@type'], 'SearchAction')
-    assert.ok(types.includes('Organization'))
+    assert.equal(types.filter((t) => t === 'Organization').length, 1, 'core’s Organization is adjusted, not repeated')
+    assert.equal(ld.find((d) => d['@type'] === 'Organization').telephone, '+8801700000000', 'the owner’s details are kept')
     const faq = ld.find((d) => d['@type'] === 'FAQPage')
     assert.deepEqual(
       faq.mainEntity.map((q: { name: string; acceptedAnswer: { text: string } }) => [q.name, q.acceptedAnswer.text]),

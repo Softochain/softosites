@@ -3,7 +3,7 @@
 // layout and the API both check). Access tokens are write-only here: the API answers "set" or "not set", never a value.
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { ArrowDownIcon, ArrowUpIcon, PlusIcon, Trash2Icon } from 'lucide-react'
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useId, useState, type ReactNode } from 'react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,7 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { formatDateTime } from '@/lib/format'
+import { labelControl } from '@/lib/label-control'
 import { orpc, type Outputs } from '@/lib/orpc'
 
 type Settings = Outputs['admin']['marketing']['settings']['get']
@@ -24,12 +25,21 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
 const selectClass =
   'h-9 w-full rounded-md border border-input bg-transparent px-3 text-sm shadow-xs outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50'
 
+const CONTROLS: unknown[] = [Input, Textarea, 'input', 'select', 'textarea']
+
 function Row({ label, hint, children, htmlFor }: { label: string; hint?: ReactNode; children: ReactNode; htmlFor?: string }) {
+  const auto = useId()
+  const id = htmlFor ?? `${auto}-field`
+  const hintId = hint ? `${auto}-hint` : undefined
   return (
     <div className="space-y-1.5">
-      <Label htmlFor={htmlFor}>{label}</Label>
-      {children}
-      {hint && <p className="text-xs text-muted-foreground">{hint}</p>}
+      <Label htmlFor={id}>{label}</Label>
+      {htmlFor ? children : labelControl(children, CONTROLS, id, hintId)}
+      {hint && (
+        <p id={hintId} className="text-xs text-muted-foreground">
+          {hint}
+        </p>
+      )}
     </div>
   )
 }
