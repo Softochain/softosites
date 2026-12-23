@@ -52,6 +52,9 @@ export function classify(status: number, body: string): FailureKind | null {
     return /per.?day|daily|quota|insufficient|billing|exceeded your current/i.test(body) ? 'quota_exhausted' : 'rate_limited'
   }
   if (status === 401 || status === 403) return 'auth'
+  // Gemini answers a bad, expired or blocked key with 400 (API_KEY_INVALID / PERMISSION_DENIED), not 401/403:
+  // that is the key, not the request, so set the key aside and try the next one
+  if (status === 400 && /API_KEY_INVALID|API key not valid|API key expired|PERMISSION_DENIED/i.test(body)) return 'auth'
   if (status === 408) return 'timeout'
   if (status >= 500) return 'server_error'
   return null

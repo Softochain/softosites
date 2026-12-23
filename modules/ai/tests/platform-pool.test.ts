@@ -122,6 +122,10 @@ describe('config from the environment', () => {
     assert.equal(classify(403, ''), 'auth')
     assert.equal(classify(503, ''), 'server_error')
     assert.equal(classify(400, 'bad'), null)
+    // Gemini's bad-key answers are 400s
+    assert.equal(classify(400, '{"error":{"code":400,"message":"API key not valid. Please pass a valid API key.","status":"INVALID_ARGUMENT","details":[{"reason":"API_KEY_INVALID"}]}}'), 'auth')
+    assert.equal(classify(400, '{"error":{"code":400,"status":"PERMISSION_DENIED"}}'), 'auth')
+    assert.equal(classify(400, '{"error":{"code":400,"message":"Invalid JSON payload","status":"INVALID_ARGUMENT"}}'), null)
   })
 })
 
@@ -228,6 +232,23 @@ describe('cool-down, circuit breaker and failover', () => {
     assert.equal(h['gemini#1']!.available, false)
     assert.equal(h['gemini#2']!.lastFailure, 'server_error')
     assert.equal(h['gemini#2']!.available, true, 'one network error does not open the circuit')
+  })
+
+  test('a Gemini key refused with 400 API_KEY_INVALID is rested for 24h and the next Gemini key answers (not Groq)', async () => {
+    const bad = { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT', details: [{ reason: 'API_KEY_INVALID' }] } }
+    const { ai, calls, advance } = setup((c) => (c.key === G[0] ? { status: 400, body: bad } : undefined))
+    const r = await ai.complete(REQ)
+    assert.equal(r.provider, 'gemini')
+    assert.equal(r.keyLabel, 'gemini#2')
+    const h = Object.fromEntries(ai.usage().keys.map((k) => [k.label, k]))
+    assert.equal(h['gemini#1']!.lastFailure, 'auth')
+    assert.equal(h['gemini#1']!.available, false)
+    // still rested just under a day later, back after it
+    advance(DEFAULT_TIMING.authMs - 60_000)
+    for (let i = 0; i < 4; i++) await ai.complete(REQ)
+    assert.equal(calls.filter((c) => c.key === G[0]).length, 1)
+    advance(120_000)
+    assert.equal(ai.usage().keys.find((k) => k.label === 'gemini#1')!.available, true)
   })
 
   test('when every Gemini key fails, Groq answers', async () => {
