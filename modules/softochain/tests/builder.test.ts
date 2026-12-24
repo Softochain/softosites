@@ -164,9 +164,10 @@ describe('chat builder: conversation', () => {
     assert.equal(s.themeCopyId, live!.id)
   })
 
-  test('a follow-up edits the draft only; Publish puts it live; undo and restore move between versions', async () => {
+  test('on a paid plan a follow-up edits the draft only; Publish puts it live; undo and restore move between versions', async () => {
     const v = await preview()
     await run(v.shop_id, 'A sari shop')
+    await life.activate(v.shop_id, { plan: 'store' })
     reply = () => answer(JSON.stringify(spec({ palette: { primary: '#118844', background: '#FFFFFF', text: '#111111' } })))
     const events = await run(v.shop_id, 'make the header green')
     const done = events.at(-1) as { type: string; turn: { kind: string; id: string }; credits: { edits: { used: number } } }
@@ -195,6 +196,74 @@ describe('chat builder: conversation', () => {
     const after = await themeService.get(v.shop_id, live!.id, db)
     assert.equal(after!.published!.settings.color_primary, '#118844', 'published')
     assert.equal((await builder.state(v.shop_id)).unpublished, false)
+  })
+
+  test('an unpaid site is a public preview: edits show on the link at once, Publish needs a plan, days left are reported', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    reply = () => answer(JSON.stringify(spec({ palette: { primary: '#118844', background: '#FFFFFF', text: '#111111' } })))
+    await run(v.shop_id, 'make the header green')
+    const live = await themeService.getLive(v.shop_id, db)
+    const copy = await themeService.get(v.shop_id, live!.id, db)
+    assert.equal(copy!.published!.settings.color_primary, '#118844', 'the preview link shows the edit at once')
+    const s = await builder.state(v.shop_id)
+    assert.equal(s.unpublished, false)
+    assert.equal(s.site.status, 'trial')
+    assert.equal(s.site.published, false)
+    assert.ok(s.site.daysLeft !== null && s.site.daysLeft >= 1, 'days left shown')
+    assert.match(s.site.checkoutUrl, /\/order\?sites_project_id=\d+$/)
+    const pub = await builder.publish(v.shop_id)
+    assert.equal(pub.published, false)
+    assert.equal((pub as { reason: string }).reason, 'subscription_required')
+    await life.activate(v.shop_id, { plan: 'store' })
+    assert.equal((await builder.publish(v.shop_id)).published, true)
+    const paid = await builder.state(v.shop_id)
+    assert.equal(paid.site.published, true)
+    assert.equal(paid.site.daysLeft, null)
+  })
+
+  test('an ending preview warns two days before and an extension from the subscription flow clears it', async () => {
+    const v = await preview()
+    const { softochainShops } = await import('../src/softochain.schema')
+    await db.update(softochainShops).set({ trialEndsAt: new Date(Date.now() + 36 * 3600_000) }).where(eq(softochainShops.shopId, v.shop_id))
+    const s = await builder.state(v.shop_id)
+    assert.equal(s.site.expiringSoon, true)
+    assert.equal(s.site.daysLeft, 2)
+    await life.extendPreview(v.shop_id, 168)
+    assert.equal((await builder.state(v.shop_id)).site.expiringSoon, false)
+  })
+
+  test('a new site gets a working preview at once: the theme is read from the next address when the first is not up', async () => {
+    const { fetchThemes } = await import('../src/site-build')
+    const { createServer } = await import('node:http')
+    const server = createServer((req, res) => {
+      if (req.url === '/shopnex/theme.json') {
+        res.setHeader('content-type', 'application/json')
+        res.end(JSON.stringify(raw))
+      } else {
+        res.statusCode = 404
+        res.end()
+      }
+    })
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r))
+    const port = (server.address() as { port: number }).port
+    const saved = { a: process.env.SITE_BUILD_STOREFRONT_URL, b: process.env.STOREFRONT_URL }
+    process.env.SITE_BUILD_STOREFRONT_URL = 'http://127.0.0.1:1' // nothing listens: the shop's own address is down too
+    process.env.STOREFRONT_URL = `http://127.0.0.1:${port}`
+    try {
+      const v = await preview()
+      const row = (await db.select().from((await import('@shopnex/core/schema')).shops).where(eq((await import('@shopnex/core/schema')).shops.id, v.shop_id)))[0]!
+      const themes = await fetchThemes(row)
+      assert.ok(themes.length >= 1, 'the theme came from the working address')
+      const ready = await builder.previewReady(row)
+      assert.equal(ready, true)
+    } finally {
+      server.close()
+      for (const [k, val] of [['SITE_BUILD_STOREFRONT_URL', saved.a], ['STOREFRONT_URL', saved.b]] as const) {
+        if (val === undefined) delete process.env[k]
+        else process.env[k] = val
+      }
+    }
   })
 
   test('after the A4 job built the preview, the first chat message is an edit, not a second build', async () => {

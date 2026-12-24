@@ -21,8 +21,9 @@ import { generatableSections, type ThemeDefinition } from '@shopnex/storefront-s
 import { themeService, type StoredThemeDocument } from '@shopnex/theme'
 import { withStorefrontUrl } from '@shopnex/tenancy'
 import { featureView } from './features'
-import { usage } from './lifecycle'
-import { applySpec, buildView, fontOptions, themeDocument, themesFor, type Lang, type SiteBuildView, type SiteSpec } from './site-build'
+import { billingUrl } from './config'
+import { effectiveStatus, usage } from './lifecycle'
+import { applySpec, buildView, fontOptions, themeDocument, themeSourceUrls, themesFor, type Lang, type SiteBuildView, type SiteSpec } from './site-build'
 import { softochainBuilderTurns, softochainShops, type ShopCategory, type SoftochainBuilderTurn, type SoftochainShop } from './softochain.schema'
 
 const log = createLogger('softochain')
@@ -65,7 +66,60 @@ export type BuilderState = {
   credits: Credits
   /** The draft differs from what the storefront shows */
   unpublished: boolean
+  /** Where the site stands: a public preview until the customer subscribes and publishes */
+  site: SiteStanding
   turns: TurnView[]
+}
+
+export type SiteStanding = {
+  status: 'trial' | 'active' | 'suspended' | 'expired' | 'deleted'
+  /** Paid plan, or null while it is only a preview */
+  plan: string | null
+  /** Live on a paid plan: the admin dashboard is open */
+  published: boolean
+  /** The shareable public preview (noindex, marked as a preview); null before the shop has an address */
+  previewUrl: string | null
+  /** The preview address answers with a theme, so the iframe can show it */
+  previewReady: boolean
+  previewEndsAt: string | null
+  /** Whole days left (rounded up); 0 on the last day, null when it is not a preview */
+  daysLeft: number | null
+  /** 2 days or fewer: show the warning */
+  expiringSoon: boolean
+  /** Where to pick a plan and pay; publishing needs an active plan */
+  checkoutUrl: string
+}
+
+const DAY = 86_400_000
+/** Whether the shop's preview address serves a theme right now (a new shop's wildcard address may take a moment) */
+export async function previewReady(shop: Shop): Promise<boolean> {
+  for (const base of await themeSourceUrls(shop)) {
+    try {
+      const res = await fetch(new URL('/shopnex/theme.json', base), { cache: 'no-store', signal: AbortSignal.timeout(4000) })
+      if (res.ok) return true
+    } catch {
+      // try the next address
+    }
+  }
+  return false
+}
+
+export function standing(shop: Shop, sc: SoftochainShop, storefrontUrl: string | null, ready: boolean, now = new Date()): SiteStanding {
+  const status = effectiveStatus(sc, now)
+  const preview = status === 'trial' || status === 'expired'
+  const ends = sc.trialEndsAt
+  const left = preview && ends ? Math.max(0, Math.ceil((ends.getTime() - now.getTime()) / DAY)) : null
+  return {
+    status,
+    plan: sc.plan && sc.plan !== 'none' ? sc.plan : null,
+    published: status === 'active',
+    previewUrl: storefrontUrl,
+    previewReady: ready,
+    previewEndsAt: preview && ends ? ends.toISOString() : null,
+    daysLeft: left,
+    expiringSoon: status === 'trial' && left !== null && left <= 2,
+    checkoutUrl: `${billingUrl()}/order${sc.projectNo != null ? `?sites_project_id=${sc.projectNo}` : ''}`,
+  }
 }
 
 export const STEPS = ['read', 'design', 'apply', 'preview'] as const
@@ -218,12 +272,15 @@ export async function state(shopId: string): Promise<BuilderState> {
       prompt: null,
       credits: { builds: { used: 0, limit: null }, edits: { used: 0, limit: null } },
       unpublished: false,
+      site: { status: 'trial', plan: null, published: false, previewUrl: null, previewReady: false, previewEndsAt: null, daysLeft: null, expiringSoon: false, checkoutUrl: billingUrl() },
       turns: [],
     }
   }
   const { shop, sc } = row
   const live = await themeService.getLive(shopId, db)
   const copy = live ? await themeService.get(shopId, live.id, db) : null
+  const storefrontUrl = (await withStorefrontUrl(shop)).storefrontUrl ?? null
+  const ready = await previewReady(shop)
   const turns = await db
     .select()
     .from(softochainBuilderTurns)
@@ -236,12 +293,13 @@ export async function state(shopId: string): Promise<BuilderState> {
     language: shop.language?.toLowerCase().startsWith('en') ? 'en' : 'bn',
     category: sc.category as ShopCategory,
     ecommerce: featureView(sc).features.ecommerce.enabled,
-    storefrontUrl: (await withStorefrontUrl(shop)).storefrontUrl ?? null,
+    storefrontUrl,
     themeCopyId: live?.id ?? null,
     build: await buildView(db, shopId),
     prompt: sc.prompt ?? null,
     credits: await credits(shopId),
     unpublished: !!copy && copy.draft !== null && !sameDoc(copy.draft, copy.published),
+    site: standing(shop, sc, storefrontUrl, ready),
     turns: turns.reverse().map(view),
   }
 }
@@ -383,6 +441,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
     sections = made.sections
     after = placeAttachments(made.document, attachments)
     await themeService.saveDraft(shopId, copyId, after, db)
+    await publishPreview(shopId, sc)
   }
   yield { type: 'step', step: 'apply', state: 'done' }
 
@@ -429,7 +488,9 @@ export async function restore(shopId: string, turnId: string, which: 'before' | 
   if (!copy) throw Object.assign(new Error('That version belongs to a theme that no longer exists'), { code: 'NOT_FOUND' })
   const current = (copy.draft ?? copy.published) as StoredThemeDocument
   await themeService.saveDraft(shopId, turn.themeCopyId, doc as unknown as StoredThemeDocument, db)
-  const shop = (await managed(shopId))?.shop
+  const owned = await managed(shopId)
+  if (owned) await publishPreview(shopId, owned.sc)
+  const shop = owned?.shop
   const bn = !shop?.language?.toLowerCase().startsWith('en')
   const when = turn.createdAt.toISOString().slice(11, 16)
   const text =
@@ -462,11 +523,30 @@ export async function undo(shopId: string, userId: string | null): Promise<TurnV
   return restore(shopId, last.id, 'before', userId)
 }
 
+/** A site that is not on a paid plan is a public preview: every change shows on the shareable link at once. A paid site
+ *  keeps edits as a draft until Publish. */
+async function publishPreview(shopId: string, sc: SoftochainShop) {
+  if (effectiveStatus(sc) === 'active') return
+  const live = await themeService.getLive(shopId, db)
+  if (!live) return
+  await themeService.publish(shopId, live.id, db)
+  purgeStorefront(shopId)
+}
+
+export type PublishResult =
+  | { published: true; storefrontUrl: string | null }
+  | { published: false; reason: 'subscription_required' | 'no_site'; storefrontUrl: string | null; checkoutUrl: string | null }
+
 /** Publish: the live copy's draft becomes what the storefront shows (and a theme version, for Online store → Themes) */
-export async function publish(shopId: string): Promise<{ published: boolean; storefrontUrl: string | null }> {
+export async function publish(shopId: string): Promise<PublishResult> {
   const row = await managed(shopId)
   const live = await themeService.getLive(shopId, db)
-  if (!row || !live) return { published: false, storefrontUrl: null }
+  if (!row || !live) return { published: false, reason: 'no_site', storefrontUrl: null, checkoutUrl: null }
+  // Going live needs a paid plan: without one the site stays a preview
+  if (effectiveStatus(row.sc) !== 'active') {
+    const url = (await withStorefrontUrl(row.shop)).storefrontUrl ?? null
+    return { published: false, reason: 'subscription_required', storefrontUrl: url, checkoutUrl: standing(row.shop, row.sc, url, false).checkoutUrl }
+  }
   await themeService.publish(shopId, live.id, db)
   purgeStorefront(shopId)
   return { published: true, storefrontUrl: (await withStorefrontUrl(row.shop)).storefrontUrl ?? null }

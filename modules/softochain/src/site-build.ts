@@ -51,17 +51,33 @@ export type Lang = 'bn' | 'en'
  *  address); otherwise the shop's own storefront URL is used, as the admin's theme pages do. Replaceable in tests. */
 export type ThemeSource = (shop: Shop) => Promise<ThemeDefinition[]>
 
-const fetchThemes: ThemeSource = async (shop) => {
-  const base = process.env.SITE_BUILD_STOREFRONT_URL?.trim() || (await withStorefrontUrl(shop)).storefrontUrl
-  if (!base) throw new Error('The shop has no storefront URL')
-  const res = await fetch(new URL(THEME_DEFINITION_PATH, base), {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (!res.ok) throw new Error(`The storefront answered ${res.status} for its theme`)
-  const parsed = parseThemeManifest(await res.json())
-  if (!parsed.success || !parsed.themes.length) throw new Error('The storefront served no valid theme')
-  return parsed.themes
+/** Addresses that can serve the theme manifest, best first: the internal storefront, the shop's own address, the
+ *  platform's default storefront. A new shop's own address (wildcard DNS, certificate) may not answer yet, and the
+ *  manifest is the same for every shop, so a build never waits on it. */
+export async function themeSourceUrls(shop: Shop): Promise<string[]> {
+  const own = (await withStorefrontUrl(shop)).storefrontUrl
+  const list = [process.env.SITE_BUILD_STOREFRONT_URL, own, process.env.STOREFRONT_URL]
+    .map((u) => u?.trim().replace(/\/$/, ''))
+    .filter((u): u is string => !!u)
+  return [...new Set(list)]
+}
+
+export const fetchThemes: ThemeSource = async (shop) => {
+  const bases = await themeSourceUrls(shop)
+  if (!bases.length) throw new Error('The shop has no storefront URL')
+  const errors: string[] = []
+  for (const base of bases) {
+    try {
+      const res = await fetch(new URL(THEME_DEFINITION_PATH, base), { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+      if (!res.ok) throw new Error(`answered ${res.status}`)
+      const parsed = parseThemeManifest(await res.json())
+      if (!parsed.success || !parsed.themes.length) throw new Error('served no valid theme')
+      return parsed.themes
+    } catch (err) {
+      errors.push(`${base}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  throw new Error(`The storefront theme could not be read (${errors.join('; ')})`)
 }
 
 let themeSource: ThemeSource = fetchThemes
