@@ -1,0 +1,256 @@
+// The chat builder (builder.ts), on the embedded database with the AI mocked like site-build.test.ts. Covers: the first
+// message builds and publishes the site and streams turn → steps → reply → done; a follow-up edits only the draft (the
+// storefront keeps the published site) until Publish; undo and restore; an AI failure or a used-up daily quota changes
+// nothing and ends with an error event; the brief keeps the original description and the latest changes; attachments
+// land in logo/image settings; staff of an unmanaged shop get `managed: false`.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { after, afterEach, before, beforeEach, describe, test } from 'node:test'
+import * as fx from './fixtures'
+
+const { db } = fx
+const { shopLifecycle: life, siteBuild, builderService: builder } = await import('../src')
+const { PlatformAi, setPlatformAi } = await import('@shopnex/ai')
+const { DEFAULT_TIMING } = await import('../../ai/src/platform/pool')
+const { themeService } = await import('@shopnex/theme')
+const { parseThemeManifest, withSectionLibrary } = await import('@shopnex/storefront-sdk/theme')
+const { softochainBuilderTurns } = await import('../src/softochain.schema')
+const { eq } = await import('drizzle-orm')
+
+const raw = JSON.parse(readFileSync(new URL('../../../templates/storefront/themes/ks-bootshop/theme.json', import.meta.url), 'utf8'))
+const parsed = parseThemeManifest(raw)
+if (!parsed.success) throw new Error('ks-bootshop theme.json does not parse')
+const THEME = withSectionLibrary(parsed.themes[0]!)
+
+const spec = (over: Record<string, unknown> = {}) => ({
+  siteName: 'Rongin Sari Ghor',
+  tagline: 'Handwoven saris',
+  palette: { primary: '#AA3355', background: '#FFFDF8', text: '#222222' },
+  fonts: { heading: 'Playfair Display', body: 'Lato' },
+  sections: [
+    { type: 'lib-hero', name: 'Hero', settings: [{ id: 'heading', value: 'Handwoven Jamdani' }], blocks: [] },
+    { type: 'lib-faq', name: 'FAQ', settings: [{ id: 'heading', value: 'Questions' }], blocks: [] },
+  ],
+  about: { title: 'About us', paragraphs: ['We work with weavers.'] },
+  products: [],
+  menu: { home: 'Home', shop: 'Saris', about: 'About' },
+  footerText: '© Rongin',
+  seo: { title: 'Rongin Sari Ghor', description: 'Handwoven saris online' },
+  ...over,
+})
+
+let calls = 0
+const prompts: string[] = []
+let reply: () => Response
+const answer = (text: string) =>
+  new Response(
+    JSON.stringify({ candidates: [{ content: { parts: [{ text }] } }], usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 10 }, modelVersion: 'gemini-test' }),
+    { status: 200 },
+  )
+
+before(async () => {
+  await fx.prepareDatabase()
+})
+beforeEach(async () => {
+  await fx.cleanup()
+  calls = 0
+  prompts.length = 0
+  reply = () => answer(JSON.stringify(spec()))
+  builder.setStreamDelay(0)
+  setPlatformAi(
+    new PlatformAi(
+      {
+        keys: { gemini: ['g-key-test'], groq: [] },
+        models: { gemini: 'gemini-test', groq: 'groq-test' },
+        disabled: false,
+        dailyRequestCap: null,
+        dailyTokenCap: null,
+        monthlyTokenCap: null,
+        timing: DEFAULT_TIMING,
+      },
+      async (_url: unknown, init?: { body?: unknown }) => {
+        calls++
+        prompts.push(String(init?.body ?? ''))
+        return reply()
+      },
+    ),
+  )
+  siteBuild.setThemeSource(async () => [THEME])
+})
+afterEach(() => {
+  setPlatformAi(null)
+  siteBuild.setThemeSource(null)
+})
+after(fx.cleanup)
+
+let project = 97000
+const preview = (prompt: string | undefined = 'I sell handwoven jamdani saris') =>
+  life.createPreview({ project_no: ++project, kind: 'store', name: 'My shop', ...(prompt !== undefined && { prompt }) })
+
+async function run(shopId: string, message: string, attachments?: { url: string; kind: 'logo' | 'image' }[]) {
+  const events: Awaited<ReturnType<typeof builder.chat>['next']> extends never ? never : unknown[] = []
+  for await (const e of builder.chat(shopId, null, { message, ...(attachments && { attachments }) })) events.push(e)
+  return events as Array<{ type: string; [k: string]: unknown }>
+}
+
+describe('chat builder: pure helpers', () => {
+  test('languageOf: Bangla script answers in Bangla, Latin in English', () => {
+    assert.equal(builder.languageOf('আমার দোকান', { language: 'en' } as never), 'bn')
+    assert.equal(builder.languageOf('make the header green', { language: 'bn' } as never), 'en')
+    assert.equal(builder.languageOf('123', { language: 'en' } as never), 'en')
+  })
+
+  test('composeBrief keeps the original description and lists changes in order; trims the oldest past the cap', () => {
+    assert.equal(builder.composeBrief('A tea shop', []), 'A tea shop')
+    const b = builder.composeBrief('A tea shop', ['make it green', 'add pricing'])
+    assert.match(b, /^A tea shop\n\nChanges the owner asked for/)
+    assert.ok(b.indexOf('make it green') < b.indexOf('add pricing'))
+    // no original: the first message is the description
+    assert.equal(builder.composeBrief(null, ['A bakery in Dhaka']), 'A bakery in Dhaka')
+    const many = Array.from({ length: 200 }, (_, i) => `change number ${i} ${'x'.repeat(40)}`)
+    const capped = builder.composeBrief('Original', many)
+    assert.ok(capped.length <= 4000)
+    assert.ok(capped.startsWith('Original'))
+    assert.ok(capped.includes('change number 199'), 'the latest change is kept')
+    assert.ok(!capped.includes('change number 0 '), 'the oldest change goes first')
+  })
+
+  test('placeAttachments: logo into a logo setting, images into empty image settings, unsafe URLs ignored', () => {
+    const doc = {
+      settings: { logo: '', logo_width: 120 },
+      pages: { home: { sections: [{ id: 's1', type: 'lib-hero', settings: { heading: 'x', image: '' } }] } },
+    } as never
+    const out = builder.placeAttachments(doc, [
+      { url: 'https://cdn.example/logo.png', kind: 'logo' },
+      { url: '/files/hero.jpg', kind: 'image' },
+      { url: 'javascript:alert(1)', kind: 'image' },
+    ]) as unknown as { settings: Record<string, unknown>; pages: { home: { sections: { settings: Record<string, unknown> }[] } } }
+    assert.equal(out.settings.logo, 'https://cdn.example/logo.png')
+    assert.equal(out.settings.logo_width, 120)
+    assert.equal(out.pages.home.sections[0]!.settings.image, '/files/hero.jpg')
+    assert.equal((doc as { settings: { logo: string } }).settings.logo, '', 'the input is not mutated')
+  })
+
+  test('replyFor answers in the customer language and names the sections', () => {
+    const s = spec() as never
+    assert.match(builder.replyFor(s, 'build', 'en', 2), /I built "Rongin Sari Ghor"[\s\S]*Hero, FAQ/)
+    assert.match(builder.replyFor(s, 'edit', 'bn', 2), /পরিবর্তন[\s\S]*Publish/)
+  })
+})
+
+describe('chat builder: conversation', () => {
+  test('the first message builds and publishes the site, streaming turn → steps → reply → done', async () => {
+    const v = await preview()
+    const events = await run(v.shop_id, 'I sell handwoven jamdani saris from Tangail')
+    const types = events.map((e) => e.type)
+    assert.equal(types[0], 'turn')
+    assert.equal(types.at(-1), 'done')
+    const steps = events.filter((e) => e.type === 'step').map((e) => `${e.step}:${e.state}`)
+    assert.deepEqual(steps, ['read:active', 'read:done', 'design:active', 'design:done', 'apply:active', 'apply:done', 'preview:active', 'preview:done'])
+    const text = events.filter((e) => e.type === 'delta').map((e) => e.text).join('')
+    assert.match(text, /I built "Rongin Sari Ghor"/)
+    const done = events.at(-1) as { turn: { kind: string; canRestore: boolean; text: string }; credits: { builds: { used: number } } }
+    assert.equal(done.turn.kind, 'build')
+    assert.equal(done.turn.text, text, 'the streamed reply is the stored reply')
+    assert.equal(done.credits.builds.used, 1, 'one AI build counted')
+    assert.equal(calls, 1)
+
+    const live = await themeService.getLive(v.shop_id, db)
+    assert.equal(live?.published?.settings.color_primary, '#aa3355', 'published at once')
+    const s = await builder.state(v.shop_id)
+    assert.equal(s.managed, true)
+    assert.equal(s.turns.length, 2)
+    assert.equal(s.unpublished, false)
+    assert.equal(s.themeCopyId, live!.id)
+  })
+
+  test('a follow-up edits the draft only; Publish puts it live; undo and restore move between versions', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    reply = () => answer(JSON.stringify(spec({ palette: { primary: '#118844', background: '#FFFFFF', text: '#111111' } })))
+    const events = await run(v.shop_id, 'make the header green')
+    const done = events.at(-1) as { type: string; turn: { kind: string; id: string }; credits: { edits: { used: number } } }
+    assert.equal(done.type, 'done')
+    assert.equal(done.turn.kind, 'edit')
+    assert.equal(done.credits.edits.used, 1, 'counted as an AI edit')
+    assert.ok(prompts.at(-1)!.includes('make the header green'), 'the change goes to the AI')
+    assert.ok(prompts.at(-1)!.includes('I sell handwoven jamdani saris'), 'with the original description')
+
+    const live = await themeService.getLive(v.shop_id, db)
+    const copy = await themeService.get(v.shop_id, live!.id, db)
+    assert.equal(copy!.draft!.settings.color_primary, '#118844', 'the draft has the change')
+    assert.equal(copy!.published!.settings.color_primary, '#aa3355', 'buyers still see the published site')
+    assert.equal((await builder.state(v.shop_id)).unpublished, true)
+
+    // Undo: back to before the edit (and that is a step of its own)
+    const undone = await builder.undo(v.shop_id, null)
+    assert.ok(undone?.canRestore)
+    assert.equal((await themeService.get(v.shop_id, live!.id, db))!.draft!.settings.color_primary, '#aa3355')
+    // Restore the edit's version again
+    await builder.restore(v.shop_id, done.turn.id, 'after', null)
+    assert.equal((await themeService.get(v.shop_id, live!.id, db))!.draft!.settings.color_primary, '#118844')
+
+    const pub = await builder.publish(v.shop_id)
+    assert.equal(pub.published, true)
+    const after = await themeService.get(v.shop_id, live!.id, db)
+    assert.equal(after!.published!.settings.color_primary, '#118844', 'published')
+    assert.equal((await builder.state(v.shop_id)).unpublished, false)
+  })
+
+  test('after the A4 job built the preview, the first chat message is an edit, not a second build', async () => {
+    const v = await preview()
+    assert.equal((await siteBuild.runSiteBuild(v.shop_id)).status, 'succeeded')
+    const events = await run(v.shop_id, 'add a pricing section')
+    assert.equal((events.at(-1) as { turn: { kind: string } }).turn.kind, 'edit')
+  })
+
+  test('an AI failure changes nothing and ends with an error event; the failed answer is kept in the chat', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    const live = await themeService.getLive(v.shop_id, db)
+    const before = (await themeService.get(v.shop_id, live!.id, db))!.draft
+    reply = () => answer('not json at all')
+    const events = await run(v.shop_id, 'make it blue')
+    const last = events.at(-1) as { type: string; code: string; message: string }
+    assert.equal(last.type, 'error')
+    assert.equal(last.code, 'ai')
+    assert.match(last.message, /Nothing on your site changed/)
+    assert.deepEqual((await themeService.get(v.shop_id, live!.id, db))!.draft, before)
+    const rows = await db.select().from(softochainBuilderTurns).where(eq(softochainBuilderTurns.shopId, v.shop_id))
+    assert.equal(rows.filter((r) => r.status === 'failed').length, 1)
+  })
+
+  test('a used-up daily AI edit quota answers with a limit error and does not call the AI', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    const { ai_edits_limit } = await life.usage(v.shop_id, 1)
+    for (let i = 0; i < (ai_edits_limit ?? 0); i++) await life.recordAi(v.shop_id, 'edit')
+    const before = calls
+    const events = await run(v.shop_id, 'make it blue')
+    const last = events.at(-1) as { type: string; code: string; credits: { edits: { used: number; limit: number } } }
+    assert.equal(last.type, 'error')
+    assert.equal(last.code, 'limit')
+    assert.equal(calls, before, 'no AI call')
+    assert.equal(last.credits.edits.used, last.credits.edits.limit)
+  })
+
+  test('attachments: the logo lands in the theme logo setting on the first build', async () => {
+    const v = await preview()
+    const events = await run(v.shop_id, 'A sari shop with my logo', [{ url: 'https://cdn.example/logo.png', kind: 'logo' }])
+    assert.equal(events.at(-1)!.type, 'done')
+    const live = await themeService.getLive(v.shop_id, db)
+    const settings = live!.published!.settings as Record<string, unknown>
+    const logoKey = Object.keys(settings).find((k) => /logo/i.test(k) && !/width|size|height|position/i.test(k))
+    if (logoKey) assert.equal(settings[logoKey], 'https://cdn.example/logo.png')
+    const s = await builder.state(v.shop_id)
+    assert.deepEqual(s.turns[0]!.attachments, ['https://cdn.example/logo.png'])
+  })
+
+  test('a shop SoftoChain does not manage gets managed:false and an unavailable error', async () => {
+    const s = await builder.state('no-such-shop')
+    assert.equal(s.managed, false)
+    const events: { type: string; code?: string }[] = []
+    for await (const e of builder.chat('no-such-shop', null, { message: 'hi' })) events.push(e as never)
+    assert.deepEqual(events.map((e) => [e.type, e.code]), [['error', 'unavailable']])
+  })
+})
