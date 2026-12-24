@@ -46,6 +46,7 @@ export const router = {
   admin: {
     // SoftoChain: per-shop features (ecommerce on/off); always available, whatever is switched off
     features: tagged('Admin · Features').router(softochainModule.router.features),
+    builder: tagged('Admin · AI builder').router(softochainModule.router.builder),
     visitors: tagged('Admin · Visitors').router(visitorsModule.router.visitors),
     // SoftoChain: analytics, pixels, verification codes, head/body code, SEO overrides and redirects (modules/marketing)
     marketing: tagged('Admin · Marketing').router(marketingModule.router.marketing),

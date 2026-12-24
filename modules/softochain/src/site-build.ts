@@ -43,7 +43,7 @@ export const MAX_ATTEMPTS = 3
 
 export type SiteBuildView = { status: SiteBuildStatus; updated_at: string } | null
 export type SiteSpec = AiOutput<'site.build'>
-type Lang = 'bn' | 'en'
+export type Lang = 'bn' | 'en'
 
 // ── where the theme definition comes from ────────────────────────────────────
 
@@ -68,6 +68,8 @@ let themeSource: ThemeSource = fetchThemes
 export function setThemeSource(source: ThemeSource | null) {
   themeSource = source ?? fetchThemes
 }
+/** The theme definitions the shop's storefront offers (the chat builder reads them as the job does) */
+export const themesFor: ThemeSource = (shop) => themeSource(shop)
 
 // ── the job ──────────────────────────────────────────────────────────────────
 
@@ -335,7 +337,9 @@ export function themeDocument(
 
 const GENERIC_NAME = /^(my (shop|site|store|website)|untitled|new (shop|site)|test|site|shop|store|p\d+)$/i
 
-async function applySpec(
+/** Writes a site spec into the shop: theme (published), SEO, About page, main menu, starter products. The chat builder's
+ *  first message uses it too. */
+export async function applySpec(
   tx: Conn,
   shop: Shop,
   definition: ThemeDefinition,
