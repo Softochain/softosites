@@ -26,7 +26,8 @@ const { values } = parseArgs({
   },
 })
 
-const { db } = await import('@shopnex/db')
+const { db, prepareDatabase } = await import('@shopnex/db')
+await prepareDatabase() // a fresh local data directory (embedded database) needs its migrations first
 const { shops } = await import('@shopnex/core/schema')
 const { aiGenerations } = await import('@shopnex/ai/schema').catch(() => ({ aiGenerations: null }))
 const sc = await import('../src')
