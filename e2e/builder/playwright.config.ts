@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test'
 const PORT = 4317
 export default defineConfig({
   testDir: '.',
-  testMatch: /ai-builder\.spec\.ts/,
+  testMatch: /(ai-builder|preview-mode)\.spec\.ts/,
   workers: 1,
   retries: 0,
   timeout: 60_000,
@@ -22,6 +22,6 @@ export default defineConfig({
     url: `http://localhost:${PORT}/__reset`,
     env: { PORT: String(PORT), STEP_MS: '300', WORD_MS: '25' },
     reuseExistingServer: false,
-    timeout: 120_000,
+    timeout: 400_000,
   },
 })

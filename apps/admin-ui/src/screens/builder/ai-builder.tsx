@@ -15,6 +15,10 @@ import {
   LoaderCircleIcon,
   MessageSquareIcon,
   MonitorIcon,
+  MoonIcon,
+  SunIcon,
+  CopyIcon,
+  CreditCardIcon,
   PaperclipIcon,
   RocketIcon,
   SmartphoneIcon,
@@ -23,6 +27,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { toast } from 'sonner'
+import { useTheme } from 'next-themes'
 import { cn } from 'cn'
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
@@ -56,6 +61,17 @@ export type BuilderStateData = Parameters<typeof initialState>[0] & {
   shopName: string
   language: 'bn' | 'en'
   storefrontUrl: string | null
+  site: {
+    status: 'trial' | 'active' | 'suspended' | 'expired' | 'deleted'
+    plan: string | null
+    published: boolean
+    previewUrl: string | null
+    previewReady: boolean
+    previewEndsAt: string | null
+    daysLeft: number | null
+    expiringSoon: boolean
+    checkoutUrl: string
+  }
 }
 
 type Action =
@@ -101,6 +117,19 @@ const T = {
     publish: 'Publish',
     published: 'Published',
     open: 'Open site',
+    previewBadge: 'Preview',
+    daysLeft: (n: number) => (n <= 0 ? 'ends today' : n === 1 ? '1 day left' : `${n} days left`),
+    previewNote: 'Anyone with the link can see this preview. It is not indexed by search engines.',
+    expiredNote: 'This preview has ended. Subscribe to bring it back and publish it.',
+    soon: 'Your preview ends soon. Subscribe to keep it and publish.',
+    copyLink: 'Copy link',
+    copied: 'Link copied',
+    subscribe: 'Subscribe',
+    planTitle: 'Choose a plan to publish',
+    planBody: 'Publishing needs an active plan. Pick a plan and pay at checkout: your site goes live as soon as the payment is confirmed, and your preview time is extended. Until then the site stays a preview.',
+    planGo: 'Choose plan and pay',
+    preparing: 'Getting your preview ready…',
+    theme: 'Switch light / dark',
     left: (n: number | null, kind: 'build' | 'edit') => (n === null ? 'Unlimited AI' : `${n} AI ${kind === 'build' ? 'builds' : 'edits'} left today`),
     empty: 'Your site will appear here as soon as you send the first message.',
     noVersions: 'No versions yet. Each AI change becomes a version you can go back to.',
@@ -123,6 +152,19 @@ const T = {
     publish: 'Publish',
     published: 'লাইভ হয়েছে',
     open: 'সাইট দেখুন',
+    previewBadge: 'প্রিভিউ',
+    daysLeft: (n: number) => (n <= 0 ? 'আজই শেষ' : `আর ${n} দিন বাকি`),
+    previewNote: 'লিংক থাকলে যে কেউ এই প্রিভিউ দেখতে পারবে। সার্চ ইঞ্জিনে এটা আসবে না।',
+    expiredNote: 'এই প্রিভিউয়ের সময় শেষ। সাবস্ক্রাইব করলে ফিরে আসবে এবং পাবলিশ করা যাবে।',
+    soon: 'প্রিভিউয়ের সময় প্রায় শেষ। রাখতে ও পাবলিশ করতে সাবস্ক্রাইব করুন।',
+    copyLink: 'লিংক কপি',
+    copied: 'লিংক কপি হয়েছে',
+    subscribe: 'সাবস্ক্রাইব',
+    planTitle: 'পাবলিশ করতে একটি প্ল্যান বেছে নিন',
+    planBody: 'পাবলিশ করতে চালু প্ল্যান লাগে। প্ল্যান বেছে চেকআউটে পেমেন্ট করুন: পেমেন্ট নিশ্চিত হলেই সাইট লাইভ হবে এবং প্রিভিউয়ের সময় বাড়বে। তার আগে সাইট প্রিভিউ হিসেবেই থাকবে।',
+    planGo: 'প্ল্যান বেছে পেমেন্ট করুন',
+    preparing: 'আপনার প্রিভিউ তৈরি হচ্ছে…',
+    theme: 'লাইট / ডার্ক বদলান',
     left: (n: number | null, kind: 'build' | 'edit') => (n === null ? 'আনলিমিটেড AI' : `আজ ${n}টি AI ${kind === 'build' ? 'বিল্ড' : 'এডিট'} বাকি`),
     empty: 'প্রথম মেসেজ পাঠালেই আপনার সাইট এখানে দেখা যাবে।',
     noVersions: 'এখনো কোনো ভার্সন নেই। প্রতিটি AI পরিবর্তন একটি ভার্সন হয়, যেটায় ফিরে যাওয়া যায়।',
@@ -166,6 +208,9 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')
   const [tab, setTab] = useState<'chat' | 'preview'>('chat')
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [planOpen, setPlanOpen] = useState(false)
+  const [site, setSite] = useState(initial.site)
+  const { resolvedTheme, setTheme } = useTheme()
   const [publishing, setPublishing] = useState(false)
   const abort = useRef<AbortController | null>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -246,6 +291,9 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
       if (out.published) {
         dispatch({ kind: 'published' })
         toast.success(t.published)
+      } else if (out.reason === 'subscription_required') {
+        if (out.checkoutUrl) setSite((s) => ({ ...s, checkoutUrl: out.checkoutUrl! }))
+        setPlanOpen(true)
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Publish failed')
@@ -273,9 +321,11 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
     <div data-name="ai-builder" className="flex h-dvh min-h-0 flex-col bg-background">
       {/* Top bar */}
       <header data-name="builder-bar" className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        <Button render={<Link to="/admin" />} variant="ghost" size="icon-sm" aria-label="Back to admin">
-          <ArrowLeftIcon />
-        </Button>
+        {site.published && (
+          <Button render={<Link to="/admin" />} variant="ghost" size="icon-sm" aria-label="Back to admin">
+            <ArrowLeftIcon />
+          </Button>
+        )}
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
             <SparklesIcon className="size-4" />
@@ -309,12 +359,54 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
               <ExternalLinkIcon />
             </Button>
           )}
-          <Button size="sm" disabled={!state.unpublished || publishing || state.busy} onClick={() => void publish()}>
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            data-testid="theme-toggle"
+            aria-label={t.theme}
+            onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
+          >
+            <SunIcon className="hidden dark:block" />
+            <MoonIcon className="dark:hidden" />
+          </Button>
+          <Button size="sm" disabled={(site.published && !state.unpublished) || publishing || state.busy} onClick={() => void publish()}>
             {publishing ? <LoaderCircleIcon className="animate-spin" /> : <RocketIcon />}
             {t.publish}
           </Button>
         </div>
       </header>
+
+      {!site.published && (
+        <div
+          data-name="preview-banner"
+          role="status"
+          className={cn(
+            'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs',
+            site.status === 'expired' || site.expiringSoon ? 'bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100' : 'bg-muted text-foreground',
+          )}
+        >
+          <span className="rounded-full bg-foreground px-2 py-0.5 font-medium text-background">{t.previewBadge}</span>
+          {site.daysLeft !== null && <span className="font-medium tabular-nums">{t.daysLeft(site.daysLeft)}</span>}
+          <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
+            {site.status === 'expired' ? t.expiredNote : site.expiringSoon ? t.soon : t.previewNote}
+          </span>
+          {site.previewUrl && (
+            <button
+              type="button"
+              className="inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline"
+              onClick={() => {
+                void navigator.clipboard?.writeText(site.previewUrl!)
+                toast.success(t.copied)
+              }}
+            >
+              <CopyIcon className="size-3.5" /> {t.copyLink}
+            </button>
+          )}
+          <Button size="xs" variant="outline" nativeButton={false} render={<a href={site.checkoutUrl} />}>
+            <CreditCardIcon /> {t.subscribe}
+          </Button>
+        </div>
+      )}
 
       {/* Phone: Chat / Preview switch */}
       <div className="flex shrink-0 border-b p-1 lg:hidden" role="tablist" aria-label="Builder view">
@@ -430,6 +522,20 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           )}
         </section>
       </div>
+
+      <Sheet open={planOpen} onOpenChange={setPlanOpen}>
+        <SheetContent side="bottom" data-name="plan-sheet" className="mx-auto max-w-lg rounded-t-2xl">
+          <SheetHeader>
+            <SheetTitle>{t.planTitle}</SheetTitle>
+            <SheetDescription>{t.planBody}</SheetDescription>
+          </SheetHeader>
+          <div className="px-4 pb-5">
+            <Button className="w-full" nativeButton={false} render={<a href={site.checkoutUrl} data-testid="plan-checkout" />}>
+              <CreditCardIcon /> {t.planGo}
+            </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
 
       <Sheet open={historyOpen} onOpenChange={setHistoryOpen}>
         <SheetContent side="right">

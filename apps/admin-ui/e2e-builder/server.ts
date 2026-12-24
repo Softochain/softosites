@@ -47,6 +47,9 @@ function fresh() {
     prompt: null as string | null,
     job: null as null | 'running' | 'succeeded',
     n: 0,
+    /** on a paid plan (the default, draft + Publish) or a public preview (edits show at once, Publish needs a plan) */
+    paid: true,
+    daysLeft: 7,
   }
 }
 const at = () => new Date(Date.UTC(2026, 11, 24, 4, 0, state.n++)).toISOString().replace(/\.\d{3}Z$/, 'Z')
@@ -80,6 +83,17 @@ const builder = {
     prompt: state.prompt,
     credits: credits(),
     unpublished: JSON.stringify(state.draft) !== JSON.stringify(state.published),
+    site: {
+      status: state.paid ? 'active' : 'trial',
+      plan: state.paid ? 'store' : null,
+      published: state.paid,
+      previewUrl: `${ORIGIN}/sf`,
+      previewReady: true,
+      previewEndsAt: state.paid ? null : '2026-12-31T04:00:00Z',
+      daysLeft: state.paid ? null : state.daysLeft,
+      expiringSoon: !state.paid && state.daysLeft <= 2,
+      checkoutUrl: `${ORIGIN}/checkout?sites_project_id=10088`,
+    },
     turns: state.turns.map(pub),
   })),
   chat: os.handler(async function* ({ input }) {
@@ -115,6 +129,7 @@ const builder = {
       state.published = after
     } else state.edits++
     state.draft = after
+    if (!state.paid) state.published = after
     yield { type: 'step', step: 'apply', state: 'done' }
     const reply =
       kind === 'build'
@@ -150,6 +165,7 @@ const builder = {
     return { turn: pub(step) }
   }),
   publish: os.handler(() => {
+    if (!state.paid) return { published: false, reason: 'subscription_required', storefrontUrl: `${ORIGIN}/sf`, checkoutUrl: `${ORIGIN}/checkout?sites_project_id=10088` }
     state.published = state.draft
     return { published: true, storefrontUrl: `${ORIGIN}/sf` }
   }),
@@ -228,8 +244,11 @@ createHttp(async (req, res) => {
     res.end('ok')
     return
   }
-  if (url === '/__reset') {
+  if (url.startsWith('/__reset')) {
     state = fresh()
+    const q = new URL(url, 'http://x').searchParams
+    if (q.get('paid') === '0') state.paid = false
+    if (q.get('days')) state.daysLeft = Number(q.get('days'))
     res.end('ok')
     return
   }
