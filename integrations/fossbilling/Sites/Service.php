@@ -53,7 +53,8 @@ class Service implements InjectionAwareInterface
     public const int ERR_STATE = 7106;
     public const int ERR_TURNSTILE = 7107;
 
-    public const int MAX_PREVIEWS_PER_CLIENT = 10;
+    /** Current per-account cap on active AI websites (preview/activating/live/unpublished/suspended). Raise later as needed. */
+    public const int MAX_PREVIEWS_PER_CLIENT = 1;
     public const int GUEST_PREVIEWS_PER_IP_PER_DAY = 3;
     /** L5: version of the module's tables (sites_meta.schema_version); upgradeSchema brings older installs up to it */
     public const int SCHEMA_VERSION = 2;
@@ -669,7 +670,7 @@ class Service implements InjectionAwareInterface
             ['cid' => $clientId]
         );
         if ($active >= self::MAX_PREVIEWS_PER_CLIENT) {
-            throw new InformationException('You have reached the limit of active sites. Delete a preview first.', null, self::ERR_LIMIT);
+            throw new InformationException('You can create 1 AI website per account for now. Delete your existing site to create a new one.', null, self::ERR_LIMIT);
         }
         $bucket = 'client:' . $clientId;
         if (!$this->takeQuota($bucket, self::CLIENT_PREVIEWS_PER_DAY)) {

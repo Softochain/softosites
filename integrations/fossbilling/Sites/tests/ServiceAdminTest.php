@@ -11,13 +11,13 @@ final class ServiceAdminTest extends SitesTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->configure();
+        $this->configure(['allowlist' => [7, 8]]);
     }
 
     public function testListFiltersAndPaginates(): void
     {
         $a = $this->create();
-        $this->create();
+        $this->create(8);
         $this->db->execute("UPDATE sites_project SET status = 'live' WHERE id = :id", ['id' => $a['id']]);
 
         self::assertSame(2, $this->service->adminList([])['total']);

@@ -174,10 +174,13 @@ final class ServiceClientTest extends SitesTestCase
 
     public function testActivePreviewLimitPerClient(): void
     {
-        for ($i = 0; $i < 10; ++$i) {
-            $this->create();
-        }
+        $first = $this->create();
         $this->expectCode(7104, fn () => $this->create());
+        // Another client can still create their own 1 site
+        $this->create(8);
+        // Deleting the preview frees the slot for a new one
+        $this->service->deletePreview(7, (int) $first['id']);
+        $this->create();
     }
 
     public function testM2DeletingPreviewsDoesNotResetTheDailyCreateLimit(): void
@@ -409,9 +412,6 @@ final class ServiceClientTest extends SitesTestCase
 
     public function testActiveLimitIncludesUnpublishedSites(): void
     {
-        for ($i = 0; $i < 9; ++$i) {
-            $this->create();
-        }
         $p = $this->create();
         $this->db->execute("UPDATE sites_project SET status = 'unpublished', order_id = 99 WHERE id = :id", ['id' => $p['id']]);
         $this->expectCode(7104, fn () => $this->create());

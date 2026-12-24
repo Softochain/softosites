@@ -370,7 +370,7 @@ final class ServiceEventsTest extends SitesTestCase
     {
         $old = $this->create();
         $this->now += 23 * 3600;
-        $fresh = $this->create();
+        $fresh = $this->create(8);
         $this->now += 2 * 3600;
 
         $stats = $this->service->runCron();
@@ -439,7 +439,7 @@ final class ServiceEventsTest extends SitesTestCase
         ]);
 
         $old = $this->create();
-        $young = $this->create();
+        $young = $this->create(8);
         $this->db->execute("UPDATE sites_project SET status = 'expired', preview_expires_at = :t WHERE id = :id", ['t' => $at(-15), 'id' => $old['id']]);
         $this->db->execute("UPDATE sites_project SET status = 'expired', preview_expires_at = :t WHERE id = :id", ['t' => $at(-13), 'id' => $young['id']]);
 
