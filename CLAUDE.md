@@ -6,6 +6,10 @@ mirrors upstream. Never push to or open PRs on `shopnex-ai/*`, and never upload 
 `shopnex-ai/shopnex-screenshots`: screenshots for this fork go in our own PR descriptions only. The upstream
 instructions below apply to code style and testing.
 
+## Live Deploy Rule [HARD]
+
+Whenever a SoftoSites feature or fix finishes and passes build, type-check, and tests, deploy it live to production (`156.67.26.202`) automatically in the same task (unless the human explicitly asks for local-only / no-deploy). Build locally with `podman`, back up DB, quadlets, and `modules/Sites` to `/root/backups/<task>-<date>/` with `ROLLBACK.sh`, swap atomically, and verify `/api/healthz` and live endpoints. Deleting server files, databases, users, or old versions still requires the human's explicit "yes". Never push to or open PRs on `shopnex-ai/*`.
+
 # Instructions for Claude
 
 ## Screenshots for new features
