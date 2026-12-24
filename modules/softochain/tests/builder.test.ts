@@ -94,10 +94,53 @@ async function run(shopId: string, message: string, attachments?: { url: string;
 }
 
 describe('chat builder: pure helpers', () => {
-  test('languageOf: Bangla script answers in Bangla, Latin in English', () => {
+  test('languageOf: Bangla script answers in Bangla, Latin in English, UI defaults to en', () => {
+    assert.equal(builder.builderUiLanguage({ language: 'bn' } as never), 'en')
     assert.equal(builder.languageOf('আমার দোকান', { language: 'en' } as never), 'bn')
     assert.equal(builder.languageOf('make the header green', { language: 'bn' } as never), 'en')
     assert.equal(builder.languageOf('123', { language: 'en' } as never), 'en')
+    assert.equal(builder.languageOf('123', { language: 'bn' } as never), 'en')
+  })
+
+  test('sectionLabels names home/static sections cleanly and numbers duplicates', () => {
+    const labels = builder.sectionLabels({
+      settings: {},
+      pages: {
+        home: {
+          sections: [
+            { id: 'h1', type: 'lib-hero-split', settings: {} },
+            { id: 'f1', type: 'lib-faq', settings: {} },
+            { id: 'f2', type: 'lib-faq', settings: {} },
+          ],
+        },
+        static: { sections: [{ id: 'hdr', type: 'header', settings: {} }] },
+      },
+    } as never)
+    assert.deepEqual(labels, [
+      { id: 'h1', name: 'Hero split', addable: false },
+      { id: 'f1', name: 'Faq 1', addable: false },
+      { id: 'f2', name: 'Faq 2', addable: false },
+      { id: 'hdr', name: 'Header', addable: false },
+    ])
+  })
+
+  test('replaceSettingText prefers block, then section, then global settings and matches trimmed values', () => {
+    const block = { heading: 'Save now' }
+    const section = { heading: 'Save now' }
+    const global = { heading: '  Save now  ' }
+    assert.equal(builder.replaceSettingText([[block], [section], [global]], 'Save now', 'Shop now'), true)
+    assert.equal(block.heading, 'Shop now')
+    assert.equal(section.heading, 'Save now')
+    assert.equal(global.heading, '  Save now  ')
+
+    assert.equal(builder.replaceSettingText([[section], [global]], 'Save now', 'Buy now'), true)
+    assert.equal(section.heading, 'Buy now')
+    assert.equal(global.heading, '  Save now  ')
+
+    assert.equal(builder.replaceSettingText([[global]], 'Save now', 'Order now'), true)
+    assert.equal(global.heading, 'Order now')
+
+    assert.equal(builder.replaceSettingText([[global]], 'Missing text', 'X'), false)
   })
 
   test('composeBrief keeps the original description and lists changes in order; trims the oldest past the cap', () => {
@@ -418,5 +461,93 @@ describe('chat builder: conversation', () => {
     const events: { type: string; code?: string }[] = []
     for await (const e of builder.chat('no-such-shop', null, { message: 'hi' })) events.push(e as never)
     assert.deepEqual(events.map((e) => [e.type, e.code]), [['error', 'unavailable']])
+  })
+
+  test('inlineEdit replaces text in block/section/global settings without calling AI, supports undo, and rejects unknown text', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    const live = await themeService.getLive(v.shop_id, db)
+    const copy = await themeService.get(v.shop_id, live!.id, db)
+    const doc = structuredClone(copy!.draft ?? copy!.published!) as {
+      settings: Record<string, unknown>
+      pages: { home: { sections: Array<{ id: string; type: string; settings: Record<string, unknown>; blocks?: Array<{ id: string; type: string; settings: Record<string, unknown> }> }> } }
+    }
+    doc.settings.brand_tagline = 'Global Brand Tag'
+    doc.pages.home.sections.push({
+      id: 's-inline',
+      type: 'lib-faq',
+      settings: { heading: 'Original Section Heading' },
+      blocks: [{ id: 'b-inline', type: 'item', settings: { question: 'Original Block Question' } }],
+    })
+    await themeService.saveDraft(v.shop_id, live!.id, doc as never, db)
+
+    const s = await builder.state(v.shop_id)
+    assert.equal(s.language, 'en')
+    assert.ok(s.sections.some((sec) => sec.id === 's-inline'))
+
+    const callsBefore = calls
+    const blockOut = await builder.inlineEdit(v.shop_id, null, {
+      sectionId: 's-inline',
+      blockId: 'b-inline',
+      originalText: 'Original Block Question',
+      newText: 'Updated Block Question',
+    })
+    assert.equal(blockOut.ok, true)
+    assert.equal(blockOut.matched, true)
+    assert.equal(calls, callsBefore, 'inline edit must not call AI')
+    if (blockOut.ok) assert.equal(blockOut.turn.canRestore, true)
+
+    const sectionOut = await builder.inlineEdit(v.shop_id, null, {
+      sectionId: 's-inline',
+      originalText: 'Original Section Heading',
+      newText: 'Updated Section Heading',
+    })
+    assert.equal(sectionOut.ok, true)
+
+    const globalOut = await builder.inlineEdit(v.shop_id, null, {
+      sectionId: 's-inline',
+      originalText: 'Global Brand Tag',
+      newText: 'New Brand Tag',
+    })
+    assert.equal(globalOut.ok, true)
+
+    const missOut = await builder.inlineEdit(v.shop_id, null, {
+      sectionId: 's-inline',
+      originalText: 'Computed untranslatable label',
+      newText: 'Nope',
+    })
+    assert.deepEqual(missOut, { ok: false, matched: false })
+
+    const updated = (await themeService.get(v.shop_id, live!.id, db))!.draft as typeof doc
+    assert.equal(updated.settings.brand_tagline, 'New Brand Tag')
+    const sec = updated.pages.home.sections.find((x) => x.id === 's-inline')!
+    assert.equal(sec.settings.heading, 'Updated Section Heading')
+    assert.equal(sec.blocks![0]!.settings.question, 'Updated Block Question')
+
+    // Undo reverts the latest inline edit
+    const undone = await builder.undo(v.shop_id, null)
+    assert.ok(undone)
+    const afterUndo = (await themeService.get(v.shop_id, live!.id, db))!.draft as typeof doc
+    assert.equal(afterUndo.settings.brand_tagline, 'Global Brand Tag')
+  })
+
+  test('chat with target scopes the AI prompt and displays @label on the user turn', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    const s = await builder.state(v.shop_id)
+    const targetSec = s.sections[0]!
+    const promptCountBefore = prompts.length
+    const events: Array<{ type: string; turn?: { text: string } }> = []
+    for await (const e of builder.chat(v.shop_id, null, {
+      message: 'make it brighter',
+      target: { sectionId: targetSec.id },
+    })) {
+      events.push(e as never)
+    }
+    assert.equal(events.at(-1)!.type, 'done')
+    const userTurn = events.find((e) => e.type === 'turn')!.turn!
+    assert.equal(userTurn.text, `@${targetSec.name} make it brighter`)
+    const lastPrompt = prompts.slice(promptCountBefore).join('\n').replace(/\\"/g, '"')
+    assert.match(lastPrompt, new RegExp(`Edit only the "${targetSec.name}" section \\(id: ${targetSec.id}\\)`))
   })
 })

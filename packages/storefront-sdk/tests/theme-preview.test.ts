@@ -177,3 +177,31 @@ describe('the preview is for editing, not shopping', () => {
     }
   })
 })
+
+describe('inline edit: a double-clicked text saved from the preview', () => {
+  const edit = { source: THEME_PREVIEW_SOURCE, type: 'inline-edit', sectionId: 's1', originalText: 'Hello', newText: 'Hi' }
+
+  test('carries the section, optionally a block, and the text before and after', () => {
+    assert.equal(isThemePreviewMessage(edit), true)
+    assert.equal(isThemePreviewMessage({ ...edit, blockId: 'b1' }), true)
+    assert.equal(isThemePreviewMessage({ ...edit, newText: '' }), true)
+  })
+
+  test('refuses a missing section, a block that is not a string, and texts that are missing or too long', () => {
+    assert.equal(isThemePreviewMessage({ ...edit, sectionId: undefined }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, blockId: 4 }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, originalText: '' }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, originalText: undefined }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, newText: 7 }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, newText: 'x'.repeat(2001) }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, originalText: 'x'.repeat(2001) }), false)
+    assert.equal(isThemePreviewMessage({ ...edit, source: 'someone-else' }), false)
+  })
+
+  test('the editor never receives an inline-edit as one of its own messages, only the on/off toggle', () => {
+    assert.equal(isThemeEditorMessage({ ...edit, source: THEME_EDITOR_SOURCE }), false)
+    assert.equal(isThemeEditorMessage({ source: THEME_EDITOR_SOURCE, type: 'inline-edit', enabled: true }), true)
+    assert.equal(isThemeEditorMessage({ source: THEME_EDITOR_SOURCE, type: 'inline-edit', enabled: false }), true)
+    assert.equal(isThemeEditorMessage({ source: THEME_EDITOR_SOURCE, type: 'inline-edit', enabled: 'yes' }), false)
+  })
+})

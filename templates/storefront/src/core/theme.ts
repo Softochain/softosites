@@ -707,7 +707,7 @@ async function renderPage(loaded: LoadedTheme, url: URL, page: ThemePage): Promi
       // Imported products point at the old store's images, and many stores refuse a request that comes with another
       // site's address as Referer (hotlink protection). Our own pages keep it; other sites get none.
       'referrer-policy': 'same-origin',
-      ...cacheHeaders(page, loaded, shop?.id ?? null),
+      ...cacheHeaders(page, loaded, shop?.id ?? null, url.hostname),
     },
   })
 }

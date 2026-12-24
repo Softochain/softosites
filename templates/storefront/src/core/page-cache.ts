@@ -219,20 +219,27 @@ export function stripInternal(response: Response) {
   return new Response(response.body, { status: response.status, statusText: response.statusText, headers })
 }
 
+/** The shareable builder previews (`p<project>.<platform domain>`): short-lived sites the owner is editing right now */
+const PREVIEW_HOST = /^p\d+\./
+
 /**
  * Who may keep a page. The same for every visitor (catalog, product, content pages, the 404): the storefront's page cache
  * and shared caches (core/page-cache), which the middleware skips for a signed-in customer. Someone's own orders and the
- * editor's preview: nobody, and the preview is kept out of search engines too.
+ * editor's preview: nobody, and the preview is kept out of search engines too. A builder preview address is kept by this
+ * server's page cache only (purged on every change), never by a shared cache: nginx cannot be purged, and the owner
+ * must see an edit at once. Paid shops keep the shared cache.
  */
 export function cacheHeaders(
   page: ThemePage,
   loaded: { preview: boolean },
   shopId: string | null,
+  host = '',
 ): Record<string, string> {
   if (page.template === 'account') return { 'cache-control': 'private, no-store' }
   if (loaded.preview) return { 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' }
   if (!shopId) return {}
-  return { 'cache-control': sharedCacheControl(), [CACHEABLE_HEADER]: '1', [SHOP_HEADER]: shopId }
+  const control = PREVIEW_HOST.test(host) ? 'private, no-cache' : sharedCacheControl()
+  return { 'cache-control': control, [CACHEABLE_HEADER]: '1', [SHOP_HEADER]: shopId }
 }
 
 // ── purge endpoint auth ───────────────────────────────────────────────────────────────────────────────────────────────

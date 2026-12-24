@@ -34,7 +34,8 @@ import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { IMAGE_ACCEPT, useImageUpload } from '@/components/admin/image-picker'
 import { client } from '@/lib/orpc'
-import { PreviewFrame } from '@/screens/online-store/themes/[id]/preview-frame'
+import { PreviewFrame, type PreviewInlineEdit } from '@/screens/online-store/themes/[id]/preview-frame'
+import type { ThemePreviewLabel } from '@shopnex/storefront-sdk/theme-preview'
 import {
   STARTERS,
   STEPS,
@@ -62,6 +63,7 @@ export type BuilderStateData = Parameters<typeof initialState>[0] & {
   shopName: string
   language: 'bn' | 'en'
   storefrontUrl: string | null
+  sections?: ThemePreviewLabel[]
   site: {
     status: 'trial' | 'active' | 'suspended' | 'expired' | 'deleted'
     plan: string | null
@@ -205,9 +207,28 @@ const T = {
   },
 } as const
 
+type SelectedTarget = { sectionId: string; blockId?: string; label: string }
+
+function dashboardUrlOf(checkoutUrl: string): string {
+  try {
+    return `${new URL(checkoutUrl).origin}/client/sites`
+  } catch {
+    return 'https://softochain.com/client/sites'
+  }
+}
+
+function fallbackSectionLabel(sectionId: string): string {
+  const clean = sectionId.replace(/^lib-/, '').replace(/[-_]+/g, ' ').trim()
+  return clean ? clean.charAt(0).toUpperCase() + clean.slice(1) : 'Section'
+}
+
 export function AiBuilder({ initial }: { initial: BuilderStateData }) {
-  const lang = initial.language
+  // Default builder UI to English; Bangla strings stay intact in T.bn for later re-enable.
+  const lang: 'bn' | 'en' = 'en'
   const t = T[lang]
+  const dashboardUrl = dashboardUrlOf(initial.site.checkoutUrl)
+  const [sections, setSections] = useState<ThemePreviewLabel[]>(initial.sections ?? [])
+  const [selectedTarget, setSelectedTarget] = useState<SelectedTarget | null>(null)
   const [state, dispatch] = useReducer(reducer, initial, (i) => startFromPrompt(initialState(i), i.prompt ?? null, i.build?.status))
   // Opened right after the public page made the site: follow the first build until it finishes, then show it
   useEffect(() => {
@@ -220,6 +241,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
         try {
           const s = await client.admin.builder.state()
           if (!jobRunning(s.build?.status)) {
+            if (Array.isArray(s.sections)) setSections(s.sections)
             dispatch({ kind: 'promptDone', status: s.build?.status ?? 'failed', themeCopyId: s.themeCopyId, credits: s.credits as ChatState['credits'], lang })
             return
           }
@@ -282,24 +304,68 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   }, [state.messages.length, lastText])
   useEffect(() => () => abort.current?.abort(), [])
 
+  async function refreshSections() {
+    try {
+      const out = await client.admin.builder.sections()
+      if (Array.isArray(out.sections)) setSections(out.sections)
+    } catch {
+      /* keep previous labels */
+    }
+  }
+
+  function labelForSection(sectionId: string): string {
+    return sections.find((s) => s.id === sectionId)?.name ?? fallbackSectionLabel(sectionId)
+  }
+
+  function pickSection(sectionId: string, blockId?: string) {
+    setSelectedTarget({ sectionId, ...(blockId && { blockId }), label: labelForSection(sectionId) })
+    if (window.matchMedia('(max-width: 1023px)').matches) setTab('chat')
+    requestAnimationFrame(() => input.current?.focus())
+  }
+
+  async function handleInlineEdit(edit: PreviewInlineEdit) {
+    try {
+      const out = await client.admin.builder.inlineEdit(edit)
+      if (out.matched && out.ok) {
+        dispatch({ kind: 'restored', turn: out.turn as Turn })
+        toast.success('Saved')
+        void refreshSections()
+      } else {
+        pickSection(edit.sectionId, edit.blockId)
+        toast.info('Double-click edit unavailable for this text — ask AI in chat instead.')
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Save failed')
+    }
+  }
+
   async function submit(text: string) {
     const message = text.trim()
     if (!message || state.busy) return
     const files = attached
+    const target = selectedTarget
     setDraft('')
     setAttached([])
-    dispatch({ kind: 'send', text: message, attachments: files.map((f) => f.url) })
+    setSelectedTarget(null)
+    dispatch({ kind: 'send', text: target ? `@${target.label} ${message}` : message, attachments: files.map((f) => f.url) })
     const controller = new AbortController()
     abort.current = controller
     try {
       const stream = await client.admin.builder.chat(
-        { message, ...(files.length && { attachments: files.map(({ url, kind }) => ({ url, kind })) }) },
+        {
+          message,
+          ...(files.length && { attachments: files.map(({ url, kind }) => ({ url, kind })) }),
+          ...(target && { target: { sectionId: target.sectionId, ...(target.blockId && { blockId: target.blockId }) } }),
+        },
         { signal: controller.signal },
       )
       for await (const event of stream as AsyncIterable<BuilderEvent>) {
         dispatch({ kind: 'event', event })
         // On a phone, show the result once the site changed
-        if (event.type === 'done' && window.matchMedia('(max-width: 1023px)').matches) setTab('preview')
+        if (event.type === 'done') {
+          void refreshSections()
+          if (window.matchMedia('(max-width: 1023px)').matches) setTab('preview')
+        }
       }
     } catch (error) {
       if (controller.signal.aborted) return
@@ -326,7 +392,10 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   async function undo() {
     try {
       const { turn } = await client.admin.builder.undo()
-      if (turn) dispatch({ kind: 'restored', turn: turn as Turn })
+      if (turn) {
+        dispatch({ kind: 'restored', turn: turn as Turn })
+        void refreshSections()
+      }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Undo failed')
     }
@@ -335,6 +404,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
     try {
       const turn = await client.admin.builder.restore({ turnId, which: 'after' })
       dispatch({ kind: 'restored', turn: turn as Turn })
+      void refreshSections()
       setHistoryOpen(false)
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Restore failed')
@@ -377,11 +447,19 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
     <div data-name="ai-builder" className="flex h-dvh min-h-0 flex-col bg-background">
       {/* Top bar */}
       <header data-name="builder-bar" className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
-        {site.published && (
-          <Button render={<Link to="/admin" />} variant="ghost" size="icon-sm" aria-label="Back to admin">
-            <ArrowLeftIcon />
-          </Button>
-        )}
+        <Button
+          size="sm"
+          variant="outline"
+          nativeButton={false}
+          render={<a href={dashboardUrl} />}
+          className="shrink-0"
+          data-testid="back-to-dashboard"
+          aria-label="Back to Dashboard"
+        >
+          <ArrowLeftIcon />
+          <span className="hidden sm:inline xl:hidden">Dashboard</span>
+          <span className="hidden xl:inline">Back to Dashboard</span>
+        </Button>
         <div className="flex min-w-0 items-center gap-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
             <SparklesIcon className="size-4" />
@@ -528,6 +606,24 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           {/* Composer */}
           <form onSubmit={onSubmit} data-name="builder-composer" className="shrink-0 p-3 pt-0">
             <div className="rounded-2xl border bg-card shadow-sm focus-within:ring-2 focus-within:ring-ring/40">
+              {selectedTarget && (
+                <div className="flex flex-wrap gap-2 px-3 pt-3">
+                  <span
+                    data-testid="mention-chip"
+                    className="inline-flex items-center gap-1 rounded-md border border-primary/30 bg-primary/10 px-2 py-0.5 text-xs font-medium text-primary"
+                  >
+                    @{selectedTarget.label}
+                    <button
+                      type="button"
+                      aria-label="Clear selected section"
+                      className="rounded p-0.5 hover:bg-primary/15"
+                      onClick={() => setSelectedTarget(null)}
+                    >
+                      <XIcon className="size-3" />
+                    </button>
+                  </span>
+                </div>
+              )}
               {attached.length > 0 && (
                 <div className="flex flex-wrap gap-2 px-3 pt-3">
                   {attached.map((a) => (
@@ -571,7 +667,17 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
         {/* Preview */}
         <section data-name="builder-preview" className={cn('min-h-0 min-w-0 flex-1 lg:block', tab === 'preview' ? 'block' : 'hidden')}>
           {state.themeCopyId && initial.storefrontUrl ? (
-            <PreviewFrame storefrontUrl={initial.storefrontUrl} copyId={state.themeCopyId} reloadKey={state.reloadKey} selectedSectionId={null} device={device} />
+            <PreviewFrame
+              storefrontUrl={initial.storefrontUrl}
+              copyId={state.themeCopyId}
+              reloadKey={state.reloadKey}
+              selectedSectionId={selectedTarget?.sectionId ?? null}
+              selectedBlockId={selectedTarget?.blockId ?? null}
+              labels={sections}
+              onPick={pickSection}
+              onInlineEdit={(edit) => void handleInlineEdit(edit)}
+              device={device}
+            />
           ) : (
             <div className="grid h-full place-items-center bg-muted/40 p-6">
               <div className="flex max-w-xs flex-col items-center gap-3 text-center">

@@ -200,7 +200,7 @@ export async function createPreview(input: CreatePreviewInput, now = new Date())
     const id = randomUUID()
     const [shop] = await tx
       .insert(shops)
-      .values({ id, name, slug, currency: input.currency ?? 'BDT', language: input.language ?? 'bn' })
+      .values({ id, name, slug, currency: input.currency ?? 'BDT', language: input.language ?? 'en' })
       .returning()
     await seedDefaultMenu(tx, id)
     await channelService.getDefault(id, tx)

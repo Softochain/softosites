@@ -16,7 +16,7 @@ import { aiService } from '@shopnex/ai'
 import { shops, type Shop } from '@shopnex/core/schema'
 import { db } from '@shopnex/db'
 import { createLogger } from '@shopnex/log'
-import { purgeStorefront } from '@shopnex/rpc'
+import { purgeStorefrontNow } from '@shopnex/rpc'
 import { generatableSections, type ThemeDefinition } from '@shopnex/storefront-sdk/theme'
 import { themeService, type StoredThemeDocument } from '@shopnex/theme'
 import { withStorefrontUrl } from '@shopnex/tenancy'
@@ -59,6 +59,8 @@ export type BuilderState = {
   storefrontUrl: string | null
   /** The theme copy the builder writes to (the live one); null before the first build */
   themeCopyId: string | null
+  /** The sections of the site, by name: what a click in the preview can point at (see `sectionLabels`) */
+  sections: SectionLabel[]
   /** The A4 job that runs when a preview is created */
   build: SiteBuildView
   /** The description the site was ordered with (the public builder page's prompt); shown as the first message */
@@ -69,6 +71,41 @@ export type BuilderState = {
   /** Where the site stands: a public preview until the customer subscribes and publishes */
   site: SiteStanding
   turns: TurnView[]
+}
+
+export type SectionLabel = { id: string; name: string; addable: boolean }
+
+const prettyType = (type: string) => {
+  const words = type.replace(/^lib-/, '').replace(/[-_]+/g, ' ').trim()
+  return words ? words.charAt(0).toUpperCase() + words.slice(1) : type
+}
+
+/**
+ * What the preview can name for the owner: every section of the document, the home page and the shared header/footer
+ * first, by its type's name ("Hero split"); a name used twice gets a number. Nothing can be added around them from the
+ * chat, so none is `addable`.
+ */
+export function sectionLabels(doc: StoredThemeDocument | null | undefined): SectionLabel[] {
+  const pages = doc?.pages ?? {}
+  const keys = ['home', 'static', ...Object.keys(pages).filter((k) => k !== 'home' && k !== 'static')]
+  const seen = new Set<string>()
+  const found: { id: string; name: string }[] = []
+  for (const key of keys) {
+    for (const s of pages[key]?.sections ?? []) {
+      if (seen.has(s.id) || found.length >= 200) continue
+      seen.add(s.id)
+      found.push({ id: s.id, name: prettyType(s.type) })
+    }
+  }
+  const total = new Map<string, number>()
+  for (const f of found) total.set(f.name, (total.get(f.name) ?? 0) + 1)
+  const index = new Map<string, number>()
+  return found.map((f) => {
+    if ((total.get(f.name) ?? 0) < 2) return { id: f.id, name: f.name, addable: false }
+    const n = (index.get(f.name) ?? 0) + 1
+    index.set(f.name, n)
+    return { id: f.id, name: `${f.name} ${n}`, addable: false }
+  })
 }
 
 export type SiteStanding = {
@@ -137,11 +174,19 @@ export type BuilderEvent =
 const iso = (d: Date) => d.toISOString().replace(/\.\d{3}Z$/, 'Z')
 const BENGALI = /[\u0980-\u09FF]/
 
-/** The language to answer in: Bangla when the message is written in Bangla script, else the shop's language */
+/**
+ * The language the builder's own screen and system messages speak. English for now, whatever the shop's language is;
+ * Bangla is kept (the `bn` strings here and in the screen) and comes back by returning it from here.
+ */
+export function builderUiLanguage(_shop?: Pick<Shop, 'language'>): Lang {
+  return 'en'
+}
+
+/** The language to answer in: Bangla when the message is written in Bangla script, else the builder's language */
 export function languageOf(message: string, shop: Pick<Shop, 'language'>): Lang {
   if (BENGALI.test(message)) return 'bn'
   if (/[a-z]{3,}/i.test(message)) return 'en'
-  return shop.language?.toLowerCase().startsWith('en') ? 'en' : 'bn'
+  return builderUiLanguage(shop)
 }
 
 /**
@@ -345,6 +390,7 @@ export async function state(shopId: string): Promise<BuilderState> {
       ecommerce: true,
       storefrontUrl: null,
       themeCopyId: null,
+      sections: [],
       build: null,
       prompt: null,
       credits: { builds: { used: 0, limit: null }, edits: { used: 0, limit: null } },
@@ -367,11 +413,12 @@ export async function state(shopId: string): Promise<BuilderState> {
   return {
     managed: true,
     shopName: shop.name,
-    language: shop.language?.toLowerCase().startsWith('en') ? 'en' : 'bn',
+    language: builderUiLanguage(shop),
     category: sc.category as ShopCategory,
     ecommerce: featureView(sc).features.ecommerce.enabled,
     storefrontUrl,
     themeCopyId: live?.id ?? null,
+    sections: sectionLabels((copy?.draft ?? copy?.published) as StoredThemeDocument | null | undefined),
     build: await buildView(db, shopId),
     prompt: sc.prompt ?? null,
     credits: await credits(shopId),
@@ -398,7 +445,24 @@ async function insertTurn(values: Omit<typeof softochainBuilderTurns.$inferInser
   return row!
 }
 
-export type ChatInput = { message: string; attachments?: Attachment[] }
+export type ChatTarget = { sectionId: string; blockId?: string }
+export type ChatInput = { message: string; attachments?: Attachment[]; target?: ChatTarget }
+
+/** The section (and block) a message points at, checked against the site and named from it; null when it is not there */
+function resolveTarget(doc: StoredThemeDocument | null, target: ChatTarget | undefined): (ChatTarget & { label: string }) | null {
+  if (!doc || !target) return null
+  const label = sectionLabels(doc).find((s) => s.id === target.sectionId)?.name
+  const section = Object.values(doc.pages ?? {})
+    .flatMap((p) => p?.sections ?? [])
+    .find((s) => s.id === target.sectionId)
+  if (!label || !section) return null
+  const blockId = target.blockId && section.blocks?.some((b) => b.id === target.blockId) ? target.blockId : undefined
+  return { sectionId: target.sectionId, ...(blockId && { blockId }), label }
+}
+
+/** What the AI is told about where the change goes: only there, unless the owner says otherwise */
+const scopeNote = (t: ChatTarget & { label: string }) =>
+  `[Edit only the "${t.label}" section (id: ${t.sectionId}${t.blockId ? `, block: ${t.blockId}` : ''}) unless the request says otherwise] `
 
 /**
  * Handles one message and streams what happens: the stored message, progress steps, the reply word by word, then
@@ -415,7 +479,12 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
   const { shop, sc } = row
   const lang = languageOf(message, shop)
 
-  const userTurn = await insertTurn({ shopId, role: 'user', text: message, attachments: attachments.map((a) => a.url), userId })
+  // A click in the preview names a section: the message is about it, and shows it as @Section
+  const pointed = input.target ? await themeService.getLive(shopId, db) : null
+  const pointedCopy = pointed ? await themeService.get(shopId, pointed.id, db) : null
+  const target = resolveTarget((pointedCopy?.draft ?? pointedCopy?.published ?? null) as StoredThemeDocument | null, input.target)
+
+  const userTurn = await insertTurn({ shopId, role: 'user', text: target ? `@${target.label} ${message}` : message, attachments: attachments.map((a) => a.url), userId })
   yield { type: 'turn', turn: view(userTurn) }
   yield { type: 'step', step: 'read', state: 'active' }
 
@@ -513,7 +582,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
         userId: userId ?? sc.ownerUserId ?? undefined,
         input: {
           description: brief,
-          ...(current && { change: message, current }),
+          ...(current && { change: target ? scopeNote(target) + message : message, current }),
           category: sc.category as ShopCategory,
           language: siteLang,
           ecommerce,
@@ -559,7 +628,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
       await themeService.saveDraft(shopId, copyId, after, db)
       await themeService.publish(shopId, copyId, db)
     }
-    purgeStorefront(shopId)
+    await purgeStorefrontNow(shopId)
   } else {
     copyId = live!.id
     const copy = await themeService.get(shopId, copyId, db)
@@ -618,7 +687,7 @@ export async function restore(shopId: string, turnId: string, which: 'before' | 
   const owned = await managed(shopId)
   if (owned) await publishPreview(shopId, owned.sc)
   const shop = owned?.shop
-  const bn = !shop?.language?.toLowerCase().startsWith('en')
+  const bn = builderUiLanguage(shop) === 'bn'
   const when = turn.createdAt.toISOString().slice(11, 16)
   const text =
     which === 'before'
@@ -650,14 +719,95 @@ export async function undo(shopId: string, userId: string | null): Promise<TurnV
   return restore(shopId, last.id, 'before', userId)
 }
 
+/** The sections the owner can point at in the preview (the screen refreshes them after every change) */
+export async function sections(shopId: string): Promise<SectionLabel[]> {
+  const live = await themeService.getLive(shopId, db)
+  const copy = live ? await themeService.get(shopId, live.id, db) : null
+  return sectionLabels((copy?.draft ?? copy?.published) as StoredThemeDocument | null | undefined)
+}
+
+type Settings = Record<string, unknown>
+
+/**
+ * Puts `to` where `from` is the whole value of a text setting, looking through the given groups of settings in order and,
+ * in each, for the exact text before the same text with its edges trimmed (the page may have trimmed it). Only setting
+ * values change: never an id, a type or a key. Edits the settings objects in place; false when no setting holds that text.
+ */
+export function replaceSettingText(groups: (Settings | undefined)[][], from: string, to: string): boolean {
+  const matchers: ((value: string) => boolean)[] = [(v) => v === from, (v) => v.trim() === from.trim()]
+  for (const group of groups) {
+    for (const isSame of matchers) {
+      for (const settings of group) {
+        for (const [key, value] of Object.entries(settings ?? {})) {
+          if (typeof value !== 'string' || !isSame(value)) continue
+          ;(settings as Settings)[key] = to
+          return true
+        }
+      }
+    }
+  }
+  return false
+}
+
+export type InlineEditInput = { sectionId: string; blockId?: string; originalText: string; newText: string }
+export type InlineEditResult = { ok: true; matched: true; turn: TurnView } | { ok: false; matched: false }
+
+/**
+ * A text double-clicked in the preview and rewritten there. When that text is a setting of the site (in the block that
+ * was clicked, else the section, else the theme's own settings) it is replaced in the draft: the same kind of step as an
+ * AI change (a version, so Undo works), published at once on a preview site, and no AI credit used. Text the document does
+ * not hold word for word (a label the theme computes, a translation) is not changed: `matched: false`.
+ */
+export async function inlineEdit(shopId: string, userId: string | null, input: InlineEditInput): Promise<InlineEditResult> {
+  const row = await managed(shopId)
+  const live = row ? await themeService.getLive(shopId, db) : null
+  const copy = live ? await themeService.get(shopId, live.id, db) : null
+  const before = (copy?.draft ?? copy?.published ?? null) as StoredThemeDocument | null
+  if (!row || !live || !before) return { ok: false, matched: false }
+
+  const after = structuredClone(before)
+  const places = Object.values(after.pages ?? {})
+    .flatMap((p) => p?.sections ?? [])
+    .filter((s) => s.id === input.sectionId)
+  const block = input.blockId ? places.flatMap((s) => s.blocks ?? []).filter((b) => b.id === input.blockId) : []
+  const found = replaceSettingText(
+    [block.map((b) => b.settings), places.flatMap((s) => [s.settings, ...(s.blocks ?? []).map((b) => b.settings)]), [after.settings]],
+    input.originalText,
+    input.newText,
+  )
+  if (!found || sameDoc(after, before)) return { ok: false, matched: false }
+
+  try {
+    await themeService.saveDraft(shopId, live.id, after, db)
+  } catch (err) {
+    log.warn({ shopId, err: err instanceof Error ? err.message.slice(0, 300) : String(err) }, 'builder: inline edit refused')
+    return { ok: false, matched: false }
+  }
+  await publishPreview(shopId, row.sc)
+  const label = sectionLabels(before).find((s) => s.id === input.sectionId)?.name
+  const turn = await insertTurn({
+    shopId,
+    role: 'assistant',
+    text: label ? `Updated text in ${label}.` : 'Updated text.',
+    status: 'ok',
+    kind: 'edit',
+    themeCopyId: live.id,
+    before: before as unknown as Record<string, unknown>,
+    after: after as unknown as Record<string, unknown>,
+    userId,
+  })
+  return { ok: true, matched: true, turn: view(turn) }
+}
+
 /** A site that is not on a paid plan is a public preview: every change shows on the shareable link at once. A paid site
- *  keeps edits as a draft until Publish. */
+ *  keeps edits as a draft until Publish. The storefront's page cache is emptied before this returns, so the next load
+ *  (and the `done` the browser waits for) already shows the change. */
 async function publishPreview(shopId: string, sc: SoftochainShop) {
   if (effectiveStatus(sc) === 'active') return
   const live = await themeService.getLive(shopId, db)
   if (!live) return
   await themeService.publish(shopId, live.id, db)
-  purgeStorefront(shopId)
+  await purgeStorefrontNow(shopId)
 }
 
 export type PublishResult =
@@ -675,6 +825,6 @@ export async function publish(shopId: string): Promise<PublishResult> {
     return { published: false, reason: 'subscription_required', storefrontUrl: url, checkoutUrl: standing(row.shop, row.sc, url, false).checkoutUrl }
   }
   await themeService.publish(shopId, live.id, db)
-  purgeStorefront(shopId)
+  await purgeStorefrontNow(shopId)
   return { published: true, storefrontUrl: (await withStorefrontUrl(row.shop)).storefrontUrl ?? null }
 }

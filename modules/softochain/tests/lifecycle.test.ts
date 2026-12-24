@@ -28,7 +28,7 @@ const rejects = (p: Promise<unknown>, code: string) =>
   assert.rejects(p, (e: { code?: string }) => e.code === code, `expected ${code}`)
 
 describe('A2 project-number slug', () => {
-  test('a preview shop is p<project_no>, trial, 24 h, BDT and Bangla by default', async () => {
+  test('a preview shop is p<project_no>, trial, 24 h, BDT and English by default', async () => {
     const v = await preview({ project_no: 90234 })
     assert.equal(v.slug, 'p90234')
     assert.equal(v.status, 'trial')
@@ -38,7 +38,7 @@ describe('A2 project-number slug', () => {
     assert.equal(v.live_url, null)
     const [row] = await db.select().from(shops).where(eq(shops.id, v.shop_id))
     assert.equal(row?.currency, 'BDT')
-    assert.equal(row?.language, 'bn')
+    assert.equal(row?.language, 'en')
   })
 
   test('the same project number twice is a conflict and creates nothing', async () => {

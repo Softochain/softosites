@@ -28,6 +28,13 @@ const selectMessage = (sectionId: string, blockId: string | null) => ({
   ...(blockId && { blockId }),
 })
 
+export type PreviewInlineEdit = {
+  sectionId: string
+  blockId?: string
+  originalText: string
+  newText: string
+}
+
 type Props = {
   storefrontUrl: string
   /** The library copy to preview (its draft) */
@@ -38,6 +45,8 @@ type Props = {
   selectedBlockId?: string | null
   /** The merchant clicked a section (or a block of it) in the preview */
   onPick?: (sectionId: string, blockId?: string) => void
+  /** The merchant double-clicked text in the preview and pressed Save */
+  onInlineEdit?: (edit: PreviewInlineEdit) => void
   /** Names of the sections on the page and which take "+ Add section" around them (hover outline in the preview) */
   labels?: ThemePreviewLabel[]
   /** The pointer is over a section in the preview (null: over none) */
@@ -56,6 +65,7 @@ export function PreviewFrame({
   selectedSectionId,
   selectedBlockId = null,
   onPick,
+  onInlineEdit,
   labels,
   onHover,
   onAdd,
@@ -75,6 +85,9 @@ export function PreviewFrame({
   selectedBlock.current = selectedBlockId
   const picked = useRef(onPick)
   picked.current = onPick
+  const inlineEdited = useRef(onInlineEdit)
+  inlineEdited.current = onInlineEdit
+  const hasInlineEdit = Boolean(onInlineEdit)
   const hovered = useRef(onHover)
   hovered.current = onHover
   const added = useRef(onAdd)
@@ -102,10 +115,19 @@ export function PreviewFrame({
       if (!isThemePreviewMessage(event.data)) return
       const data = event.data
       if (data.type === 'select') return picked.current?.(data.sectionId, data.blockId)
+      if (data.type === 'inline-edit') {
+        return inlineEdited.current?.({
+          sectionId: data.sectionId,
+          ...(data.blockId && { blockId: data.blockId }),
+          originalText: data.originalText,
+          newText: data.newText,
+        })
+      }
       if (data.type === 'hover') return hovered.current?.(data.sectionId)
       if (data.type === 'add') return added.current?.(data.sectionId, data.position)
       setReady(true)
       setNoBridge(false)
+      if (inlineEdited.current) post({ type: 'inline-edit', enabled: true })
       if (labelList.current) post({ type: 'labels', sections: labelList.current })
       if (selected.current) post(selectMessage(selected.current, selectedBlock.current))
     }
@@ -140,6 +162,11 @@ export function PreviewFrame({
     if (ready && selectedSectionId) post(selectMessage(selectedSectionId, selectedBlockId))
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedSectionId, selectedBlockId, ready])
+
+  useEffect(() => {
+    if (ready) post({ type: 'inline-edit', enabled: hasInlineEdit })
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasInlineEdit, ready])
 
   // The path may carry its own query (an alternate template's ?shopnex_template=)
   const src = token

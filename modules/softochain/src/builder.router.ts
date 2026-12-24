@@ -36,12 +36,16 @@ export const builder = {
       z.object({
         message: z.string().trim().min(1).max(builderService.MAX_MESSAGE),
         attachments: z.array(attachment).max(builderService.MAX_ATTACHMENTS).optional(),
+        /** The section (and block) clicked in the preview that the message is about */
+        target: z
+          .object({ sectionId: z.string().min(1).max(100), blockId: z.string().min(1).max(100).optional() })
+          .optional(),
       }),
     )
     .handler(async function* ({ context, input, signal }) {
       const guard = takeBuilderRun(userOf(context), context.headers)
       if (!guard.ok) {
-        const bn = /[\u0980-\u09FF]/.test(input.message) || !context.shop.language?.toLowerCase().startsWith('en')
+        const bn = builderService.languageOf(input.message, context.shop) === 'bn'
         const mins = Math.max(1, Math.ceil(guard.retryAfterS / 60))
         yield {
           type: 'error' as const,
@@ -60,6 +64,24 @@ export const builder = {
         guard.release()
       }
     }),
+
+  /** The sections of the live site by name, for naming what the owner clicks in the preview */
+  sections: admin
+    .route({ method: 'GET', path: '/admin/builder/sections' })
+    .handler(async ({ context }) => ({ sections: await builderService.sections(context.shop.id) })),
+
+  /** A text rewritten in place in the preview: saved as a version (Undo works), no AI credit used */
+  inlineEdit: shopManager
+    .route({ method: 'POST', path: '/admin/builder/inline-edit' })
+    .input(
+      z.object({
+        sectionId: z.string().min(1).max(100),
+        blockId: z.string().min(1).max(100).optional(),
+        originalText: z.string().min(1).max(2000),
+        newText: z.string().max(2000),
+      }),
+    )
+    .handler(async ({ context, input }) => builderService.inlineEdit(context.shop.id, userOf(context), input)),
 
   restore: shopManager
     .route({ method: 'POST', path: '/admin/builder/restore' })

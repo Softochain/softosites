@@ -80,6 +80,14 @@ describe('cacheHeaders: what render() lets caches keep', () => {
     assert.equal(preview['x-robots-tag'], 'noindex')
     assert.equal(preview[CACHEABLE_HEADER], undefined)
   })
+  test('a builder preview address (p<project>.<platform>): no shared-cache time, still kept by the page cache', () => {
+    const h = cacheHeaders(index, { preview: false }, 'shop1', 'p10114.aisitebuilder.softochain.com')
+    assert.equal(h['cache-control'], 'private, no-cache')
+    assert.equal(h[CACHEABLE_HEADER], '1')
+    assert.equal(h[SHOP_HEADER], 'shop1')
+    assert.equal(cacheHeaders(index, { preview: false }, 'shop1', 'shop.example.com')['cache-control'], sharedCacheControl())
+    assert.equal(cacheHeaders(index, { preview: false }, 'shop1', 'pizza.example.com')['cache-control'], sharedCacheControl())
+  })
   test('no shop: nothing to mark', () => assert.deepEqual(cacheHeaders(index, { preview: false }, null), {}))
 })
 
