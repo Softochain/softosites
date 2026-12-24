@@ -13,9 +13,9 @@ import { readReturn, signReturn } from './tokens'
 export type PaymentDeps = {
   /** Checks the signature of ShopNex's request and finds its shop (shopnex.verifyPaymentsRequest) */
   verify<K extends 'payment' | 'refund'>(
-    c: Context,
+    c: Context | Request,
     kind: K,
-  ): Promise<{ request: K extends 'payment' ? PaymentSessionRequest : RefundSessionRequest; shop: ShopContext }>
+  ): Promise<{ request: Extract<PaymentSessionRequest | RefundSessionRequest, { kind: K }>; shop: ShopContext }>
   /** The shop installed on this instance, for the buyer's return */
   forShop(instance: string, shopId: string): Promise<ShopContext>
   /** The PayPal client of the shop's saved keys */
