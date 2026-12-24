@@ -40,6 +40,7 @@ import { Route as AdminAppsIdRouteImport } from './routes/admin/apps/$id'
 import { Route as AdminAutomationsIndexRouteImport } from './routes/admin/automations/index'
 import { Route as AdminAutomationsIdRouteImport } from './routes/admin/automations/$id'
 import { Route as AdminAutomationsNewRouteImport } from './routes/admin/automations/new'
+import { Route as AdminBuilderIndexRouteImport } from './routes/admin/builder/index'
 import { Route as AdminCollectionsIdRouteImport } from './routes/admin/collections/$id'
 import { Route as AdminCollectionsNewRouteImport } from './routes/admin/collections/new'
 import { Route as AdminCustomersIdRouteImport } from './routes/admin/customers/$id'
@@ -245,6 +246,11 @@ const AdminAutomationsIdRoute = AdminAutomationsIdRouteImport.update({
 const AdminAutomationsNewRoute = AdminAutomationsNewRouteImport.update({
   id: '/automations/new',
   path: '/automations/new',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
+const AdminBuilderIndexRoute = AdminBuilderIndexRouteImport.update({
+  id: '/builder/',
+  path: '/builder/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
 const AdminCollectionsIdRoute = AdminCollectionsIdRouteImport.update({
@@ -589,6 +595,7 @@ export interface FileRoutesByFullPath {
   '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
   '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
   '/admin/automations/': typeof AdminAutomationsIndexRoute
+  '/admin/builder/': typeof AdminBuilderIndexRoute
   '/admin/online-store/': typeof AdminOnlineStoreIndexRoute
   '/admin/visitors/': typeof AdminVisitorsIndexRoute
   '/admin/online-store/blog/categories': typeof AdminOnlineStoreBlogCategoriesRouteRouteWithChildren
@@ -671,6 +678,7 @@ export interface FileRoutesByTo {
   '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
   '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
   '/admin/automations': typeof AdminAutomationsIndexRoute
+  '/admin/builder': typeof AdminBuilderIndexRoute
   '/admin/online-store': typeof AdminOnlineStoreIndexRoute
   '/admin/visitors': typeof AdminVisitorsIndexRoute
   '/admin/online-store/blog/categories': typeof AdminOnlineStoreBlogCategoriesRouteRouteWithChildren
@@ -756,6 +764,7 @@ export interface FileRoutesById {
   '/admin/visitors/history': typeof AdminVisitorsHistoryRoute
   '/admin/visitors/settings': typeof AdminVisitorsSettingsRoute
   '/admin/automations/': typeof AdminAutomationsIndexRoute
+  '/admin/builder/': typeof AdminBuilderIndexRoute
   '/admin/online-store/': typeof AdminOnlineStoreIndexRoute
   '/admin/visitors/': typeof AdminVisitorsIndexRoute
   '/admin/online-store/blog/categories': typeof AdminOnlineStoreBlogCategoriesRouteRouteWithChildren
@@ -842,6 +851,7 @@ export interface FileRouteTypes {
     | '/admin/visitors/history'
     | '/admin/visitors/settings'
     | '/admin/automations/'
+    | '/admin/builder/'
     | '/admin/online-store/'
     | '/admin/visitors/'
     | '/admin/online-store/blog/categories'
@@ -924,6 +934,7 @@ export interface FileRouteTypes {
     | '/admin/visitors/history'
     | '/admin/visitors/settings'
     | '/admin/automations'
+    | '/admin/builder'
     | '/admin/online-store'
     | '/admin/visitors'
     | '/admin/online-store/blog/categories'
@@ -1008,6 +1019,7 @@ export interface FileRouteTypes {
     | '/admin/visitors/history'
     | '/admin/visitors/settings'
     | '/admin/automations/'
+    | '/admin/builder/'
     | '/admin/online-store/'
     | '/admin/visitors/'
     | '/admin/online-store/blog/categories'
@@ -1250,6 +1262,13 @@ declare module '@tanstack/react-router' {
       path: '/automations/new'
       fullPath: '/admin/automations/new'
       preLoaderRoute: typeof AdminAutomationsNewRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
+    '/admin/builder/': {
+      id: '/admin/builder/'
+      path: '/builder'
+      fullPath: '/admin/builder/'
+      preLoaderRoute: typeof AdminBuilderIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
     '/admin/collections/$id': {
@@ -1893,6 +1912,7 @@ interface AdminRouteRouteChildren {
   AdminVisitorsHistoryRoute: typeof AdminVisitorsHistoryRoute
   AdminVisitorsSettingsRoute: typeof AdminVisitorsSettingsRoute
   AdminAutomationsIndexRoute: typeof AdminAutomationsIndexRoute
+  AdminBuilderIndexRoute: typeof AdminBuilderIndexRoute
   AdminVisitorsIndexRoute: typeof AdminVisitorsIndexRoute
 }
 
@@ -1925,6 +1945,7 @@ const AdminRouteRouteChildren: AdminRouteRouteChildren = {
   AdminVisitorsHistoryRoute: AdminVisitorsHistoryRoute,
   AdminVisitorsSettingsRoute: AdminVisitorsSettingsRoute,
   AdminAutomationsIndexRoute: AdminAutomationsIndexRoute,
+  AdminBuilderIndexRoute: AdminBuilderIndexRoute,
   AdminVisitorsIndexRoute: AdminVisitorsIndexRoute,
 }
 
@@ -1943,3 +1964,12 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}

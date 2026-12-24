@@ -77,6 +77,7 @@ export const nav: { label: string; items: NavItem[] }[] = [
     label: 'Store',
     items: [
       { href: '/admin', label: 'Home', icon: HouseIcon, exact: true },
+      { href: '/admin/builder', label: 'AI site builder', icon: SparklesIcon },
       { href: '/admin/orders', label: 'Orders', icon: ShoppingCartIcon, feature: 'ecommerce' },
       { href: '/admin/draft-orders', label: 'Drafts', icon: FileTextIcon, feature: 'ecommerce' },
       { href: '/admin/products', label: 'Products', icon: PackageIcon, feature: 'ecommerce' },
