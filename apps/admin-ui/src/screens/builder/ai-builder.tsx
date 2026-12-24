@@ -250,7 +250,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           </span>
           <div className="min-w-0 leading-tight">
             <p className="truncate text-sm font-semibold tracking-tight">{initial.shopName}</p>
-            <p data-testid="credits" className={cn('truncate text-xs', outOfCredits ? 'text-destructive' : 'text-muted-foreground')}>
+            <p data-testid="credits" className={cn('text-xs leading-tight', outOfCredits ? 'text-destructive' : 'text-muted-foreground')}>
               {t.left(credit.left, credit.kind)}
             </p>
           </div>
@@ -273,7 +273,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
             <span className="hidden sm:inline">{t.history}</span>
           </Button>
           {initial.storefrontUrl && (
-            <Button size="icon-sm" variant="ghost" render={<a href={initial.storefrontUrl} target="_blank" rel="noreferrer" />} aria-label={t.open}>
+            <Button size="icon-sm" variant="ghost" className="hidden sm:inline-flex" render={<a href={initial.storefrontUrl} target="_blank" rel="noreferrer" />} aria-label={t.open}>
               <ExternalLinkIcon />
             </Button>
           )}

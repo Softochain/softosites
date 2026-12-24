@@ -751,7 +751,7 @@ class Service implements InjectionAwareInterface
     public function ssoLink(int $clientId, int $id, string $target): array
     {
         $this->requireEnabledForClient($clientId);
-        if (!in_array($target, ['builder', 'admin'], true)) {
+        if (!in_array($target, ['builder', 'admin', 'ai'], true)) {
             throw new InformationException('Unknown target.', null, self::ERR_VALIDATION);
         }
         $row = $this->requireOwnedRow($clientId, $id);
@@ -761,8 +761,13 @@ class Service implements InjectionAwareInterface
         }
 
         $owner = $this->ownerForClient($clientId);
-        // The theme editor (Online store) is the builder; /builder/<slug> is not a route in the admin app.
-        $next = $target === 'admin' ? '/admin' : '/admin/online-store';
+        // builder: the theme editor (Online store); ai: the AI chat builder ("Build with AI"); admin: the dashboard.
+        // /builder/<slug> is not a route in the admin app.
+        $next = match ($target) {
+            'admin' => '/admin',
+            'ai' => '/admin/builder',
+            default => '/admin/online-store',
+        };
 
         $client = $this->shopnex();
         $token = $client->ssoToken([

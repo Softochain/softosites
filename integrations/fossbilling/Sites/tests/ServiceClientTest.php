@@ -215,6 +215,17 @@ final class ServiceClientTest extends SitesTestCase
         self::assertSame(23, $this->service->getForClient(7, $p['id'])['hours_left']);
     }
 
+    public function testSsoLinkWithTargetAiOpensTheChatBuilder(): void
+    {
+        $p = $this->create();
+
+        $link = $this->service->ssoLink(7, $p['id'], 'ai');
+
+        parse_str((string) parse_url($link['url'], PHP_URL_QUERY), $q);
+        self::assertSame('/admin/builder', $q['next'], '"Build with AI" lands in the AI chat builder');
+        self::assertSame(60, $link['expires_in']);
+    }
+
     public function testSsoLinkIsSignedShortLivedAndPointsToTheBuilder(): void
     {
         $p = $this->create();
