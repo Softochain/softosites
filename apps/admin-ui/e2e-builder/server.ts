@@ -43,6 +43,9 @@ function fresh() {
     builds: 0,
     edits: 0,
     limits: { builds: 5, edits: Number(process.env.EDIT_LIMIT ?? 20) },
+    /** Public page flow: the order's prompt and the A4 job building from it */
+    prompt: null as string | null,
+    job: null as null | 'running' | 'succeeded',
     n: 0,
   }
 }
@@ -73,7 +76,8 @@ const builder = {
     ecommerce: true,
     storefrontUrl: `${ORIGIN}/sf`,
     themeCopyId: state.draft ? 'copy-1' : null,
-    build: null,
+    build: state.job ? { status: state.job, updated_at: '2026-12-24T04:00:00Z' } : null,
+    prompt: state.prompt,
     credits: credits(),
     unpublished: JSON.stringify(state.draft) !== JSON.stringify(state.published),
     turns: state.turns.map(pub),
@@ -207,6 +211,20 @@ createHttp(async (req, res) => {
   const url = req.url ?? '/'
   if (url.startsWith('/__limit')) {
     state.limits.edits = Number(new URL(url, ORIGIN).searchParams.get('edits') ?? 20)
+    res.end('ok')
+    return
+  }
+  if (url.startsWith('/__order')) {
+    // As if the public page created the preview: the A4 job builds from the prompt for a couple of seconds
+    state = fresh()
+    state.prompt = new URL(url, ORIGIN).searchParams.get('prompt') ?? 'A sari shop'
+    state.job = 'running'
+    setTimeout(() => {
+      state.draft = design(state.prompt!, null)
+      state.published = state.draft
+      state.builds++
+      state.job = 'succeeded'
+    }, Number(process.env.ORDER_MS ?? 3500))
     res.end('ok')
     return
   }

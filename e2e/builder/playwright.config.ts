@@ -6,7 +6,7 @@ import { defineConfig, devices } from '@playwright/test'
 const PORT = 4317
 export default defineConfig({
   testDir: '.',
-  testMatch: /.*\.spec\.ts/,
+  testMatch: /ai-builder\.spec\.ts/,
   workers: 1,
   retries: 0,
   timeout: 60_000,

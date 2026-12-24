@@ -61,6 +61,18 @@ class Client extends \FOSSBilling\Api\AbstractApi
         return $this->sites()->createPreviewForClient($this->requireClientId(), $data);
     }
 
+    /**
+     * Takes back (once) the prompt parked on the public AI builder page before login.
+     *
+     * @param array<string, mixed> $data draft_token
+     */
+    public function draft_take(array $data = []): array
+    {
+        $draft = $this->sites()->takeDraft($this->requireClientId(), (string) ($data['draft_token'] ?? ''));
+
+        return $draft ?? ['prompt' => null];
+    }
+
     /** @param array<string, mixed> $data */
     public function sso_link(array $data = []): array
     {

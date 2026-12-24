@@ -165,3 +165,56 @@ export const STARTERS: { label: string; prompt: string }[] = [
   { label: 'কোচিং সেন্টার', prompt: 'এসএসসি ও এইচএসসি শিক্ষার্থীদের জন্য আমাদের কোচিং সেন্টার। কোর্স, শিক্ষক, ফি আর ভর্তির তথ্য দেখাতে চাই।' },
   { label: 'Agency portfolio', prompt: 'A digital marketing agency that runs Facebook ads and builds websites for small businesses. Show services, results, pricing and a contact form.' },
 ]
+
+// ── the first build from the order's prompt (public builder page → login → preview) ──────────────────────────
+
+export type JobStatus = 'queued' | 'running' | 'succeeded' | 'fallback' | 'failed'
+export const jobRunning = (status: string | null | undefined) => status === 'queued' || status === 'running'
+const ORDER_PROMPT_ID = 'order-prompt'
+
+/** No chat yet and the A4 job is building the site from the prompt: show the prompt and an answer with its steps */
+export function startFromPrompt(state: ChatState, prompt: string | null, status: string | null | undefined, now = new Date()): ChatState {
+  if (!prompt || state.messages.length > 0) return state
+  const at = now.toISOString()
+  const mine: Message = { id: ORDER_PROMPT_ID, role: 'user', text: prompt, status: 'ok', kind: null, attachments: [], createdAt: at, canRestore: false }
+  if (!jobRunning(status)) return { ...state, messages: [mine] }
+  const steps: Record<Step, StepState> = { read: 'done', design: 'active', apply: 'pending', preview: 'pending' }
+  return { ...state, busy: true, messages: [mine, { ...mine, id: PENDING_ID, role: 'assistant', text: '', streaming: true, steps }] }
+}
+
+/** The A4 job finished: the site is there (or the category template, or it failed) */
+export function promptBuildFinished(
+  state: ChatState,
+  result: { status: string; themeCopyId: string | null; credits: Credits },
+  lang: 'bn' | 'en',
+  now = new Date(),
+): ChatState {
+  if (!state.busy) return state
+  const ok = result.status === 'succeeded' || result.status === 'fallback'
+  const text = ok
+    ? lang === 'bn'
+      ? 'আপনার সাইট তৈরি হয়ে গেছে, ডানে প্রিভিউ দেখুন। কিছু বদলাতে চাইলে লিখুন, যেমন "হেডার সবুজ করো"।'
+      : 'Your site is ready. Have a look at the preview, then ask for any change, like "make the header green".'
+    : lang === 'bn'
+      ? 'সাইট বানাতে সমস্যা হয়েছে। নিচে আবার আপনার ব্যবসার কথা লিখে পাঠান।'
+      : 'Something went wrong while building. Send your description again below.'
+  const done: Message = {
+    id: `order-build-${now.getTime()}`,
+    role: 'assistant',
+    text,
+    status: ok ? 'ok' : 'failed',
+    kind: ok ? 'build' : null,
+    attachments: [],
+    createdAt: now.toISOString(),
+    canRestore: false,
+  }
+  return {
+    ...state,
+    busy: false,
+    messages: state.messages.map((m) => (m.id === PENDING_ID ? done : m)),
+    credits: result.credits,
+    themeCopyId: result.themeCopyId ?? state.themeCopyId,
+    reloadKey: state.reloadKey + 1,
+    built: ok || state.built,
+  }
+}

@@ -42,6 +42,17 @@ class Guest extends \FOSSBilling\Api\AbstractApi
         return $this->sites()->createGuestPreview($this->getRequestIp(), $data);
     }
 
+    /**
+     * Public AI builder page: parks the visitor's prompt before they log in. Text only (no ShopNex, no AI), limited
+     * per network per day, kept 24 hours. Answers a token the page hands to client/sites/draft_take after login.
+     *
+     * @param array<string, mixed> $data
+     */
+    public function draft_save(array $data = []): array
+    {
+        return $this->sites()->saveGuestDraft($this->getRequestIp(), $data);
+    }
+
     private function sites(): SitesService
     {
         $service = $this->getService();

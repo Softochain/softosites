@@ -35,8 +35,11 @@ import {
   STEP_LABEL,
   initialState,
   interrupted,
+  jobRunning,
+  promptBuildFinished,
   published,
   reduce,
+  startFromPrompt,
   remaining,
   restored,
   send,
@@ -48,6 +51,7 @@ import {
 } from './chat-model'
 
 export type BuilderStateData = Parameters<typeof initialState>[0] & {
+  prompt?: string | null
   managed: boolean
   shopName: string
   language: 'bn' | 'en'
@@ -60,6 +64,7 @@ type Action =
   | { kind: 'interrupted'; message: string }
   | { kind: 'restored'; turn: Turn }
   | { kind: 'published' }
+  | { kind: 'promptDone'; status: string; themeCopyId: string | null; credits: ChatState['credits']; lang: 'bn' | 'en' }
 
 function reducer(state: ChatState, action: Action): ChatState {
   switch (action.kind) {
@@ -73,6 +78,8 @@ function reducer(state: ChatState, action: Action): ChatState {
       return restored(state, action.turn)
     case 'published':
       return published(state)
+    case 'promptDone':
+      return promptBuildFinished(state, action, action.lang)
   }
 }
 
@@ -128,7 +135,32 @@ const T = {
 export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   const lang = initial.language
   const t = T[lang]
-  const [state, dispatch] = useReducer(reducer, initial, initialState)
+  const [state, dispatch] = useReducer(reducer, initial, (i) => startFromPrompt(initialState(i), i.prompt ?? null, i.build?.status))
+  // Opened right after the public page made the site: follow the first build until it finishes, then show it
+  useEffect(() => {
+    if (!jobRunning(initial.build?.status) || state.messages.length > 2) return
+    let stopped = false
+    const tick = async () => {
+      while (!stopped) {
+        await new Promise((r) => setTimeout(r, 3000))
+        if (stopped) return
+        try {
+          const s = await client.admin.builder.state()
+          if (!jobRunning(s.build?.status)) {
+            dispatch({ kind: 'promptDone', status: s.build?.status ?? 'failed', themeCopyId: s.themeCopyId, credits: s.credits as ChatState['credits'], lang })
+            return
+          }
+        } catch {
+          /* try again on the next tick */
+        }
+      }
+    }
+    void tick()
+    return () => {
+      stopped = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- once, for the build the page was opened with
+  }, [])
   const [draft, setDraft] = useState('')
   const [attached, setAttached] = useState<Attached[]>([])
   const [device, setDevice] = useState<'desktop' | 'mobile'>('desktop')

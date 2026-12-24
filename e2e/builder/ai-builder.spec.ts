@@ -128,3 +128,16 @@ test('attach a logo: it shows in the composer and on the sent message', async ({
   await waitDone(page)
   await expect(page.getByTestId('msg-user').first().locator('img')).toHaveCount(1)
 })
+
+test('after login from the public page: the prompt shows, the first build runs, then the preview appears', async ({ page, request }, info) => {
+  await request.get('/__order?prompt=' + encodeURIComponent('আমি হাতে বোনা জামদানি শাড়ি বিক্রি করি'))
+  await page.goto('/')
+  await showChat(page)
+  await expect(page.getByTestId('msg-user').first()).toContainText('জামদানি')
+  await expect(page.getByTestId('steps')).toBeVisible()
+  await page.screenshot({ path: shots('07-after-login-building', info.project.name) })
+  await expect(page.getByTestId('msg-assistant').last()).toContainText('Your site is ready', { timeout: 20_000 })
+  await showPreview(page)
+  await expect(preview(page).locator('header b')).toHaveText('Rongin Sari Ghor')
+  await page.screenshot({ path: shots('08-after-login-built', info.project.name) })
+})

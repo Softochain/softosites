@@ -112,3 +112,26 @@ test('unlimited plans show no count; starter prompts cover Bangla and English', 
   assert.ok(STARTERS.some((s) => /[\u0980-\u09FF]/.test(s.prompt)))
   assert.ok(STARTERS.some((s) => /^[A-Za-z]/.test(s.prompt)))
 })
+
+test('opened right after the public page: the order prompt shows with a running build, then the site appears', async () => {
+  const { startFromPrompt, promptBuildFinished } = await import('../src/screens/builder/chat-model')
+  let s = startFromPrompt(empty(), 'আমি শাড়ি বিক্রি করি', 'running')
+  assert.equal(s.busy, true)
+  assert.deepEqual(s.messages.map((m) => m.role), ['user', 'assistant'])
+  assert.equal(s.messages[0]!.text, 'আমি শাড়ি বিক্রি করি')
+  assert.equal(s.messages[1]!.steps!.design, 'active')
+  s = promptBuildFinished(s, { status: 'succeeded', themeCopyId: 'c1', credits: credits(1) }, 'bn')
+  assert.equal(s.busy, false)
+  assert.equal(s.built, true)
+  assert.equal(s.themeCopyId, 'c1')
+  assert.equal(s.reloadKey, 1)
+  assert.match(s.messages[1]!.text, /তৈরি হয়ে গেছে/)
+  // a failed job says so and leaves the composer free
+  const f = promptBuildFinished(startFromPrompt(empty(), 'x shop', 'queued'), { status: 'failed', themeCopyId: null, credits: credits() }, 'en')
+  assert.equal(f.messages[1]!.status, 'failed')
+  assert.equal(f.built, false)
+  // an existing conversation or no prompt: nothing changes
+  const withTurns = initialState({ turns: [turn()], credits: credits(1), themeCopyId: 'c', unpublished: false })
+  assert.equal(startFromPrompt(withTurns, 'p', 'running'), withTurns)
+  assert.equal(startFromPrompt(empty(), null, 'running').messages.length, 0)
+})

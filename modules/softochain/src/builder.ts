@@ -60,6 +60,8 @@ export type BuilderState = {
   themeCopyId: string | null
   /** The A4 job that runs when a preview is created */
   build: SiteBuildView
+  /** The description the site was ordered with (the public builder page's prompt); shown as the first message */
+  prompt: string | null
   credits: Credits
   /** The draft differs from what the storefront shows */
   unpublished: boolean
@@ -213,6 +215,7 @@ export async function state(shopId: string): Promise<BuilderState> {
       storefrontUrl: null,
       themeCopyId: null,
       build: null,
+      prompt: null,
       credits: { builds: { used: 0, limit: null }, edits: { used: 0, limit: null } },
       unpublished: false,
       turns: [],
@@ -236,6 +239,7 @@ export async function state(shopId: string): Promise<BuilderState> {
     storefrontUrl: (await withStorefrontUrl(shop)).storefrontUrl ?? null,
     themeCopyId: live?.id ?? null,
     build: await buildView(db, shopId),
+    prompt: sc.prompt ?? null,
     credits: await credits(shopId),
     unpublished: !!copy && copy.draft !== null && !sameDoc(copy.draft, copy.published),
     turns: turns.reverse().map(view),
