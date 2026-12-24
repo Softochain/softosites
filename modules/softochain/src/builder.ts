@@ -23,7 +23,7 @@ import { withStorefrontUrl } from '@shopnex/tenancy'
 import { featureView } from './features'
 import { billingUrl } from './config'
 import { effectiveStatus, usage } from './lifecycle'
-import { applySpec, buildView, fontOptions, themeDocument, themeSourceUrls, themesFor, type Lang, type SiteBuildView, type SiteSpec } from './site-build'
+import { applySpec, buildView, currentSite, fontOptions, keepUntouched, siteLanguage, themeDocument, themeSourceUrls, themesFor, type Lang, type SiteBuildView, type SiteSpec } from './site-build'
 import { softochainBuilderTurns, softochainShops, type ShopCategory, type SoftochainBuilderTurn, type SoftochainShop } from './softochain.schema'
 
 const log = createLogger('softochain')
@@ -378,6 +378,11 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
   yield { type: 'step', step: 'design', state: 'active' }
   const ecommerce = featureView(sc).features.ecommerce.enabled
   const offered = generatableSections(definition)
+  // An edit starts from the site as it is: the AI changes only what was asked, in the language the site is written in
+  const base = kind === 'edit' && live ? await themeService.get(shopId, live.id, db) : null
+  const baseDoc = (base?.draft ?? base?.published ?? null) as StoredThemeDocument | null
+  const current = baseDoc ? currentSite(definition, baseDoc) : undefined
+  const siteLang = kind === 'edit' ? siteLanguage(definition, baseDoc, lang) : lang
   let spec: SiteSpec
   try {
     const result = await aiService.run(
@@ -388,8 +393,9 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
         userId: userId ?? sc.ownerUserId ?? undefined,
         input: {
           description: brief,
+          ...(current && { change: message, current }),
           category: sc.category as ShopCategory,
-          language: lang,
+          language: siteLang,
           ecommerce,
           sections: offered.map((s) => ({ ...s, maxBlocks: Math.min(s.maxBlocks, 30) })).slice(0, 30),
           fonts: fontOptions(definition).slice(0, 40),
@@ -440,7 +446,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
     before = (copy?.draft ?? copy?.published ?? null) as StoredThemeDocument | null
     const made = themeDocument(definition, spec, before)
     sections = made.sections
-    after = placeAttachments(made.document, attachments)
+    after = placeAttachments(keepUntouched(definition, before, made.document), attachments)
     await themeService.saveDraft(shopId, copyId, after, db)
     await publishPreview(shopId, sc)
   }

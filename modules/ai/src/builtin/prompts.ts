@@ -305,7 +305,30 @@ export function prompt(request: AiRunRequest, settings: Settings) {
       )
     }
     case 'site.build': {
-      const { description, category, language, ecommerce, sections, fonts } = request.input
+      const { description, category, language, ecommerce, sections, fonts, change, current } = request.input
+      if (current) {
+        return base(
+          'site_build',
+          siteSchema,
+          `${shop}Edit this business's existing website: make ONLY the change the owner asks for and leave everything ` +
+            `else exactly as it is. Answer with the whole site in the same format, but copy every section, setting, ` +
+            `block, colour and font that the change does not touch character for character (same order, same type, ` +
+            `same text, same language). Do not rewrite, translate, shorten, reorder or "improve" anything that was not ` +
+            `asked for. Each existing text keeps the language it is written in now; only text you newly write for the ` +
+            `change is in ${LANGUAGE_NAMES[language]}, matching the site. A change to one line changes that one setting; ` +
+            `adding a section adds it and keeps the others; removing one removes only that one. Use only the listed ` +
+            `section types, a select setting only with a listed value, colours as #rrggbb, links as paths on the site, ` +
+            `no HTML or scripts. Prices, phone numbers and guarantees you were not given stay placeholders in square ` +
+            `brackets. For siteName, tagline, about and products repeat what the description below says or keep them ` +
+            `short and unchanged in spirit; they are not applied to an edit.` +
+            voice(settings) +
+            `\n\nThe owner's request:\n${change ?? description}` +
+            `\n\nThe business (context only):\n${description.slice(0, 600)}` +
+            `\n\nThe site now (palette, fonts, home sections):\n${JSON.stringify(current)}` +
+            `\n\nFonts: ${JSON.stringify(fonts)}` +
+            `\n\nSection types:\n${JSON.stringify(sections)}`,
+        )
+      }
       return base(
         'site_build',
         siteSchema,
