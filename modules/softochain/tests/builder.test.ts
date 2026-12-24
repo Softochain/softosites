@@ -121,13 +121,19 @@ describe('chat builder: pure helpers', () => {
       pages: { home: { sections: [{ id: 's1', type: 'lib-hero', settings: { heading: 'x', image: '' } }] } },
     } as never
     const out = builder.placeAttachments(doc, [
-      { url: 'https://cdn.example/logo.png', kind: 'logo' },
+      { url: 'https://aisitebuilder.softochain.com/files/logo.png', kind: 'logo' },
+      { url: 'https://evil.example/steal.png', kind: 'logo' },
+      { url: '//evil.example/proto.png', kind: 'image' },
       { url: '/files/hero.jpg', kind: 'image' },
       { url: 'javascript:alert(1)', kind: 'image' },
     ]) as unknown as { settings: Record<string, unknown>; pages: { home: { sections: { settings: Record<string, unknown> }[] } } }
-    assert.equal(out.settings.logo, 'https://cdn.example/logo.png')
+    assert.equal(out.settings.logo, 'https://aisitebuilder.softochain.com/files/logo.png')
     assert.equal(out.settings.logo_width, 120)
     assert.equal(out.pages.home.sections[0]!.settings.image, '/files/hero.jpg')
+    assert.equal(builder.isAllowedAttachmentUrl('https://evil.example/x.png'), false)
+    assert.equal(builder.isAllowedAttachmentUrl('//evil.example/x.png'), false)
+    assert.equal(builder.isAllowedAttachmentUrl('https://shop1.aisitebuilder.softochain.com/media/a.webp'), true)
+    assert.equal(builder.isAllowedAttachmentUrl('/files/hero.jpg'), true)
     assert.equal((doc as { settings: { logo: string } }).settings.logo, '', 'the input is not mutated')
   })
 
@@ -305,14 +311,15 @@ describe('chat builder: conversation', () => {
 
   test('attachments: the logo lands in the theme logo setting on the first build', async () => {
     const v = await preview()
-    const events = await run(v.shop_id, 'A sari shop with my logo', [{ url: 'https://cdn.example/logo.png', kind: 'logo' }])
+    const logoUrl = 'https://aisitebuilder.softochain.com/files/logo.png'
+    const events = await run(v.shop_id, 'A sari shop with my logo', [{ url: logoUrl, kind: 'logo' }])
     assert.equal(events.at(-1)!.type, 'done')
     const live = await themeService.getLive(v.shop_id, db)
     const settings = live!.published!.settings as Record<string, unknown>
     const logoKey = Object.keys(settings).find((k) => /logo/i.test(k) && !/width|size|height|position/i.test(k))
-    if (logoKey) assert.equal(settings[logoKey], 'https://cdn.example/logo.png')
+    if (logoKey) assert.equal(settings[logoKey], logoUrl)
     const s = await builder.state(v.shop_id)
-    assert.deepEqual(s.turns[0]!.attachments, ['https://cdn.example/logo.png'])
+    assert.deepEqual(s.turns[0]!.attachments, [logoUrl])
   })
 
   test('a shop SoftoChain does not manage gets managed:false and an unavailable error', async () => {

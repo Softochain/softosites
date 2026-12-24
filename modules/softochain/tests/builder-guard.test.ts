@@ -1,7 +1,9 @@
 // The chat builder's cost guard: per user, per network, one run at a time.
 import assert from 'node:assert/strict'
 import { beforeEach, describe, test } from 'node:test'
-import { resetBuilderGuard, takeBuilderRun } from '../src/builder-guard'
+
+process.env.BETTER_AUTH_SECRET ??= 'test-secret-for-builder-guard-unit-test-32bytes'
+const { resetBuilderGuard, takeBuilderRun } = await import('../src/builder-guard')
 
 const h = (ip?: string) => new Headers(ip ? { 'x-forwarded-for': ip } : {})
 

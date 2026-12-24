@@ -194,10 +194,35 @@ export function replyFor(spec: SiteSpec, kind: 'build' | 'edit', lang: Lang, sec
     .join('\n')
 }
 
+/** Allow root-relative paths (not protocol-relative //) and https URLs hosted on this platform. */
+export function isAllowedAttachmentUrl(url: string): boolean {
+  if (!url || /[\s"'<>]/.test(url)) return false
+  if (url.startsWith('/')) return !url.startsWith('//')
+  if (!url.startsWith('https://')) return false
+  try {
+    const u = new URL(url)
+    if (u.protocol !== 'https:') return false
+    const host = u.hostname.toLowerCase()
+    const appHost = (() => {
+      try {
+        return new URL(process.env.APP_URL ?? 'https://aisitebuilder.softochain.com').hostname.toLowerCase()
+      } catch {
+        return 'aisitebuilder.softochain.com'
+      }
+    })()
+    if (host === appHost || host.endsWith(`.${appHost}`)) return true
+    if (host === 'aisitebuilder.softochain.com' || host.endsWith('.aisitebuilder.softochain.com')) return true
+    if (host === 'localhost' || host === '127.0.0.1') return true
+    return false
+  } catch {
+    return false
+  }
+}
+
 /** Logo into the theme's logo setting (global settings, else a header section's); images into empty image settings of
- *  the new home sections, first come first served. Only https/root-relative URLs of the shop's own files are used. */
+ *  the new home sections, first come first served. Only root-relative paths or https URLs on this platform are used. */
 export function placeAttachments(doc: StoredThemeDocument, attachments: Attachment[]): StoredThemeDocument {
-  const safe = attachments.filter((a) => /^(https:\/\/|\/)[^\s"'<>]+$/.test(a.url))
+  const safe = attachments.filter((a) => isAllowedAttachmentUrl(a.url))
   if (!safe.length) return doc
   const out = structuredClone(doc) as StoredThemeDocument
   const logo = safe.find((a) => a.kind === 'logo')
@@ -351,7 +376,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
   const built = history.some((t) => t.role === 'assistant' && t.status === 'ok' && t.kind !== null)
   const job = await buildView(db, shopId)
   const live = await themeService.getLive(shopId, db)
-  const kind: 'build' | 'edit' = built || (live && job && (job.status === 'succeeded' || job.status === 'fallback')) ? 'edit' : 'build'
+  const kind: 'build' | 'edit' = live && (built || (job && (job.status === 'succeeded' || job.status === 'fallback'))) ? 'edit' : 'build'
   // The brief: the original description (from the order) plus every message, oldest first; the first message stands in
   // for the description when the order had none
   const changes = history.filter((t) => t.role === 'user').map((t) => t.text)

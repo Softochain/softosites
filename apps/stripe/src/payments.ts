@@ -9,9 +9,9 @@ import { log } from './log'
 export type PaymentDeps = {
   /** Checks the signature of ShopNex's request and finds its shop (shopnex.verifyPaymentsRequest) */
   verify<K extends 'payment' | 'refund'>(
-    c: Context,
+    c: Context | Request,
     kind: K,
-  ): Promise<{ request: K extends 'payment' ? PaymentSessionRequest : RefundSessionRequest; shop: ShopContext }>
+  ): Promise<{ request: Extract<PaymentSessionRequest | RefundSessionRequest, { kind: K }>; shop: ShopContext }>
   /** The Stripe client of the shop's saved key */
   stripeFor(shop: ShopContext): Promise<Stripe>
 }

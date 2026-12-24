@@ -19,7 +19,7 @@ describe('ai manifest', () => {
   test('tables lists every table the schema files export', async () => {
     const exported = new Set<unknown>()
     for (const file of readdirSync(srcDir).filter((f) => f.endsWith('.schema.ts'))) {
-      const schema = (await import(`${srcDir}${file}`)) as Record<string, unknown>
+      const schema = (await import(new URL(file, new URL('../src/', import.meta.url)).href)) as Record<string, unknown>
       for (const value of Object.values(schema)) if (is(value, PgTable)) exported.add(value)
     }
     assert.equal(exported.size, 3)

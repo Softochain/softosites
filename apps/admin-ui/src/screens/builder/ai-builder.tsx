@@ -648,7 +648,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
                 <div className="space-y-2 rounded-xl border p-3">
                   <p className="text-sm font-medium">{t.domainBuy}</p>
                   <p className="text-xs text-muted-foreground">{t.domainBuyNote}</p>
-                  <Button variant="outline" nativeButton={false} render={<a href={dom?.buyUrl ?? site.checkoutUrl} target="_blank" rel="noreferrer" data-testid="domain-buy" />}>{t.domainBuyGo}</Button>
+                  <Button variant="outline" nativeButton={false} render={<a href={buildDomainBuyHref(dom?.buyUrl ?? 'https://softochain.com/domains', domInput)} target="_blank" rel="noreferrer" data-testid="domain-buy" />}>{t.domainBuyGo}</Button>
                 </div>
               </>
             )}
@@ -706,6 +706,40 @@ function AttachButton({ label, icon, disabled, onFile }: { label: string; icon: 
       />
     </>
   )
+}
+
+const SECOND_LEVEL_BD_TLDS = ['.com.bd', '.org.bd', '.net.bd', '.edu.bd', '.ac.bd']
+
+function buildDomainBuyHref(baseBuyUrl: string, rawInput: string): string {
+  const url = new URL(baseBuyUrl, 'https://softochain.com')
+  const clean = rawInput
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, '')
+    .split('/')[0]
+    ?.replace(/^www\./, '')
+    .replace(/\.+$/, '') ?? ''
+  if (clean) {
+    const bdTld = SECOND_LEVEL_BD_TLDS.find((t) => clean.endsWith(t) && clean.length > t.length)
+    if (bdTld) {
+      url.searchParams.set('q', clean.slice(0, -bdTld.length))
+      url.searchParams.set('tld', bdTld)
+    } else {
+      const dot = clean.lastIndexOf('.')
+      if (dot > 0 && dot < clean.length - 1) {
+        url.searchParams.set('q', clean.slice(0, dot))
+        url.searchParams.set('tld', clean.slice(dot))
+      } else {
+        url.searchParams.set('q', clean)
+      }
+    }
+  }
+  const returnTo =
+    typeof window !== 'undefined' && window.location.origin === 'https://aisitebuilder.softochain.com'
+      ? window.location.href
+      : 'https://aisitebuilder.softochain.com/admin/builder'
+  url.searchParams.set('return_to', returnTo)
+  return url.toString()
 }
 
 function Bubble({ message: m, lang }: { message: Message; lang: 'bn' | 'en' }) {

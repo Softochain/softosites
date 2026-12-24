@@ -19,7 +19,7 @@ const attachment = z.object({
   url: z
     .string()
     .max(2000)
-    .regex(/^(https:\/\/|\/)[^\s"'<>]+$/, 'An https or site-relative URL'),
+    .refine(builderService.isAllowedAttachmentUrl, 'Must be a root-relative path or an https URL on this platform'),
   kind: z.enum(['logo', 'image']),
 })
 
@@ -87,9 +87,10 @@ export const builder = {
     get: admin.route({ method: 'GET', path: '/admin/builder/domain' }).handler(async ({ context }) => {
       const [row] = await db.select().from(shopDomains).where(eq(shopDomains.shopId, context.shop.id)).limit(1)
       const unpaid = await isUnpaid(db, context.shop.id)
+      const publicOrigin = billingUrl().replace('://billing.', '://').replace(/\/+$/, '')
       return {
         unpaid,
-        buyUrl: `${billingUrl()}/order`,
+        buyUrl: `${publicOrigin}/domains`,
         domain: row ? await domainStatus(context.shop.id, row.domain) : null,
       }
     }),
