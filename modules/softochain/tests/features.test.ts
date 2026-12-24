@@ -207,6 +207,13 @@ describe('plan feature: point of sale', () => {
     assert.equal(await orpcStatus(posCall(store.shop_id)), 200)
   })
 
+  test('features.get tells the admin an unpaid preview is not for the dashboard yet', async () => {
+    const v = await make()
+    assert.equal(((await asOwner(v.shop_id, 'admin.features.get')) as any).unpaid, true, 'a preview is unpaid')
+    await onPlan(v.shop_id, 'store')
+    assert.equal(((await asOwner(v.shop_id, 'admin.features.get')) as any).unpaid, false, 'a paid site opens the dashboard')
+  })
+
   test('features.get exposes the plan flag for the Apps page and the POS app', async () => {
     const business = await make()
     await onPlan(business.shop_id, 'business')

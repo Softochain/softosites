@@ -43,7 +43,7 @@ export const MAX_ATTEMPTS = 3
 
 export type SiteBuildView = { status: SiteBuildStatus; updated_at: string } | null
 export type SiteSpec = AiOutput<'site.build'>
-type Lang = 'bn' | 'en'
+export type Lang = 'bn' | 'en'
 
 // ── where the theme definition comes from ────────────────────────────────────
 
@@ -51,23 +51,41 @@ type Lang = 'bn' | 'en'
  *  address); otherwise the shop's own storefront URL is used, as the admin's theme pages do. Replaceable in tests. */
 export type ThemeSource = (shop: Shop) => Promise<ThemeDefinition[]>
 
-const fetchThemes: ThemeSource = async (shop) => {
-  const base = process.env.SITE_BUILD_STOREFRONT_URL?.trim() || (await withStorefrontUrl(shop)).storefrontUrl
-  if (!base) throw new Error('The shop has no storefront URL')
-  const res = await fetch(new URL(THEME_DEFINITION_PATH, base), {
-    cache: 'no-store',
-    signal: AbortSignal.timeout(10_000),
-  })
-  if (!res.ok) throw new Error(`The storefront answered ${res.status} for its theme`)
-  const parsed = parseThemeManifest(await res.json())
-  if (!parsed.success || !parsed.themes.length) throw new Error('The storefront served no valid theme')
-  return parsed.themes
+/** Addresses that can serve the theme manifest, best first: the internal storefront, the shop's own address, the
+ *  platform's default storefront. A new shop's own address (wildcard DNS, certificate) may not answer yet, and the
+ *  manifest is the same for every shop, so a build never waits on it. */
+export async function themeSourceUrls(shop: Shop): Promise<string[]> {
+  const own = (await withStorefrontUrl(shop)).storefrontUrl
+  const list = [process.env.SITE_BUILD_STOREFRONT_URL, own, process.env.STOREFRONT_URL]
+    .map((u) => u?.trim().replace(/\/$/, ''))
+    .filter((u): u is string => !!u)
+  return [...new Set(list)]
+}
+
+export const fetchThemes: ThemeSource = async (shop) => {
+  const bases = await themeSourceUrls(shop)
+  if (!bases.length) throw new Error('The shop has no storefront URL')
+  const errors: string[] = []
+  for (const base of bases) {
+    try {
+      const res = await fetch(new URL(THEME_DEFINITION_PATH, base), { cache: 'no-store', signal: AbortSignal.timeout(10_000) })
+      if (!res.ok) throw new Error(`answered ${res.status}`)
+      const parsed = parseThemeManifest(await res.json())
+      if (!parsed.success || !parsed.themes.length) throw new Error('served no valid theme')
+      return parsed.themes
+    } catch (err) {
+      errors.push(`${base}: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }
+  throw new Error(`The storefront theme could not be read (${errors.join('; ')})`)
 }
 
 let themeSource: ThemeSource = fetchThemes
 export function setThemeSource(source: ThemeSource | null) {
   themeSource = source ?? fetchThemes
 }
+/** The theme definitions the shop's storefront offers (the chat builder reads them as the job does) */
+export const themesFor: ThemeSource = (shop) => themeSource(shop)
 
 // ── the job ──────────────────────────────────────────────────────────────────
 
@@ -333,9 +351,93 @@ export function themeDocument(
   return { document: { ...doc, settings, pages }, sections: built.length }
 }
 
+// ── editing a site that exists: send the AI the site as it is, and keep what the change did not touch ──────────────
+
+type Gen = { type: string; name: string; settings: { id: string; value: string }[]; blocks: { type: string; settings: { id: string; value: string }[] }[] }
+
+/** The theme settings of a section the AI is allowed to write (text, colours, numbers…): images and the like stay out */
+const writable = (definition: ThemeDefinition, type: string) => {
+  const g = generatableSections(definition).find((s) => s.type === type)
+  return {
+    settings: new Set((g?.settings ?? []).map((s) => s.id)),
+    blocks: new Map((g?.blocks ?? []).map((b) => [b.type, new Set(b.settings.map((s) => s.id))])),
+  }
+}
+const asText = (v: unknown) => (typeof v === 'string' ? v : JSON.stringify(v))
+const pairs = (values: Record<string, unknown> | undefined, ids: Set<string>) =>
+  Object.entries(values ?? {}).filter(([id, v]) => ids.has(id) && v !== undefined && v !== null && v !== '').map(([id, v]) => ({ id, value: asText(v) }))
+    .sort((x, y) => x.id.localeCompare(y.id))
+
+/** A stored home section in the shape the AI reads and writes (only what it may write) */
+export function toGenerated(definition: ThemeDefinition, s: ThemeSection): Gen {
+  const w = writable(definition, s.type)
+  return {
+    type: s.type,
+    name: definition.sections[s.type]?.name ?? s.type,
+    settings: pairs(s.settings, w.settings),
+    blocks: (s.blocks ?? []).map((b) => ({ type: b.type, settings: pairs(b.settings, w.blocks.get(b.type) ?? new Set()) })),
+  }
+}
+
+const homeBody = (definition: ThemeDefinition, doc: StoredThemeDocument | null | undefined) =>
+  (doc?.pages?.[HOME]?.sections ?? []).filter((s) => !isThemeGlobalSection(definition, s) && writable(definition, s.type).settings.size + writable(definition, s.type).blocks.size > 0)
+
+/** The site as it is now, for an edit: palette, fonts and the home sections the AI can write */
+export function currentSite(definition: ThemeDefinition, doc: StoredThemeDocument) {
+  const brand = brandSettings(definition)
+  const get = (id: string | undefined) => (id && typeof doc.settings[id] === 'string' ? (doc.settings[id] as string) : '')
+  return {
+    palette: { primary: get(brand.primary), background: get(brand.background), text: get(brand.text) },
+    fonts: { heading: get(brand.heading), body: get(brand.body) },
+    sections: homeBody(definition, doc).map((s) => toGenerated(definition, s)),
+  }
+}
+
+/** Bangla when most of the letters of the site's copy are Bangla, else English */
+export function siteLanguage(definition: ThemeDefinition, doc: StoredThemeDocument | null | undefined, fallback: Lang): Lang {
+  const text = JSON.stringify(homeBody(definition, doc).map((s) => toGenerated(definition, s)))
+  const bn = (text.match(/[\u0980-\u09FF]/g) ?? []).length
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length
+  return bn + latin < 20 ? fallback : bn > latin ? 'bn' : 'en'
+}
+
+/**
+ * After an edit: a home section the AI handed back unchanged is the very section that was there (same id, images and
+ * all), so what the owner did not ask to change stays byte for byte. A changed section keeps its images.
+ */
+export function keepUntouched(definition: ThemeDefinition, before: StoredThemeDocument | null, after: StoredThemeDocument): StoredThemeDocument {
+  const old = homeBody(definition, before)
+  if (!old.length) return after
+  const used = new Set<number>()
+  const sections = (after.pages?.[HOME]?.sections ?? []).map((s) => {
+    if (isThemeGlobalSection(definition, s)) return s
+    const key = JSON.stringify(toGenerated(definition, s))
+    const same = old.findIndex((o, i) => !used.has(i) && o.type === s.type && JSON.stringify(toGenerated(definition, o)) === key)
+    if (same >= 0) {
+      used.add(same)
+      return old[same]!
+    }
+    // Changed: the same slot's images (settings the AI cannot write) stay
+    const i = old.findIndex((o, n) => !used.has(n) && o.type === s.type)
+    if (i < 0) return s
+    used.add(i)
+    const o = old[i]!
+    const w = writable(definition, s.type)
+    const kept = Object.fromEntries(Object.entries(o.settings ?? {}).filter(([id]) => !w.settings.has(id)))
+    return { ...s, id: o.id, settings: { ...kept, ...s.settings } }
+  })
+  // Old sections the AI dropped are gone on purpose (a removal), unless it kept none at all
+  // The footer line is not part of what an edit rewrites
+  const footer = before?.settings?.footer_text
+  const settings = footer === undefined ? after.settings : { ...after.settings, footer_text: footer }
+  return { ...after, settings, pages: { ...after.pages, [HOME]: { ...after.pages[HOME], sections } } } as StoredThemeDocument
+}
+
 const GENERIC_NAME = /^(my (shop|site|store|website)|untitled|new (shop|site)|test|site|shop|store|p\d+)$/i
 
-async function applySpec(
+/** Writes a site spec into the shop: theme (published), SEO, About page, main menu, starter products. The chat builder's
+ *  first message uses it too. */
+export async function applySpec(
   tx: Conn,
   shop: Shop,
   definition: ThemeDefinition,

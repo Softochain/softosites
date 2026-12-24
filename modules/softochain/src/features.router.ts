@@ -6,7 +6,7 @@ import { db } from '@shopnex/db'
 import { createProcedures } from '@shopnex/rpc'
 import { entitlementsOf, featuresOf, setOwnerFeature, setPlatformFeature, type FeatureView } from './features'
 import { billingUrl } from './config'
-import { refusalFor } from './gate'
+import { isUnpaid, refusalFor } from './gate'
 import { statusMessage } from './status-gate'
 import { FEATURES, SHOP_CATEGORIES } from './softochain.schema'
 
@@ -37,6 +37,8 @@ const featuresOutput = z.object({
       billingUrl: z.string(),
     })
     .nullable(),
+  /** The site is not paid for yet (a preview, or one that ended): the customer stays in the chat builder, not the dashboard */
+  unpaid: z.boolean(),
 })
 type Output = z.infer<typeof featuresOutput>
 
@@ -46,13 +48,16 @@ const UNMANAGED: Output = {
   features: { ecommerce: { enabled: true, source: 'category', locked: true } },
   entitlements: { pos: true, posOutlets: null },
   standing: null,
+  unpaid: false,
 }
 const output = (
   view: FeatureView | null,
   entitlements: Output['entitlements'] = { pos: true, posOutlets: null },
-): Output => (view ? { managed: true, standing: null, entitlements, ...view } : UNMANAGED)
+): Output => (view ? { managed: true, standing: null, unpaid: false, entitlements, ...view } : UNMANAGED)
 
 async function withStanding(shopId: string, out: Output): Promise<Output> {
+  const unpaid = out.managed ? await isUnpaid(db, shopId) : false
+  out = { ...out, unpaid }
   const code = out.managed ? await refusalFor(db, shopId) : null
   if (!code) return out
   return {

@@ -49,6 +49,7 @@ const AREA_OF_KEY: Readonly<Record<string, StaffPermission>> = {
   blogCategories: 'marketing',
   landingPages: 'marketing',
   themes: 'marketing',
+  builder: 'marketing',
   visitors: 'marketing',
   automations: 'marketing',
   emailTemplates: 'marketing',

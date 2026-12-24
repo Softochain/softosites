@@ -56,6 +56,10 @@ export const Route = createFileRoute('/admin')({
       const next = `${location.pathname}${location.searchStr}`
       throw redirect({ to: '/admin/login', search: { next } })
     }
+    // An unpaid preview belongs to the chat builder: the dashboard opens after the plan is paid and the site is published
+    if (access.unpaid && !location.pathname.startsWith('/admin/builder') && !location.pathname.startsWith('/admin/account')) {
+      throw redirect({ to: '/admin/builder' })
+    }
     // Only owners and admins see installed apps in the sidebar
     const canManageApps = isShopManager(access.tenant)
     // 'static': use what is cached (the sidebar and invalidations keep it fresh), like ensureQueryData did

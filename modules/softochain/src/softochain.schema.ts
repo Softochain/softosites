@@ -140,3 +140,32 @@ export const softochainSiteBuilds = pgTable(
   (t) => [index('softochain_site_builds_status_idx').on(t.status, t.updatedAt)],
 )
 export type SoftochainSiteBuild = typeof softochainSiteBuilds.$inferSelect
+
+// The chat builder (builder.ts): one row per message in the customer's conversation with the AI site builder. An assistant
+// row keeps the theme document before and after its change, so any step can be restored (undo / version history).
+export const BUILDER_TURN_STATUSES = ['ok', 'failed'] as const
+export type BuilderTurnStatus = (typeof BUILDER_TURN_STATUSES)[number]
+export const softochainBuilderTurns = pgTable(
+  'softochain_builder_turns',
+  {
+    id: text('id').primaryKey(),
+    shopId: text('shop_id')
+      .notNull()
+      .references(() => shops.id, { onDelete: 'cascade' }),
+    role: text('role').$type<'user' | 'assistant'>().notNull(),
+    text: text('text').notNull(),
+    status: text('status').$type<BuilderTurnStatus>().notNull().default('ok'),
+    /** build: the first message made the site; edit: a later change */
+    kind: text('kind').$type<'build' | 'edit'>(),
+    /** Image URLs the customer attached (logo, photos), already uploaded to the shop's files */
+    attachments: jsonb('attachments').$type<string[]>(),
+    /** The theme copy the change was written to, and its draft before and after */
+    themeCopyId: text('theme_copy_id'),
+    before: jsonb('before').$type<Record<string, unknown>>(),
+    after: jsonb('after').$type<Record<string, unknown>>(),
+    userId: text('user_id').references(() => user.id, { onDelete: 'set null' }),
+    createdAt: timestamp('created_at').notNull().defaultNow(),
+  },
+  (t) => [index('softochain_builder_turns_shop_idx').on(t.shopId, t.createdAt)],
+)
+export type SoftochainBuilderTurn = typeof softochainBuilderTurns.$inferSelect

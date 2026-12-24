@@ -181,6 +181,24 @@ export const aiCapabilities = {
       sections: z.array(aiSectionType).min(1).max(30),
       /** The fonts the theme offers */
       fonts: z.array(z.string().max(60)).max(40),
+      /** An edit of a site that exists: the change the owner asked for, and the site as it is now */
+      change: z.string().trim().max(2000).optional(),
+      current: z
+        .object({
+          palette: z.object({ primary: z.string().max(20), background: z.string().max(20), text: z.string().max(20) }),
+          fonts: z.object({ heading: z.string().max(60), body: z.string().max(60) }),
+          sections: z
+            .array(
+              z.object({
+                type: sectionId,
+                name: z.string().max(100),
+                settings: sectionSettingValues,
+                blocks: z.array(z.object({ type: sectionId, settings: sectionSettingValues })).max(30),
+              }),
+            )
+            .max(12),
+        })
+        .optional(),
     }),
     output: z.object({
       siteName: z.string().trim().min(1).max(100),

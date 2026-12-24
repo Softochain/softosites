@@ -59,6 +59,9 @@ class Service implements InjectionAwareInterface
     public const int SCHEMA_VERSION = 2;
     /** M2: previews a logged-in client may create per UTC day, deleted ones included (stops create/delete churn) */
     public const int CLIENT_PREVIEWS_PER_DAY = 10;
+    /** Public AI builder page: prompts a visitor may park before logging in (no AI runs until they do) */
+    public const int GUEST_DRAFTS_PER_IP_PER_DAY = 20;
+    public const int DRAFT_TTL_SECONDS = 86400;
     /** M7: an expired preview is hidden as deleted after this many days (ShopNex purges the shop after the same time) */
     public const int EXPIRED_PREVIEW_KEEP_DAYS = 14;
     /** M7: finished jobs (done, superseded) are kept this long; failed ones, which an admin may retry, 90 days */
@@ -747,11 +750,84 @@ class Service implements InjectionAwareInterface
         return $this->toApi($this->requireOwnedRow($clientId, (int) $row['id']));
     }
 
+    // ── Prompt drafts (public AI builder page) ───────────────────────────────────────────────────────────────────
+    // A visitor types a prompt on the public page; submitting it before logging in parks it here and in the browser,
+    // then sends them to log in or sign up. After that the page takes the draft back and creates the preview. Nothing
+    // here calls ShopNex or the AI: a draft is only text, rate-limited per network, and expires after a day.
+
+    private function ensureDraftTable(): void
+    {
+        $db = $this->db();
+        $db->execute($db->isSqlite()
+            ? 'CREATE TABLE IF NOT EXISTS sites_prompt_draft (token_hash TEXT PRIMARY KEY, prompt TEXT NOT NULL, kind TEXT NOT NULL, language TEXT NOT NULL, ip_hash TEXT NOT NULL, expires_at INTEGER NOT NULL)'
+            : 'CREATE TABLE IF NOT EXISTS sites_prompt_draft (token_hash CHAR(64) NOT NULL, prompt TEXT NOT NULL, kind VARCHAR(20) NOT NULL, language VARCHAR(5) NOT NULL, ip_hash CHAR(64) NOT NULL, expires_at INT UNSIGNED NOT NULL, PRIMARY KEY (token_hash), KEY idx_sites_prompt_draft_exp (expires_at)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci');
+    }
+
+    /**
+     * @param array<string, mixed> $data prompt, kind (optional), language (optional)
+     * @return array{draft_token: string, expires_in: int}
+     */
+    public function saveGuestDraft(string $ip, array $data): array
+    {
+        $prompt = trim((string) ($data['prompt'] ?? ''));
+        $len = mb_strlen($prompt);
+        if ($len < 3 || $len > 2000) {
+            throw new InformationException('Describe your business in 3 to 2000 characters.', null, self::ERR_VALIDATION);
+        }
+        $kind = strtolower(trim((string) ($data['kind'] ?? 'store')));
+        if (!in_array($kind, self::KINDS, true)) {
+            $kind = 'store';
+        }
+        $language = strtolower(trim((string) ($data['language'] ?? 'bn')));
+        if (!in_array($language, self::LANGUAGES, true)) {
+            $language = 'bn';
+        }
+        $ipHash = self::guestIpHash($ip);
+        if (!$this->takeQuota('draft:' . $ipHash, self::GUEST_DRAFTS_PER_IP_PER_DAY)) {
+            throw new InformationException('Too many tries today. Please log in to continue.', null, self::ERR_LIMIT);
+        }
+        $this->ensureDraftTable();
+        $now = $this->now();
+        $this->db()->execute('DELETE FROM sites_prompt_draft WHERE expires_at < :now', ['now' => $now]);
+        $token = bin2hex(random_bytes(24));
+        $this->db()->execute(
+            'INSERT INTO sites_prompt_draft (token_hash, prompt, kind, language, ip_hash, expires_at) VALUES (:t, :p, :k, :l, :ip, :e)',
+            ['t' => hash('sha256', $token), 'p' => $prompt, 'k' => $kind, 'l' => $language, 'ip' => $ipHash, 'e' => $now + self::DRAFT_TTL_SECONDS]
+        );
+
+        return ['draft_token' => $token, 'expires_in' => self::DRAFT_TTL_SECONDS];
+    }
+
+    /**
+     * A signed-in client takes their parked prompt back (once). Null when it expired or was taken already.
+     *
+     * @return array{prompt: string, kind: string, language: string}|null
+     */
+    public function takeDraft(int $clientId, string $token): ?array
+    {
+        $this->requireEnabledForClient($clientId);
+        if (!preg_match('/^[0-9a-f]{48}$/', $token)) {
+            return null;
+        }
+        $this->ensureDraftTable();
+        $hash = hash('sha256', $token);
+        $row = $this->db()->fetchRow(
+            'SELECT prompt, kind, language FROM sites_prompt_draft WHERE token_hash = :t AND expires_at >= :now',
+            ['t' => $hash, 'now' => $this->now()]
+        );
+        $this->db()->execute('DELETE FROM sites_prompt_draft WHERE token_hash = :t', ['t' => $hash]);
+        if (!$row) {
+            return null;
+        }
+
+        return ['prompt' => (string) $row['prompt'], 'kind' => (string) $row['kind'], 'language' => (string) $row['language']];
+    }
+
     /** @return array{url: string, expires_in: int} */
     public function ssoLink(int $clientId, int $id, string $target): array
     {
         $this->requireEnabledForClient($clientId);
-        if (!in_array($target, ['builder', 'admin'], true)) {
+        if (!in_array($target, ['builder', 'admin', 'ai'], true)) {
             throw new InformationException('Unknown target.', null, self::ERR_VALIDATION);
         }
         $row = $this->requireOwnedRow($clientId, $id);
@@ -761,8 +837,13 @@ class Service implements InjectionAwareInterface
         }
 
         $owner = $this->ownerForClient($clientId);
-        // The theme editor (Online store) is the builder; /builder/<slug> is not a route in the admin app.
-        $next = $target === 'admin' ? '/admin' : '/admin/online-store';
+        // builder: the theme editor (Online store); ai: the AI chat builder ("Build with AI"); admin: the dashboard.
+        // /builder/<slug> is not a route in the admin app.
+        $next = match ($target) {
+            'admin' => '/admin',
+            'ai' => '/admin/builder',
+            default => '/admin/online-store',
+        };
 
         $client = $this->shopnex();
         $token = $client->ssoToken([

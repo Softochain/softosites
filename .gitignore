@@ -20,3 +20,6 @@ report-site/
 
 # A generate run that died while writing leaves its temp file
 admin-api.gen.ts.tmp
+
+# AI builder browser-test screenshots (shared in the PR, not committed)
+e2e/builder/screenshots/

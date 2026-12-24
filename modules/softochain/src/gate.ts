@@ -37,6 +37,12 @@ export async function refusalFor(conn: Conn, shopId: string, now = new Date()): 
   return null
 }
 
+/** A preview (or an ended preview) that has not been paid for: only the chat builder is open to its customer */
+export async function isUnpaid(conn: Conn, shopId: string): Promise<boolean> {
+  const [row] = await conn.select({ status: softochainShops.status }).from(softochainShops).where(eq(softochainShops.shopId, shopId))
+  return row?.status === 'trial' || row?.status === 'expired'
+}
+
 async function currentCount(conn: Conn, shopId: string, resource: LimitedResource) {
   if (resource === 'products') {
     return conn.$count(products, and(eq(products.shopId, shopId), ne(products.status, 'archived')))
