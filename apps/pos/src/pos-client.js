@@ -796,7 +796,7 @@ async function openReturn(orderId) {
     try {
       const res = await api('/api/returns', {
         method: 'POST',
-        body: { key: newSaleKey(), orderId, lines, method: $('ret-method').value, reference: $('ret-ref').value.trim() || undefined },
+        body: { key: newSaleKey(), orderId, registerId: state.registerId, sessionId: session()?.id ?? null, lines, method: $('ret-method').value, reference: $('ret-ref').value.trim() || undefined },
       })
       closeSheet()
       toast(`${t.refunds}: ${money(res.refundedCents ?? res.sale?.totalCents)}`)

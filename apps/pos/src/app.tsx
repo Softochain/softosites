@@ -347,6 +347,19 @@ export function buildApp(deps: {
     const method = input.method === 'card' || input.method === 'bkash' ? input.method : 'cash'
     const lines = Array.isArray(input.lines) ? input.lines : []
     if (!lines.length) throw new HttpError(400, 'Choose what comes back')
+    // The refund leaves the drawer of the till that is doing the return: the session it names if still open, else the open
+    // session of the register it names, else of the sale's register. No open till: refuse BEFORE any money moves,
+    // otherwise the refund would be missing from the X and Z reports.
+    const claimed = typeof input.sessionId === 'string' ? await store.session(a.key, input.sessionId) : null
+    const returnRegisterId =
+      typeof input.registerId === 'string' && input.registerId ? input.registerId : original.registerId
+    const session =
+      claimed && !claimed.closedAt
+        ? claimed
+        : returnRegisterId
+          ? await store.currentSession(a.key, returnRegisterId)
+          : null
+    if (!session) throw new HttpError(409, 'Open the register before taking a return', 'no_session')
     const before = await a.core.order(orderId)
     const known = new Set((before.refunds ?? []).map((r) => r.id))
     const after = await a.core.refund(orderId, {
@@ -356,13 +369,12 @@ export function buildApp(deps: {
       author: a.cashier,
     })
     const refunded = (after.refunds ?? []).filter((r) => !known.has(r.id)).reduce((s, r) => s + r.amountCents, 0)
-    const session = original.registerId ? await store.currentSession(a.key, original.registerId) : null
     const reference = typeof input.reference === 'string' ? input.reference.trim().slice(0, 100) || null : null
     const row = await store.recordSale(a.key, {
       clientKey: key,
       kind: 'return',
-      sessionId: session?.id ?? null,
-      registerId: original.registerId,
+      sessionId: session.id,
+      registerId: session.registerId,
       orderId,
       orderNumber: original.orderNumber,
       cashier: a.cashier,

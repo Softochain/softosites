@@ -382,3 +382,104 @@ describe('POS outlets (the plan caps active registers)', () => {
     assert.equal((await store.registers(shop)).length, 4)
   })
 })
+
+type Xr = { byMethod: Record<string, number>; refundsCents: number; returns: number; sales: number; expectedCashCents: number; netSalesCents: number }
+const xOf = async (sessionId: string) => (await (await app.request(`/api/sessions/${sessionId}/x`)).json()) as Xr
+const closeOf = async (sessionId: string, countedCashCents: number) =>
+  (await (await post(`/api/sessions/${sessionId}/close`, { countedCashCents })).json()) as { report: Xr }
+const openSecond = async (name: string, float = 10_000) => {
+  const register = await store.saveRegister(shop, { name })
+  const res = await post('/api/sessions', { registerId: register.id, openingFloatCents: float })
+  assert.equal(res.status, 200)
+  return { register, session: (await res.json()) as { id: string } }
+}
+
+describe('return refunds in the cash report (X and Z)', () => {
+  test('a cash sale then a cash return: X and Z expected cash = float + sale - refund', async () => {
+    const { register, session } = await openRegister() // float 100000
+    await post('/api/sales', saleBody(register.id))
+    await post('/api/returns', { key: 'return-key-10', orderId: ORDER, method: 'cash', lines: [{ itemId: 'i1', quantity: 1 }] })
+    const x = await xOf(session.id)
+    assert.equal(x.refundsCents, 23_000)
+    assert.equal(x.expectedCashCents, 100_000 + 48_000 - 23_000)
+    const z = await closeOf(session.id, 125_000)
+    assert.equal(z.report.refundsCents, 23_000)
+    assert.equal(z.report.expectedCashCents, 125_000)
+    assert.equal(z.report.netSalesCents, 48_000 - 23_000)
+  })
+
+  test('a return rung at another till comes off THAT till drawer, not the original sale register', async () => {
+    const { register: one, session: s1 } = await openRegister()
+    await post('/api/sales', saleBody(one.id))
+    const { register: two, session: s2 } = await openSecond('Counter 2')
+    const res = await post('/api/returns', {
+      key: 'return-key-11', orderId: ORDER, method: 'cash', lines: [{ itemId: 'i1', quantity: 1 }],
+      registerId: two.id, sessionId: s2.id,
+    })
+    assert.equal(res.status, 200)
+    assert.equal((await xOf(s2.id)).expectedCashCents, 10_000 - 23_000, 'the cash left till 2')
+    assert.equal((await xOf(s2.id)).returns, 1)
+    assert.equal((await xOf(s1.id)).expectedCashCents, 100_000 + 48_000, 'till 1 is untouched')
+    assert.equal((await xOf(s1.id)).returns, 0)
+  })
+
+  test('a return with the sale register closed lands in the till that is open (never lost)', async () => {
+    const { register: one, session: s1 } = await openRegister()
+    await post('/api/sales', saleBody(one.id))
+    await closeOf(s1.id, 148_000)
+    const { register: two, session: s2 } = await openSecond('Counter 2')
+    const res = await post('/api/returns', {
+      key: 'return-key-12', orderId: ORDER, method: 'cash', lines: [{ itemId: 'i1', quantity: 1 }], registerId: two.id,
+    })
+    assert.equal(res.status, 200)
+    assert.equal((await xOf(s2.id)).refundsCents, 23_000)
+  })
+
+  test('no open till: the return is refused before any money moves', async () => {
+    const { register, session } = await openRegister()
+    await post('/api/sales', saleBody(register.id))
+    await closeOf(session.id, 148_000)
+    const res = await post('/api/returns', { key: 'return-key-13', orderId: ORDER, method: 'cash', lines: [{ itemId: 'i1', quantity: 1 }] })
+    assert.equal(res.status, 409)
+    assert.equal(calls.refund.length, 0)
+  })
+
+  test('a card return does not touch the cash drawer; split payment sale keeps its parts', async () => {
+    const { register, session } = await openRegister()
+    await post('/api/sales', saleBody(register.id, 'sale-key-0002', { tenders: [
+      { method: 'card', amountCents: 30_000, reference: '1111' }, { method: 'cash', amountCents: 20_000 } ] }))
+    let x = await xOf(session.id)
+    assert.equal(x.byMethod.card, 30_000)
+    assert.equal(x.byMethod.cash, 18_000)
+    await post('/api/returns', { key: 'return-key-14', orderId: ORDER, method: 'card', lines: [{ itemId: 'i1', quantity: 1 }] })
+    x = await xOf(session.id)
+    assert.equal(x.byMethod.card, 7_000)
+    assert.equal(x.byMethod.cash, 18_000)
+    assert.equal(x.expectedCashCents, 100_000 + 18_000)
+  })
+
+  test('the Z report freezes the refund; a replayed return and a replayed sale count once', async () => {
+    const { register, session } = await openRegister()
+    await post('/api/sales', saleBody(register.id))
+    await post('/api/sales', saleBody(register.id)) // same key: no double sale
+    const ret = { key: 'return-key-15', orderId: ORDER, method: 'cash', lines: [{ itemId: 'i1', quantity: 1 }] }
+    await post('/api/returns', ret)
+    await post('/api/returns', ret)
+    const z = await closeOf(session.id, 125_000)
+    assert.equal(z.report.sales, 1)
+    assert.equal(z.report.returns, 1)
+    assert.equal(z.report.refundsCents, 23_000)
+    assert.equal((await xOf(session.id)).refundsCents, 23_000, 'X of a closed session shows the frozen Z')
+  })
+
+  test('an offline sale synced later is counted once, and its return comes off the drawer', async () => {
+    const { register, session } = await openRegister()
+    const sale = saleBody(register.id, 'sale-offline-01', { offline: true, soldAt: '2026-12-23T08:00:00.000Z', sessionId: session.id })
+    await post('/api/sales', sale)
+    await post('/api/sales', sale) // the queue retries
+    await post('/api/returns', { key: 'return-key-16', orderId: ORDER, method: 'cash', lines: [{ itemId: 'i1', quantity: 1 }] })
+    const x = await xOf(session.id)
+    assert.equal(x.sales, 1)
+    assert.equal(x.expectedCashCents, 100_000 + 48_000 - 23_000)
+  })
+})
