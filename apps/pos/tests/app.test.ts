@@ -54,7 +54,10 @@ const core: PosCore = {
   refund: async (_id, body) => {
     calls.refund.push(body)
     refunds = [...refunds, { id: `r${refunds.length + 1}`, amountCents: 23_000, createdAt: new Date().toISOString() }]
-    return order()
+    // As the real core answers (POST /admin/pos/sales/{id}/refund is declared `.output(orderOutput)`): the plain order row,
+    // WITHOUT `refunds`. Only GET /admin/orders/{id} (the order detail) carries them. See modules/orders/tests/router.test.ts.
+    const { refunds: _omitted, ...plain } = order()
+    return plain as CoreOrder
   },
   order: async () => order(),
   variants: async () => [{ id: VARIANT, title: 'Panjabi' }],

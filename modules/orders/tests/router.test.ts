@@ -13,7 +13,7 @@ const { configureRpc } = await import('@shopnex/rpc')
 const { ordersModule } = await import('../src/orders.module')
 const { customFieldService } = await import('@shopnex/custom-fields')
 
-const { orders, analytics } = ordersModule.router
+const { orders, analytics, pos } = ordersModule.router
 const shop = { id: SHOP, storefrontUrl: null } as never
 const MISSING = '00000000-0000-4000-8000-000000000000'
 
@@ -253,5 +253,29 @@ describe('the dashboard route', () => {
   test('the period is 1–365 whole days and the timezone must exist', async () => {
     for (const bad of [{ days: 0 }, { days: 366 }, { days: 1.5 }, { timezone: 'Mars/Olympus' }])
       await assert.rejects(run(analytics.overview, bad), invalid, JSON.stringify(bad))
+  })
+})
+
+describe('POS return through the real routes (what apps/pos relies on)', () => {
+  test('POST /admin/pos/sales/{id}/refund really refunds, but its answer carries no `refunds`; the order detail does', async () => {
+    const { posService } = await import('../src')
+    const p = await fx.product({ variants: [{ priceCents: 4_000, inventoryQuantity: 5 }] })
+    const sale = await posService.createPosSale(
+      SHOP,
+      { key: `rt-${Date.now().toString(36)}`, items: [{ variantId: p.variants[0]!.id, quantity: 2 }], tenders: [{ method: 'cash', amountCents: 8_000 }] },
+      db,
+    )
+    const item = sale.order.items[0]!
+    const answer = await run<Record<string, unknown>>(pos.refundSale, {
+      id: sale.order.id,
+      lines: [{ orderItemId: item.id, quantity: 1, restock: true }],
+    })
+    // The answer is the plain order row (its declared output): the refund amount is NOT in it. A client that reads
+    // `answer.refunds` sees nothing and records a refund of 0 (the bug in the POS X/Z report).
+    assert.equal(answer.refunds, undefined)
+    assert.equal(answer.financialStatus, 'partially_refunded')
+    // The refund itself was booked: 1 of 2 units at 40.00. The detail route (which apps/pos re-reads) shows it.
+    const detail = await run<{ refunds: { id: string; amountCents: number }[] }>(orders.get, { id: sale.order.id })
+    assert.deepEqual(detail.refunds.map((r) => r.amountCents), [4_000])
   })
 })

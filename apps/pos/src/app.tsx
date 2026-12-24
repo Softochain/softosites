@@ -362,12 +362,15 @@ export function buildApp(deps: {
     if (!session) throw new HttpError(409, 'Open the register before taking a return', 'no_session')
     const before = await a.core.order(orderId)
     const known = new Set((before.refunds ?? []).map((r) => r.id))
-    const after = await a.core.refund(orderId, {
+    const answered = await a.core.refund(orderId, {
       lines,
       amountCents: Number.isInteger(input.amountCents) ? input.amountCents : undefined,
       note: typeof input.note === 'string' ? input.note.slice(0, 2000) : undefined,
       author: a.cashier,
     })
+    // The refund route answers with the plain order row, WITHOUT its `refunds` (its output is `orderOutput`, not the detail), so
+    // reading them from that answer gave 0 and the return never reached the X/Z report. Read them from the order detail.
+    const after = answered.refunds ? answered : await a.core.order(orderId)
     const refunded = (after.refunds ?? []).filter((r) => !known.has(r.id)).reduce((s, r) => s + r.amountCents, 0)
     const reference = typeof input.reference === 'string' ? input.reference.trim().slice(0, 100) || null : null
     const row = await store.recordSale(a.key, {
