@@ -170,9 +170,21 @@ const builder = {
     return { published: true, storefrontUrl: `${ORIGIN}/sf` }
   }),
 }
+const domainState: { row: null | { domain: string; verified: boolean } } = { row: null }
+const view = () => domainState.row && { domain: domainState.row.domain, status: domainState.row.verified ? 'verified' : 'pending', verified_at: null, challenge_host: '_shopnex-challenge.' + domainState.row.domain, records: [{ type: 'A', name: '@', value: '203.0.113.7' }, { type: 'TXT', name: '_shopnex-challenge', value: 'tok123' }] }
+const domain = {
+  get: os.handler(() => ({ unpaid: !state.paid, buyUrl: `${ORIGIN}/order`, domain: view() })),
+  connect: os.handler(({ input }: { input: { domain: string } }) => {
+    if (!state.paid) throw new Error('Subscribe to a plan before connecting a domain.')
+    domainState.row = { domain: input.domain.toLowerCase(), verified: false }
+    return view()
+  }),
+  check: os.handler(() => { if (domainState.row) domainState.row.verified = true; return view() }),
+  remove: os.handler(() => { domainState.row = null; return { ok: true } }),
+}
 const router = {
   admin: {
-    builder,
+    builder: { ...builder, domain },
     themes: { previewToken: os.handler(() => ({ token: 'preview-token' })) },
     files: { upload: os.handler(() => ({ url: `${ORIGIN}/sf/logo.svg`, alt: null })) },
   },

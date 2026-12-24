@@ -10,6 +10,7 @@ import {
   CheckIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
+  GlobeIcon,
   HistoryIcon,
   ImageIcon,
   LoaderCircleIcon,
@@ -130,6 +131,21 @@ const T = {
     planGo: 'Choose plan and pay',
     preparing: 'Getting your preview ready…',
     theme: 'Switch light / dark',
+    domain: 'Domain',
+    domainTitle: 'Your domain',
+    domainOwn: 'I already have a domain',
+    domainBuy: 'Buy from SoftoChain',
+    domainBuyNote: 'Pick and pay for a domain at billing. SoftoChain connects it to your site for you.',
+    domainBuyGo: 'Search and buy a domain',
+    domainInput: 'example.com',
+    domainConnect: 'Connect',
+    domainCheck: 'Check DNS now',
+    domainDns: 'At your domain provider, add these DNS records. It can take a few minutes up to a day to be found.',
+    domainPending: 'Waiting for DNS',
+    domainLive: 'Connected',
+    domainRemove: 'Remove',
+    domainNeedsPlan: 'Subscribe to a plan first. A domain connects only after payment.',
+    domainRecords: 'Type · Name · Value',
     left: (n: number | null, kind: 'build' | 'edit') => (n === null ? 'Unlimited AI' : `${n} AI ${kind === 'build' ? 'builds' : 'edits'} left today`),
     empty: 'Your site will appear here as soon as you send the first message.',
     noVersions: 'No versions yet. Each AI change becomes a version you can go back to.',
@@ -165,6 +181,21 @@ const T = {
     planGo: 'প্ল্যান বেছে পেমেন্ট করুন',
     preparing: 'আপনার প্রিভিউ তৈরি হচ্ছে…',
     theme: 'লাইট / ডার্ক বদলান',
+    domain: 'ডোমেইন',
+    domainTitle: 'আপনার ডোমেইন',
+    domainOwn: 'আমার ডোমেইন আছে',
+    domainBuy: 'SoftoChain থেকে কিনুন',
+    domainBuyNote: 'বিলিং-এ ডোমেইন বেছে পেমেন্ট করুন। SoftoChain আপনার সাইটে সংযোগ করে দেবে।',
+    domainBuyGo: 'ডোমেইন খুঁজুন ও কিনুন',
+    domainInput: 'example.com',
+    domainConnect: 'সংযোগ করুন',
+    domainCheck: 'এখন DNS দেখুন',
+    domainDns: 'আপনার ডোমেইন প্রোভাইডারে এই DNS রেকর্ডগুলো যোগ করুন। ধরা পড়তে কয়েক মিনিট থেকে এক দিন লাগতে পারে।',
+    domainPending: 'DNS-এর অপেক্ষায়',
+    domainLive: 'সংযুক্ত',
+    domainRemove: 'সরান',
+    domainNeedsPlan: 'আগে একটি প্ল্যান নিন। পেমেন্টের পরেই ডোমেইন সংযুক্ত হয়।',
+    domainRecords: 'ধরন · নাম · মান',
     left: (n: number | null, kind: 'build' | 'edit') => (n === null ? 'আনলিমিটেড AI' : `আজ ${n}টি AI ${kind === 'build' ? 'বিল্ড' : 'এডিট'} বাকি`),
     empty: 'প্রথম মেসেজ পাঠালেই আপনার সাইট এখানে দেখা যাবে।',
     noVersions: 'এখনো কোনো ভার্সন নেই। প্রতিটি AI পরিবর্তন একটি ভার্সন হয়, যেটায় ফিরে যাওয়া যায়।',
@@ -212,6 +243,31 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   const [site, setSite] = useState(initial.site)
   const { resolvedTheme, setTheme } = useTheme()
   const [publishing, setPublishing] = useState(false)
+  const [domainOpen, setDomainOpen] = useState(false)
+  const [dom, setDom] = useState<Awaited<ReturnType<typeof client.admin.builder.domain.get>> | null>(null)
+  const [domInput, setDomInput] = useState('')
+  const [domBusy, setDomBusy] = useState(false)
+  async function domainReload() {
+    try {
+      setDom(await client.admin.builder.domain.get())
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed')
+    }
+  }
+  async function domainDo(run: () => Promise<unknown>) {
+    setDomBusy(true)
+    try {
+      await run()
+      await domainReload()
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Failed')
+    } finally {
+      setDomBusy(false)
+    }
+  }
+  const domainConnect = () => domainDo(async () => { await client.admin.builder.domain.connect({ domain: domInput }); setDomInput('') })
+  const domainCheck = () => domainDo(() => client.admin.builder.domain.check({ domain: dom!.domain!.domain }))
+  const domainRemove = () => domainDo(() => client.admin.builder.domain.remove({ domain: dom!.domain!.domain }))
   const abort = useRef<AbortController | null>(null)
   const list = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLTextAreaElement>(null)
@@ -349,6 +405,10 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           <Button size="sm" variant="ghost" disabled={!canUndo} onClick={() => void undo()} aria-label={t.undo}>
             <Undo2Icon />
             <span className="hidden sm:inline">{t.undo}</span>
+          </Button>
+          <Button size="sm" variant="ghost" data-testid="domain-button" onClick={() => { setDomainOpen(true); void domainReload() }} aria-label={t.domain}>
+            <GlobeIcon />
+            <span className="hidden sm:inline">{t.domain}</span>
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setHistoryOpen(true)} aria-label={t.history}>
             <HistoryIcon />
@@ -533,6 +593,65 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
             <Button className="w-full" nativeButton={false} render={<a href={site.checkoutUrl} data-testid="plan-checkout" />}>
               <CreditCardIcon /> {t.planGo}
             </Button>
+          </div>
+        </SheetContent>
+      </Sheet>
+
+      <Sheet open={domainOpen} onOpenChange={setDomainOpen}>
+        <SheetContent side="right" data-testid="domain-sheet">
+          <SheetHeader>
+            <SheetTitle>{t.domainTitle}</SheetTitle>
+            <SheetDescription className="sr-only">{t.domainDns}</SheetDescription>
+          </SheetHeader>
+          <div className="space-y-4 overflow-y-auto px-4 pb-4">
+            {dom?.unpaid && <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3 text-sm">{t.domainNeedsPlan}</p>}
+            {dom?.domain ? (
+              <div className="space-y-3 rounded-xl border p-3" data-testid="domain-current">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="min-w-0 break-all text-sm font-medium">{dom.domain.domain}</p>
+                  <span className={cn('rounded-full px-2 py-0.5 text-xs', dom.domain.status === 'verified' ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300' : 'bg-amber-500/15 text-amber-700 dark:text-amber-300')}>
+                    {dom.domain.status === 'verified' ? t.domainLive : t.domainPending}
+                  </span>
+                </div>
+                {dom.domain.status !== 'verified' && (
+                  <>
+                    <p className="text-xs text-muted-foreground">{t.domainDns}</p>
+                    <ul className="space-y-1 text-xs" aria-label={t.domainRecords}>
+                      {dom.domain.records.map((r) => (
+                        <li key={r.type + r.name} className="break-all rounded-md bg-muted px-2 py-1 font-mono">{r.type} · {r.name} · {r.value}</li>
+                      ))}
+                    </ul>
+                  </>
+                )}
+                <div className="flex gap-2">
+                  {dom.domain.status !== 'verified' && <Button size="sm" disabled={domBusy} onClick={() => void domainCheck()}>{t.domainCheck}</Button>}
+                  <Button size="sm" variant="outline" disabled={domBusy} onClick={() => void domainRemove()}>{t.domainRemove}</Button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <div className="space-y-2 rounded-xl border p-3">
+                  <p className="text-sm font-medium">{t.domainOwn}</p>
+                  <div className="flex gap-2">
+                    <input
+                      data-testid="domain-input"
+                      className="h-9 min-w-0 flex-1 rounded-md border bg-background px-3 text-base sm:text-sm"
+                      placeholder={t.domainInput}
+                      value={domInput}
+                      onChange={(e) => setDomInput(e.target.value)}
+                      inputMode="url"
+                      autoCapitalize="none"
+                    />
+                    <Button disabled={domBusy || dom?.unpaid || domInput.trim().length < 3} onClick={() => void domainConnect()}>{t.domainConnect}</Button>
+                  </div>
+                </div>
+                <div className="space-y-2 rounded-xl border p-3">
+                  <p className="text-sm font-medium">{t.domainBuy}</p>
+                  <p className="text-xs text-muted-foreground">{t.domainBuyNote}</p>
+                  <Button variant="outline" nativeButton={false} render={<a href={dom?.buyUrl ?? site.checkoutUrl} target="_blank" rel="noreferrer" data-testid="domain-buy" />}>{t.domainBuyGo}</Button>
+                </div>
+              </>
+            )}
           </div>
         </SheetContent>
       </Sheet>

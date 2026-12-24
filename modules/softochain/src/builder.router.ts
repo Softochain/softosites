@@ -6,6 +6,12 @@ import { z } from 'zod'
 import { createProcedures } from '@shopnex/rpc'
 import * as builderService from './builder'
 import { takeBuilderRun } from './builder-guard'
+import { db } from '@shopnex/db'
+import { eq } from 'drizzle-orm'
+import { shopDomains } from '@shopnex/tenancy/schema'
+import { attachDomain, detachDomain, domainStatus } from './domains'
+import { isUnpaid } from './gate'
+import { billingUrl } from './config'
 
 const { admin, shopManager } = createProcedures()
 
@@ -74,4 +80,33 @@ export const builder = {
   publish: shopManager
     .route({ method: 'POST', path: '/admin/builder/publish' })
     .handler(async ({ context }) => builderService.publish(context.shop.id)),
+
+  /** The domain step: the shop's own domain (DNS records to set, and whether DNS is found yet). Connecting is for paid
+   *  sites only; an unpaid preview is told to subscribe first. Buying a domain is done in billing (same checkout). */
+  domain: {
+    get: admin.route({ method: 'GET', path: '/admin/builder/domain' }).handler(async ({ context }) => {
+      const [row] = await db.select().from(shopDomains).where(eq(shopDomains.shopId, context.shop.id)).limit(1)
+      const unpaid = await isUnpaid(db, context.shop.id)
+      return {
+        unpaid,
+        buyUrl: `${billingUrl()}/order`,
+        domain: row ? await domainStatus(context.shop.id, row.domain) : null,
+      }
+    }),
+    connect: shopManager
+      .route({ method: 'POST', path: '/admin/builder/domain' })
+      .input(z.object({ domain: z.string().trim().min(3).max(253) }))
+      .handler(async ({ context, input }) => {
+        if (await isUnpaid(db, context.shop.id)) throw new ORPCError('FORBIDDEN', { message: 'Subscribe to a plan before connecting a domain.' })
+        return attachDomain(context.shop.id, input.domain)
+      }),
+    check: shopManager
+      .route({ method: 'POST', path: '/admin/builder/domain/check' })
+      .input(z.object({ domain: z.string().trim().min(3).max(253) }))
+      .handler(async ({ context, input }) => domainStatus(context.shop.id, input.domain)),
+    remove: shopManager
+      .route({ method: 'DELETE', path: '/admin/builder/domain' })
+      .input(z.object({ domain: z.string().trim().min(3).max(253) }))
+      .handler(async ({ context, input }) => detachDomain(context.shop.id, input.domain)),
+  },
 }
