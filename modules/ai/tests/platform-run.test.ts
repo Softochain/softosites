@@ -104,6 +104,53 @@ describe('SoftoSites AI as built-in AI', () => {
     assert.deepEqual((await describeProduct()).output, { descriptionHtml: '<p>Fenced.</p>' })
   })
 
+  test('retries once on truncated/bad JSON, logs safe metadata, and succeeds when retry returns valid JSON', async () => {
+    const logs: string[] = []
+    const origWarn = console.warn
+    console.warn = (...args: unknown[]) => logs.push(args.map(String).join(' '))
+    try {
+      reply = () =>
+        calls === 1
+          ? new Response(
+              JSON.stringify({
+                candidates: [{ content: { parts: [{ text: '{"descriptionHtml":"<p>cut' }] }, finishReason: 'MAX_TOKENS' }],
+                usageMetadata: { promptTokenCount: 111, candidatesTokenCount: 222 },
+                modelVersion: 'gemini-test',
+              }),
+              { status: 200 },
+            )
+          : answer('{"descriptionHtml":"<p>Recovered.</p>"}')
+      const result = await describeProduct()
+      assert.equal(calls, 2)
+      assert.deepEqual(result.output, { descriptionHtml: '<p>Recovered.</p>' })
+      assert.equal(logs.length, 1)
+      assert.match(logs[0]!, /gemini-test/)
+      assert.match(logs[0]!, /gemini#1/)
+      assert.match(logs[0]!, /MAX_TOKENS/)
+      assert.match(logs[0]!, /"outputTokens":222/)
+      assert.ok(!logs[0]!.includes(KEY), 'never logs the API key')
+      assert.ok(!logs[0]!.includes('Linen shirt'), 'never logs the prompt')
+    } finally {
+      console.warn = origWarn
+    }
+  })
+
+  test('fails with PROVIDER_FAILED when both attempts return invalid JSON', async () => {
+    const origWarn = console.warn
+    console.warn = () => {}
+    try {
+      reply = () => answer('not json {')
+      await assert.rejects(describeProduct(), (e: unknown) => {
+        assert.ok(e instanceof AiError && e.code === 'PROVIDER_FAILED')
+        assert.match(e.message, /cut off or incomplete/)
+        return true
+      })
+      assert.equal(calls, 2)
+    } finally {
+      console.warn = origWarn
+    }
+  })
+
   test('image alt text is refused (the platform models do not see images), without calling anyone', async () => {
     const product = await fx.product({ title: 'Mug' })
     await db.insert(productImages).values({ productId: product.id, url: 'https://img.example/mug.jpg', position: 0 })

@@ -19,6 +19,17 @@ export interface ChatResult {
   model: string
   inputTokens?: number
   outputTokens?: number
+  finishReason?: string
+}
+
+const GROQ_MAX_TOKENS = 8192
+
+/** Keeps JSON edits fast and stops reasoning tokens from eating maxOutputTokens on Gemini models */
+function geminiThinkingConfig(model: string, json: boolean): Record<string, unknown> | undefined {
+  if (!json) return undefined
+  if (/^gemini-3(?:-|$)/i.test(model)) return { thinkingLevel: 'minimal' }
+  if (/^gemini-2\.5(?:-|$)/i.test(model)) return { thinkingBudget: 0 }
+  return undefined
 }
 
 export class ProviderError extends Error {
@@ -81,18 +92,32 @@ async function send(provider: PlatformProvider, fetchFn: FetchLike, url: string,
 
 export async function gemini(fetchFn: FetchLike, key: string, model: string, req: ChatRequest): Promise<ChatResult> {
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`
-  const data = (await send('gemini', fetchFn, url, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
-    body: JSON.stringify({
-      systemInstruction: { parts: [{ text: req.system }] },
-      contents: [{ role: 'user', parts: [{ text: req.text }] }],
-      generationConfig: {
-        maxOutputTokens: req.maxTokens,
-        ...(req.json && { responseMimeType: 'application/json' }),
-      },
-    }),
-  })) as {
+  const thinking = geminiThinkingConfig(model, req.json)
+  const sendGemini = (withThinking: boolean) =>
+    send('gemini', fetchFn, url, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-goog-api-key': key },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: req.system }] },
+        contents: [{ role: 'user', parts: [{ text: req.text }] }],
+        generationConfig: {
+          maxOutputTokens: req.maxTokens,
+          ...(req.json && { responseMimeType: 'application/json' }),
+          ...(withThinking && thinking && { thinkingConfig: thinking }),
+        },
+      }),
+    })
+  let raw: Record<string, unknown>
+  try {
+    raw = await sendGemini(true)
+  } catch (error) {
+    if (thinking && error instanceof ProviderError && error.status === 400 && /thinking/i.test(error.message)) {
+      raw = await sendGemini(false)
+    } else {
+      throw error
+    }
+  }
+  const data = raw as {
     candidates?: { content?: { parts?: { text?: string }[] }; finishReason?: string }[]
     usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number }
     modelVersion?: string
@@ -105,6 +130,7 @@ export async function gemini(fetchFn: FetchLike, key: string, model: string, req
     model: data.modelVersion ?? model,
     inputTokens: data.usageMetadata?.promptTokenCount,
     outputTokens: data.usageMetadata?.candidatesTokenCount,
+    finishReason: candidate?.finishReason,
   }
 }
 
@@ -114,7 +140,7 @@ export async function groq(fetchFn: FetchLike, key: string, model: string, req: 
     headers: { 'content-type': 'application/json', authorization: `Bearer ${key}` },
     body: JSON.stringify({
       model,
-      max_tokens: req.maxTokens,
+      max_tokens: Math.min(req.maxTokens, GROQ_MAX_TOKENS),
       messages: [
         { role: 'system', content: req.system },
         { role: 'user', content: req.text },
@@ -122,13 +148,20 @@ export async function groq(fetchFn: FetchLike, key: string, model: string, req: 
       ...(req.json && { response_format: { type: 'json_object' } }),
     }),
   })) as {
-    choices?: { message?: { content?: string } }[]
+    choices?: { message?: { content?: string }; finish_reason?: string }[]
     usage?: { prompt_tokens?: number; completion_tokens?: number }
     model?: string
   }
-  const text = data.choices?.[0]?.message?.content ?? ''
+  const choice = data.choices?.[0]
+  const text = choice?.message?.content ?? ''
   if (!text) throw new ProviderError('groq', 200, null, 'groq returned no text')
-  return { text, model: data.model ?? model, inputTokens: data.usage?.prompt_tokens, outputTokens: data.usage?.completion_tokens }
+  return {
+    text,
+    model: data.model ?? model,
+    inputTokens: data.usage?.prompt_tokens,
+    outputTokens: data.usage?.completion_tokens,
+    finishReason: choice?.finish_reason,
+  }
 }
 
 export const CLIENTS: Record<PlatformProvider, typeof gemini> = { gemini, groq }

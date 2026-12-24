@@ -30,7 +30,7 @@ const log = createLogger('softochain')
 
 export const MAX_MESSAGE = 2000
 export const MAX_ATTACHMENTS = 4
-const MAX_BRIEF = 4000
+const MAX_BRIEF = 2000
 const TURNS_SHOWN = 100
 
 export type Attachment = { url: string; kind: 'logo' | 'image' }
@@ -219,22 +219,73 @@ export function isAllowedAttachmentUrl(url: string): boolean {
   }
 }
 
-/** Logo into the theme's logo setting (global settings, else a header section's); images into empty image settings of
+const LOGO_KEY_RE = /logo/i
+const LOGO_SKIP_RE = /width|size|height|position/i
+const LOGO_OTHER_EDIT_RE =
+  /(?:^|\s)(?:and|also|with|plus|then|but|color|colour|colur|rong|green|red|blue|yellow|pink|purple|black|white|orange|dark|light|theme|font|fonts|heading|headline|tagline|title|menu|nav|navigation|section|hero|pricing|faq|testimonial|footer|banner|button|btn|layout|product|products|price|size|width|height|bigger|smaller|position|about|contact|page|pages|text|copy|bangla|english|ar|ebong|sathe|aro|boro|bodo|choto|ও|আর|এবং|সাথে|রং|রঙ|ফন্ট|মেনু|সেকশন|হিরো|প্রাইসিং|ফুটার|বাটন|পণ্য|প্রোডাক্ট|টাইটেল|ট্যাগলাইন|বাংলা|ইংরেজি|পেজ|টেক্সট|বড়|ছোট|সাইজ)(?:\s|$)/i
+const LOGO_ONLY_EN_RE =
+  /^(?:(?:please|plz|pls|kindly)\s+)?(?:(?:just|only)\s+)?(?:(?:add|set|use|put|upload|update|change|replace|apply|make|show)\s+)?(?:(?:this|my|the|our|new)\s+)?(?:logo|this\s+as\s+(?:(?:my|the|our)\s+)?logo)(?:\s+(?:as\s+(?:(?:my|the|our)\s+)?logo|(?:to|in|on|for)\s+(?:(?:my|the|our)\s+)?(?:site|website|store|shop|header|navbar|page)))?(?:\s+(?:please|plz|pls))?$/i
+const LOGO_ONLY_BANGLISH_RE =
+  /^(?:(?:plz|pls|please|bhai|vai)\s+)?(?:(?:(?:amar|ei|ata|eta|eita|oi|ai)\s+)?(?:(?:site|website|store|shop|header)\s+e\s+)?)?(?:(?:ei|ai|amar|new|this|my|the)\s+)?(?:logo(?:\s*ta)?|(?:ata|eta|eita)\s+logo\s+(?:hishabe|hisebe))(?:\s+(?:(?:site|website|store|shop|header)\s+e))?(?:\s+(?:add|set|use|update|change|replace|upload|put)\s*(?:kore\s*)?(?:koro|korun|daw|dao|den|din)|(?:\s+(?:boshaw|boshao|bosaw|bosao|daw|dao|den|din|lagaw|lagao|lagaao|rakho|rakhen|koro|korun))(?:\s+(?:daw|dao|den|din))?)?(?:\s+(?:please|plz|pls))?$/i
+const LOGO_ONLY_BN_RE =
+  /^(?:(?:দয়া\s+করে|দয়া\s+করে)\s+)?(?:(?:সাইটে|ওয়েবসাইটে|ওয়েবসাইটে|শপে|স্টোরে|হেডারে)\s+)?(?:(?:এই|আমার|নতুন)\s+)?(?:লোগোটা|লোগো)(?:\s+(?:সাইটে|ওয়েবসাইটে|ওয়েবসাইটে|শপে|স্টোরে|হেডারে))?(?:\s+(?:যোগ|অ্যাড|এড|সেট|ব্যবহার|পরিবর্তন|আপডেট|রিপ্লেস)(?:\s+করে)?(?:\s+(?:করো|করুন|করে|দাও|দিন))?|\s+(?:দাও|দিন|বসাও|বসান|লাগাও|লাগান|রাখো|রাখুন))?$/
+
+/** True only when the user sent a logo (or single image) and asked purely to add/set/update the logo with no other edits. */
+export function isLogoOnlyRequest(message: string, attachments: Attachment[]): boolean {
+  const safe = attachments.filter((a) => isAllowedAttachmentUrl(a.url))
+  if (!safe.length) return false
+  const hasLogo = safe.some((a) => a.kind === 'logo')
+  const hasImage = safe.some((a) => a.kind === 'image')
+  if (hasImage && (hasLogo || safe.length !== 1)) return false
+  const normalized = message
+    .trim()
+    .toLowerCase()
+    .replace(/[.!?।,;:"'`()[\]{}]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!normalized || normalized.length > 80) return false
+  if (LOGO_OTHER_EDIT_RE.test(normalized)) return false
+  return LOGO_ONLY_EN_RE.test(normalized) || LOGO_ONLY_BANGLISH_RE.test(normalized) || LOGO_ONLY_BN_RE.test(normalized)
+}
+
+/** Logo into the theme's logo setting (global settings, else a header/page section's); images into empty image settings of
  *  the new home sections, first come first served. Only root-relative paths or https URLs on this platform are used. */
-export function placeAttachments(doc: StoredThemeDocument, attachments: Attachment[]): StoredThemeDocument {
+export function placeAttachments(doc: StoredThemeDocument, attachments: Attachment[], definition?: ThemeDefinition): StoredThemeDocument {
   const safe = attachments.filter((a) => isAllowedAttachmentUrl(a.url))
   if (!safe.length) return doc
   const out = structuredClone(doc) as StoredThemeDocument
   const logo = safe.find((a) => a.kind === 'logo')
   if (logo) {
-    const settings = out.settings as Record<string, unknown>
-    const key = Object.keys(settings).find((k) => /logo/i.test(k) && !/width|size|height|position/i.test(k))
+    const settings = (out.settings ??= {}) as Record<string, unknown>
+    const key =
+      Object.keys(settings).find((k) => LOGO_KEY_RE.test(k) && !LOGO_SKIP_RE.test(k)) ??
+      definition?.settings.find((f) => LOGO_KEY_RE.test(f.id) && !LOGO_SKIP_RE.test(f.id) && f.type === 'image')?.id ??
+      definition?.settings.find((f) => LOGO_KEY_RE.test(f.id) && !LOGO_SKIP_RE.test(f.id))?.id
     if (key) settings[key] = logo.url
     else {
+      let placed = false
       for (const page of Object.values(out.pages ?? {})) {
         for (const s of page?.sections ?? []) {
-          const sk = Object.keys(s.settings ?? {}).find((k) => /logo/i.test(k) && !/width|size|height|position/i.test(k))
-          if (sk) (s.settings as Record<string, unknown>)[sk] = logo.url
+          const sk = Object.keys(s.settings ?? {}).find((k) => LOGO_KEY_RE.test(k) && !LOGO_SKIP_RE.test(k))
+          if (sk) {
+            ;(s.settings as Record<string, unknown>)[sk] = logo.url
+            placed = true
+          }
+        }
+      }
+      if (!placed && definition) {
+        for (const page of Object.values(out.pages ?? {})) {
+          for (const s of page?.sections ?? []) {
+            if (!/header/i.test(s.type)) continue
+            const defFields = definition.sections[s.type]?.settings ?? []
+            const sk =
+              defFields.find((f) => LOGO_KEY_RE.test(f.id) && !LOGO_SKIP_RE.test(f.id) && f.type === 'image')?.id ??
+              defFields.find((f) => LOGO_KEY_RE.test(f.id) && !LOGO_SKIP_RE.test(f.id))?.id
+            if (sk) {
+              ;(s.settings as Record<string, unknown>)[sk] = logo.url
+              placed = true
+            }
+          }
         }
       }
     }
@@ -406,7 +457,51 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
   // An edit starts from the site as it is: the AI changes only what was asked, in the language the site is written in
   const base = kind === 'edit' && live ? await themeService.get(shopId, live.id, db) : null
   const baseDoc = (base?.draft ?? base?.published ?? null) as StoredThemeDocument | null
-  const current = baseDoc ? currentSite(definition, baseDoc) : undefined
+
+  // Instant logo-only apply: no AI round-trip, undoable via before/after, <1s
+  if (kind === 'edit' && live && baseDoc && isLogoOnlyRequest(message, attachments)) {
+    const safeAttachments = attachments.filter((a) => isAllowedAttachmentUrl(a.url))
+    const logoAttachments: Attachment[] = safeAttachments.some((a) => a.kind === 'logo')
+      ? safeAttachments
+      : [{ url: safeAttachments[0]!.url, kind: 'logo' }]
+    const after = placeAttachments(baseDoc, logoAttachments, definition)
+    if (!sameDoc(after, baseDoc)) {
+      yield { type: 'step', step: 'design', state: 'done' }
+      yield { type: 'step', step: 'apply', state: 'active' }
+      await themeService.saveDraft(shopId, live.id, after, db)
+      await publishPreview(shopId, sc)
+      yield { type: 'step', step: 'apply', state: 'done' }
+
+      const reply =
+        lang === 'bn'
+          ? 'লোগোটি সাইটে যোগ করা হয়েছে। ডানে প্রিভিউ দেখুন।'
+          : 'Logo added to your site. Check the preview on the right.'
+      const turn = await insertTurn({
+        shopId,
+        role: 'assistant',
+        text: reply,
+        status: 'ok',
+        kind: 'edit',
+        themeCopyId: live.id,
+        before: baseDoc as unknown as Record<string, unknown>,
+        after: after as unknown as Record<string, unknown>,
+        userId,
+      })
+      yield { type: 'step', step: 'preview', state: 'active' }
+      const words = reply.split(/(\s+)/)
+      for (let i = 0; i < words.length; i += 6) {
+        if (signal?.aborted) break
+        yield { type: 'delta', text: words.slice(i, i + 6).join('') }
+        await pause(streamDelayMs)
+      }
+      yield { type: 'step', step: 'preview', state: 'done' }
+      yield { type: 'done', turn: view(turn), credits: await credits(shopId), themeCopyId: live.id }
+      return
+    }
+  }
+
+  const rawCurrent = baseDoc ? currentSite(definition, baseDoc) : undefined
+  const current = rawCurrent ? { ...rawCurrent, sections: rawCurrent.sections.slice(0, 12) } : undefined
   const siteLang = kind === 'edit' ? siteLanguage(definition, baseDoc, lang) : lang
   let spec: SiteSpec
   try {
@@ -460,7 +555,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
     const copy = await themeService.get(shopId, copyId, db)
     after = (copy?.draft ?? copy?.published) as StoredThemeDocument
     if (attachments.length) {
-      after = placeAttachments(after, attachments)
+      after = placeAttachments(after, attachments, definition)
       await themeService.saveDraft(shopId, copyId, after, db)
       await themeService.publish(shopId, copyId, db)
     }
@@ -471,7 +566,7 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
     before = (copy?.draft ?? copy?.published ?? null) as StoredThemeDocument | null
     const made = themeDocument(definition, spec, before)
     sections = made.sections
-    after = placeAttachments(keepUntouched(definition, before, made.document), attachments)
+    after = placeAttachments(keepUntouched(definition, before, made.document), attachments, definition)
     await themeService.saveDraft(shopId, copyId, after, db)
     await publishPreview(shopId, sc)
   }

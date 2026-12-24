@@ -109,7 +109,7 @@ describe('chat builder: pure helpers', () => {
     assert.equal(builder.composeBrief(null, ['A bakery in Dhaka']), 'A bakery in Dhaka')
     const many = Array.from({ length: 200 }, (_, i) => `change number ${i} ${'x'.repeat(40)}`)
     const capped = builder.composeBrief('Original', many)
-    assert.ok(capped.length <= 4000)
+    assert.ok(capped.length <= 2000)
     assert.ok(capped.startsWith('Original'))
     assert.ok(capped.includes('change number 199'), 'the latest change is kept')
     assert.ok(!capped.includes('change number 0 '), 'the oldest change goes first')
@@ -135,6 +135,62 @@ describe('chat builder: pure helpers', () => {
     assert.equal(builder.isAllowedAttachmentUrl('https://shop1.aisitebuilder.softochain.com/media/a.webp'), true)
     assert.equal(builder.isAllowedAttachmentUrl('/files/hero.jpg'), true)
     assert.equal((doc as { settings: { logo: string } }).settings.logo, '', 'the input is not mutated')
+  })
+
+  test('isLogoOnlyRequest matches pure logo requests (en/Banglish/bn) and rejects mixed edits', () => {
+    const logo = [{ url: 'https://aisitebuilder.softochain.com/api/files/logo.jpg', kind: 'logo' as const }]
+    const oneImage = [{ url: 'https://aisitebuilder.softochain.com/api/files/logo.jpg', kind: 'image' as const }]
+    for (const msg of [
+      'ei logo add koro',
+      'ei logo ta add koro',
+      'logo add koro',
+      'ei logo boshaw',
+      'ei logo daw',
+      'logo add kore dao',
+      'header e ei logo add koro',
+      'add this logo',
+      'use this logo',
+      'set logo',
+      'please add my logo to the header',
+      'set this as my logo',
+      'এই লোগো দাও',
+      'লোগো বসাও',
+      'এই লোগোটা যোগ করো',
+      'সাইটে লোগো অ্যাড করো',
+    ]) {
+      assert.equal(builder.isLogoOnlyRequest(msg, logo), true, `expected true for: ${msg}`)
+    }
+    assert.equal(builder.isLogoOnlyRequest('ei logo add koro', oneImage), true, 'single image treated as logo')
+    for (const msg of [
+      'ei logo add koro ar header green koro',
+      'add this logo and change color to red',
+      'add this logo with a new tagline',
+      'add pricing section',
+      'make the logo bigger',
+      'change logo size to 200px',
+      'logo add koro, font change koro',
+      'এই লোগো দাও আর রং নীল করো',
+    ]) {
+      assert.equal(builder.isLogoOnlyRequest(msg, logo), false, `expected false for: ${msg}`)
+    }
+    assert.equal(builder.isLogoOnlyRequest('add this logo', []), false)
+    assert.equal(builder.isLogoOnlyRequest('add this logo', [{ url: 'https://evil.example/a.png', kind: 'logo' }]), false)
+    assert.equal(builder.isLogoOnlyRequest('add this logo', [...logo, ...oneImage]), false)
+    assert.equal(
+      builder.isLogoOnlyRequest('add this logo', [
+        { url: 'https://aisitebuilder.softochain.com/a.jpg', kind: 'image' },
+        { url: 'https://aisitebuilder.softochain.com/b.jpg', kind: 'image' },
+      ]),
+      false,
+    )
+  })
+
+  test('placeAttachments finds logo from ThemeDefinition when omitted from doc.settings', () => {
+    const doc = { settings: {}, pages: { home: { sections: [] } } } as never
+    const out = builder.placeAttachments(doc, [{ url: 'https://aisitebuilder.softochain.com/files/logo.webp', kind: 'logo' }], THEME) as unknown as {
+      settings: Record<string, unknown>
+    }
+    assert.equal(out.settings.logo, 'https://aisitebuilder.softochain.com/files/logo.webp')
   })
 
   test('replyFor answers in the customer language and names the sections', () => {
@@ -320,6 +376,40 @@ describe('chat builder: conversation', () => {
     if (logoKey) assert.equal(settings[logoKey], logoUrl)
     const s = await builder.state(v.shop_id)
     assert.deepEqual(s.turns[0]!.attachments, [logoUrl])
+  })
+
+  test('pure logo edit applies directly without calling AI, publishes preview, and supports undo', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    const live = await themeService.getLive(v.shop_id, db)
+    const beforeLogo = (await themeService.get(v.shop_id, live!.id, db))!.published!.settings.logo ?? ''
+    const callsBefore = calls
+    const logoUrl = 'https://aisitebuilder.softochain.com/api/files/my-logo.jpg'
+    const events = await run(v.shop_id, 'ei logo add koro', [{ url: logoUrl, kind: 'logo' }])
+    assert.equal(calls, callsBefore, 'AI must not be called for a logo-only request')
+    const last = events.at(-1) as { type: string; turn: { kind: string; text: string; canRestore: boolean } }
+    assert.equal(last.type, 'done')
+    assert.equal(last.turn.kind, 'edit')
+    assert.equal(last.turn.canRestore, true)
+    assert.match(last.turn.text, /Logo added to your site/)
+    assert.equal((await themeService.get(v.shop_id, live!.id, db))!.published!.settings.logo, logoUrl)
+
+    const undone = await builder.undo(v.shop_id, null)
+    assert.ok(undone)
+    assert.equal((await themeService.get(v.shop_id, live!.id, db))!.draft!.settings.logo ?? '', beforeLogo)
+  })
+
+  test('edit caps current.sections sent to AI at 12', async () => {
+    const v = await preview()
+    await run(v.shop_id, 'A sari shop')
+    const live = await themeService.getLive(v.shop_id, db)
+    const copy = await themeService.get(v.shop_id, live!.id, db)
+    const doc = structuredClone(copy!.draft ?? copy!.published!) as { pages: { home: { sections: unknown[] } } }
+    const section = doc.pages.home.sections.find((s) => (s as { type: string }).type === 'lib-faq')!
+    doc.pages.home.sections = Array.from({ length: 15 }, (_, i) => ({ ...(section as object), id: `s-extra-${i}` }))
+    await themeService.saveDraft(v.shop_id, live!.id, doc as never, db)
+    const events = await run(v.shop_id, 'make the header blue')
+    assert.equal(events.at(-1)!.type, 'done', 'AI schema validation must pass with >12 sections in DB')
   })
 
   test('a shop SoftoChain does not manage gets managed:false and an unavailable error', async () => {

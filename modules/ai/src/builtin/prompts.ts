@@ -98,7 +98,7 @@ const MAX_TOKENS = {
   'page.content': 8192,
   'theme.section': 4096,
   // A whole home page, an About page, up to 6 products and the SEO listing in one answer
-  'site.build': 12288,
+  'site.build': 16384,
 } as const
 
 const sectionSettingValues = z

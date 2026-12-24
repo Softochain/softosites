@@ -161,6 +161,78 @@ describe('round-robin and per-key counters', () => {
     assert.match(calls[0]!.url, /models\/gemini-test:generateContent$/)
     assert.deepEqual((calls[0]!.body.generationConfig as Record<string, unknown>).responseMimeType, 'application/json')
   })
+
+  test('gemini returns finishReason, sets thinkingConfig by model in json mode only, and retries without thinkingConfig on HTTP 400', async () => {
+    const { gemini, groq } = await import('../src/platform/clients')
+    const seen: Record<string, unknown>[] = []
+    const okGemini = (finishReason = 'STOP') =>
+      new Response(
+        JSON.stringify({
+          candidates: [{ content: { parts: [{ text: '{"ok":true}' }] }, finishReason }],
+          usageMetadata: { promptTokenCount: 10, candidatesTokenCount: 5 },
+          modelVersion: 'gemini-3-flash-preview',
+        }),
+        { status: 200 },
+      )
+    const mockFetch = async (_url: string, init: RequestInit) => {
+      seen.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      return okGemini('MAX_TOKENS')
+    }
+
+    // gemini-3-* in json mode
+    const r3 = await gemini(mockFetch, 'k', 'gemini-3-flash-preview', { system: 's', text: 't', maxTokens: 16384, json: true })
+    assert.equal(r3.finishReason, 'MAX_TOKENS')
+    assert.deepEqual((seen.at(-1)!.generationConfig as Record<string, unknown>).thinkingConfig, { thinkingLevel: 'minimal' })
+    assert.equal((seen.at(-1)!.generationConfig as Record<string, unknown>).maxOutputTokens, 16384)
+
+    // gemini-2.5-* in json mode
+    await gemini(mockFetch, 'k', 'gemini-2.5-flash', { system: 's', text: 't', maxTokens: 4096, json: true })
+    assert.deepEqual((seen.at(-1)!.generationConfig as Record<string, unknown>).thinkingConfig, { thinkingBudget: 0 })
+
+    // json: false -> no thinkingConfig
+    await gemini(mockFetch, 'k', 'gemini-3-flash-preview', { system: 's', text: 't', maxTokens: 4096, json: false })
+    assert.equal((seen.at(-1)!.generationConfig as Record<string, unknown>).thinkingConfig, undefined)
+
+    // HTTP 400 mentioning thinking -> retries once without thinkingConfig
+    const retryBodies: Record<string, unknown>[] = []
+    const rRetry = await gemini(
+      async (_url, init) => {
+        retryBodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+        if (retryBodies.length === 1) {
+          return new Response(JSON.stringify({ error: { message: 'thinkingConfig is not supported by this model' } }), { status: 400 })
+        }
+        return okGemini('STOP')
+      },
+      'k',
+      'gemini-3-flash-preview',
+      { system: 's', text: 't', maxTokens: 16384, json: true },
+    )
+    assert.equal(retryBodies.length, 2)
+    assert.ok((retryBodies[0]!.generationConfig as Record<string, unknown>).thinkingConfig)
+    assert.equal((retryBodies[1]!.generationConfig as Record<string, unknown>).thinkingConfig, undefined)
+    assert.equal(rRetry.finishReason, 'STOP')
+
+    // groq returns finishReason and caps max_tokens at 8192
+    let groqBody: Record<string, unknown> = {}
+    const rg = await groq(
+      async (_url, init) => {
+        groqBody = JSON.parse(String(init.body)) as Record<string, unknown>
+        return new Response(
+          JSON.stringify({
+            choices: [{ message: { content: '{"ok":true}' }, finish_reason: 'length' }],
+            usage: { prompt_tokens: 12, completion_tokens: 8 },
+            model: 'llama-3.3-70b-versatile',
+          }),
+          { status: 200 },
+        )
+      },
+      'k',
+      'llama-3.3-70b-versatile',
+      { system: 's', text: 't', maxTokens: 16384, json: true },
+    )
+    assert.equal(rg.finishReason, 'length')
+    assert.equal(groqBody.max_tokens, 8192)
+  })
 })
 
 describe('cool-down, circuit breaker and failover', () => {
