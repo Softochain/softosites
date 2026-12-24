@@ -44,6 +44,15 @@ final class ServiceAdminTest extends SitesTestCase
         self::assertSame('preview', $this->project($p['id'])['status']);
     }
 
+    public function testAdminCanSuspendAnUnpublishedSite(): void
+    {
+        $p = $this->create();
+        $this->db->execute("UPDATE sites_project SET status = 'unpublished', order_id = 42 WHERE id = :id", ['id' => $p['id']]);
+        $this->service->adminSuspend($p['id']);
+        self::assertSame('suspended', $this->project($p['id'])['status']);
+        self::assertSame('suspended', $this->shopnex->shops['shp_1']['status']);
+    }
+
     public function testAdminSuspendFailsLoudlyWhenShopNexIsDownAndChangesNothing(): void
     {
         $p = $this->create();

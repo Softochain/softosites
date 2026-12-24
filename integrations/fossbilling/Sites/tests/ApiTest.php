@@ -59,6 +59,30 @@ final class ApiTest extends SitesTestCase
         self::assertTrue($api->delete_preview(['id' => $created['id']])['ok']);
     }
 
+    public function testClientLifecycleMethodsThroughApiLayer(): void
+    {
+        $api = $this->client(7);
+        $created = $api->create_preview(['kind' => 'store', 'prompt' => 'Online saree shop', 'name' => 'Lifecycle Shop']);
+        $id = $created['id'];
+        $orderId = $this->insertOrder(7, $this->insertPlanProduct('business'), ['sites_project_id' => $id]);
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = :o WHERE id = :id", ['o' => $orderId, 'id' => $id]);
+
+        $attached = $api->domain_attach(['id' => $id, 'domain' => 'lifecycle.example.com']);
+        self::assertSame('lifecycle.example.com', $attached['domain']);
+
+        $unpublished = $api->unpublish(['id' => $id]);
+        self::assertSame('unpublished', $unpublished['status']);
+
+        self::assertTrue($api->domain_detach(['id' => $id])['ok']);
+        self::assertNull($api->get(['id' => $id])['domain']);
+
+        $published = $api->publish(['id' => $id]);
+        self::assertSame('live', $published['status']);
+
+        self::assertTrue($api->delete_site(['id' => $id])['ok']);
+        self::assertSame([], $api->get_list()['list']);
+    }
+
     /** @return iterable<string, array{0: mixed}> */
     public static function badIds(): iterable
     {
@@ -79,7 +103,7 @@ final class ApiTest extends SitesTestCase
     public function testBlockedClientGetsFlagOffErrorOnEveryMethod(): void
     {
         $api = $this->client(8);
-        foreach (['get_list', 'plans', 'create_preview', 'domain_check', 'claim'] as $method) {
+        foreach (['get_list', 'plans', 'create_preview', 'domain_check', 'domain_detach', 'unpublish', 'publish', 'delete_site', 'claim'] as $method) {
             try {
                 $api->$method(['kind' => 'store', 'prompt' => 'abc def', 'domain' => 'example.com', 'claim_token' => str_repeat('a', 48)]);
                 self::fail($method . ' should have been blocked');

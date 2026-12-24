@@ -120,9 +120,9 @@ abstract class SitesTestCase extends TestCase
         $this->db = new PdoDb();
         foreach ([
             'CREATE TABLE client (id INTEGER PRIMARY KEY, email TEXT, first_name TEXT, last_name TEXT)',
-            'CREATE TABLE client_order (id INTEGER PRIMARY KEY, client_id INTEGER, product_id INTEGER, config TEXT, status TEXT)',
+            'CREATE TABLE client_order (id INTEGER PRIMARY KEY AUTOINCREMENT, client_id INTEGER, product_id INTEGER, config TEXT, status TEXT)',
             'CREATE TABLE product_category (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT)',
-            'CREATE TABLE product_payment (id INTEGER PRIMARY KEY, type TEXT, once_price REAL, a_price REAL, a_enabled INTEGER)',
+            'CREATE TABLE product_payment (id INTEGER PRIMARY KEY, type TEXT, once_price REAL, m_price REAL, m_enabled INTEGER, q_price REAL, q_enabled INTEGER, a_price REAL, a_enabled INTEGER)',
             'CREATE TABLE product (id INTEGER PRIMARY KEY AUTOINCREMENT, title TEXT, type TEXT, status TEXT, config TEXT, product_payment_id INTEGER)',
             'CREATE TABLE currency (id INTEGER PRIMARY KEY, code TEXT, is_default INTEGER)',
         ] as $sql) {

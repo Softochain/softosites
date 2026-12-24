@@ -94,6 +94,10 @@ final class ServiceClientTest extends SitesTestCase
             fn () => $this->service->usage(7, 1),
             fn () => $this->service->rename(7, 1, 'x'),
             fn () => $this->service->deletePreview(7, 1),
+            fn () => $this->service->unpublishSite(7, 1),
+            fn () => $this->service->publishSite(7, 1),
+            fn () => $this->service->deleteSite(7, 1),
+            fn () => $this->service->domainDetach(7, 1),
             fn () => $this->service->claim(7, str_repeat('a', 48)),
         ] as $call) {
             $this->expectCode(7101, $call);
@@ -121,6 +125,10 @@ final class ServiceClientTest extends SitesTestCase
             fn () => $this->service->usage(8, $id),
             fn () => $this->service->rename(8, $id, 'hijacked'),
             fn () => $this->service->deletePreview(8, $id),
+            fn () => $this->service->unpublishSite(8, $id),
+            fn () => $this->service->publishSite(8, $id),
+            fn () => $this->service->deleteSite(8, $id),
+            fn () => $this->service->domainDetach(8, $id),
         ] as $call) {
             $this->expectCode(7102, $call);
         }
@@ -291,6 +299,124 @@ final class ServiceClientTest extends SitesTestCase
         $this->expectCode(7106, fn () => $this->service->deletePreview(7, $p['id']));
     }
 
+    public function testUnpublishAndPublishSiteLifecycleAndSafetyGuards(): void
+    {
+        $p = $this->create();
+        $id = (int) $p['id'];
+        // Preview cannot be unpublished or published directly
+        $this->expectCode(7106, fn () => $this->service->unpublishSite(7, $id));
+        $this->expectCode(7106, fn () => $this->service->publishSite(7, $id));
+
+        $orderId = $this->insertOrder(7, $this->insertPlanProduct('business'), ['sites_project_id' => $id]);
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = :o WHERE id = :id", ['o' => $orderId, 'id' => $id]);
+        $shopId = (string) $this->project($id)['shopnex_shop_id'];
+
+        $unpub = $this->service->unpublishSite(7, $id);
+        self::assertSame('unpublished', $unpub['status']);
+        self::assertSame('suspended', $this->shopnex->shops[$shopId]['status']);
+        // Unpublished counts toward active limit and appears in admin filter
+        self::assertSame(1, $this->service->adminList(['status' => 'unpublished'])['total']);
+        // Cannot unpublish twice
+        $this->expectCode(7106, fn () => $this->service->unpublishSite(7, $id));
+
+        // Inactive client_order blocks publish
+        $this->db->execute("UPDATE client_order SET status = 'suspended' WHERE id = :o", ['o' => $orderId]);
+        $this->expectCode(7106, fn () => $this->service->publishSite(7, $id));
+        self::assertSame('unpublished', $this->project($id)['status']);
+
+        // Active client_order allows publish
+        $this->db->execute("UPDATE client_order SET status = 'active' WHERE id = :o", ['o' => $orderId]);
+        $pub = $this->service->publishSite(7, $id);
+        self::assertSame('live', $pub['status']);
+        self::assertSame('active', $this->shopnex->shops[$shopId]['status']);
+
+        // Billing suspend overwrites unpublished -> suspended, and client publish MUST NOT bypass it
+        $this->service->unpublishSite(7, $id);
+        $this->fireOrderEvent('onAfterAdminOrderSuspend', $orderId);
+        self::assertSame('suspended', $this->project($id)['status']);
+        $this->expectCode(7106, fn () => $this->service->publishSite(7, $id));
+    }
+
+    public function testUnpublishFailureDoesNotChangeLocalStatus(): void
+    {
+        $p = $this->create();
+        $id = (int) $p['id'];
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 55 WHERE id = :id", ['id' => $id]);
+        $this->shopnex->mode = 'down';
+        $this->expectCode(7103, fn () => $this->service->unpublishSite(7, $id));
+        self::assertSame('live', $this->project($id)['status']);
+    }
+
+    public function testDeleteSiteHandlesPreviewLiveUnpublishedAndSuspendedAndIgnores404(): void
+    {
+        // Preview delegates to deletePreview
+        $preview = $this->create();
+        self::assertTrue($this->service->deleteSite(7, (int) $preview['id'])['ok']);
+        self::assertSame('deleted', $this->project((int) $preview['id'])['status']);
+        self::assertSame([], $this->shopnex->shops);
+
+        // Live site calls terminate
+        $live = $this->create();
+        $liveId = (int) $live['id'];
+        $liveShop = (string) $this->project($liveId)['shopnex_shop_id'];
+        $this->db->execute("UPDATE sites_project SET status = 'live', order_id = 101 WHERE id = :id", ['id' => $liveId]);
+        self::assertTrue($this->service->deleteSite(7, $liveId)['ok']);
+        self::assertSame('deleted', $this->project($liveId)['status']);
+        self::assertSame('deleted', $this->shopnex->shops[$liveShop]['status']);
+
+        // Unpublished site calls terminate; ownership enforced
+        $unpub = $this->create();
+        $unpubId = (int) $unpub['id'];
+        $unpubShop = (string) $this->project($unpubId)['shopnex_shop_id'];
+        $this->db->execute("UPDATE sites_project SET status = 'unpublished', order_id = 102 WHERE id = :id", ['id' => $unpubId]);
+        $this->expectCode(7102, fn () => $this->service->deleteSite(8, $unpubId));
+        self::assertTrue($this->service->deleteSite(7, $unpubId)['ok']);
+        self::assertSame('deleted', $this->project($unpubId)['status']);
+        self::assertSame('deleted', $this->shopnex->shops[$unpubShop]['status']);
+
+        // Suspended site with missing ShopNex shop (404) still marks deleted
+        $susp = $this->create();
+        $suspId = (int) $susp['id'];
+        $suspShop = (string) $this->project($suspId)['shopnex_shop_id'];
+        $this->db->execute("UPDATE sites_project SET status = 'suspended', order_id = 103 WHERE id = :id", ['id' => $suspId]);
+        unset($this->shopnex->shops[$suspShop]);
+        self::assertTrue($this->service->deleteSite(7, $suspId)['ok']);
+        self::assertSame('deleted', $this->project($suspId)['status']);
+    }
+
+    public function testDomainAttachAndDetachOnLiveAndUnpublishedSites(): void
+    {
+        $p = $this->create();
+        $id = (int) $p['id'];
+        $this->expectCode(7106, fn () => $this->service->domainDetach(7, $id));
+
+        $this->db->execute("UPDATE sites_project SET status = 'unpublished', order_id = 88 WHERE id = :id", ['id' => $id]);
+        $shopId = (string) $this->project($id)['shopnex_shop_id'];
+        // Detaching when no domain is attached is a no-op
+        self::assertTrue($this->service->domainDetach(7, $id)['ok']);
+
+        // Attach works on unpublished site
+        $res = $this->service->domainAttach(7, $id, 'unpub.example.com');
+        self::assertSame('unpub.example.com', $res['domain']);
+        self::assertSame('unpub.example.com', $this->project($id)['domain']);
+
+        // Detach removes domain remotely and clears DB
+        self::assertTrue($this->service->domainDetach(7, $id)['ok']);
+        self::assertNull($this->project($id)['domain']);
+        self::assertSame('none', $this->project($id)['domain_status']);
+        self::assertSame([], $this->shopnex->shops[$shopId]['domains']);
+    }
+
+    public function testActiveLimitIncludesUnpublishedSites(): void
+    {
+        for ($i = 0; $i < 9; ++$i) {
+            $this->create();
+        }
+        $p = $this->create();
+        $this->db->execute("UPDATE sites_project SET status = 'unpublished', order_id = 99 WHERE id = :id", ['id' => $p['id']]);
+        $this->expectCode(7104, fn () => $this->create());
+    }
+
     public function testDomainAttachNeedsALiveSiteAndValidDomain(): void
     {
         $p = $this->create();
@@ -367,9 +493,41 @@ final class ServiceClientTest extends SitesTestCase
 
         self::assertSame(['business', 'store'], array_column($list, 'key'));
         self::assertSame(3990.0, $list[0]['price']);
+        self::assertSame(['1Y' => 3990.0], $list[0]['prices']);
         self::assertSame('BDT', $list[0]['currency']);
         self::assertSame('1Y', $list[0]['period']);
         self::assertSame(['One', 'Two'], $list[0]['features']);
+    }
+
+    public function testPlansReturnMultiPeriodPricesWhenEnabled(): void
+    {
+        $this->db->execute(
+            "INSERT INTO product_payment (type, m_price, m_enabled, q_price, q_enabled, a_price, a_enabled)
+             VALUES ('recurrent', 499.0, 1, 1399.0, 1, 4990.0, 1)"
+        );
+        $pay = $this->db->lastInsertId();
+        $this->db->execute(
+            "INSERT INTO product (title, type, status, config, product_payment_id)
+             VALUES ('Plan business', 'custom', 'enabled', :c, :pp)",
+            ['c' => json_encode(['sites_plan' => 'business', 'sites_features' => ['One']]), 'pp' => $pay]
+        );
+
+        $this->db->execute(
+            "INSERT INTO product_payment (type, m_price, m_enabled, q_price, q_enabled, a_price, a_enabled)
+             VALUES ('recurrent', 999.0, 1, 2500.0, 0, 0.0, 1)"
+        );
+        $pay2 = $this->db->lastInsertId();
+        $this->db->execute(
+            "INSERT INTO product (title, type, status, config, product_payment_id)
+             VALUES ('Plan store', 'custom', 'enabled', :c, :pp)",
+            ['c' => json_encode(['sites_plan' => 'store', 'sites_features' => ['Two']]), 'pp' => $pay2]
+        );
+
+        $list = $this->service->plans()['list'];
+        self::assertSame(['1M' => 499.0, '3M' => 1399.0, '1Y' => 4990.0], $list[0]['prices']);
+        self::assertSame(4990.0, $list[0]['price']);
+        self::assertSame('1Y', $list[0]['period']);
+        self::assertSame(['1M' => 999.0], $list[1]['prices']);
     }
 
     public function testClaimGuestPreviewAfterLogin(): void

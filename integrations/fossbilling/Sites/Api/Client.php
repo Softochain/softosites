@@ -134,6 +134,30 @@ class Client extends \FOSSBilling\Api\AbstractApi
     }
 
     /** @param array<string, mixed> $data */
+    public function domain_detach(array $data = []): array
+    {
+        return $this->sites()->domainDetach($this->requireClientId(), $this->intParam($data, 'id'));
+    }
+
+    /** @param array<string, mixed> $data */
+    public function unpublish(array $data = []): array
+    {
+        return $this->sites()->unpublishSite($this->requireClientId(), $this->intParam($data, 'id'));
+    }
+
+    /** @param array<string, mixed> $data */
+    public function publish(array $data = []): array
+    {
+        return $this->sites()->publishSite($this->requireClientId(), $this->intParam($data, 'id'));
+    }
+
+    /** @param array<string, mixed> $data */
+    public function delete_site(array $data = []): array
+    {
+        return $this->sites()->deleteSite($this->requireClientId(), $this->intParam($data, 'id'));
+    }
+
+    /** @param array<string, mixed> $data */
     public function delete_preview(array $data = []): array
     {
         return $this->sites()->deletePreview($this->requireClientId(), $this->intParam($data, 'id'));

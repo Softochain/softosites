@@ -665,7 +665,7 @@ class Service implements InjectionAwareInterface
         $input = $this->validateCreateInput($data, false);
 
         $active = (int) $this->db()->fetchOne(
-            "SELECT COUNT(*) FROM sites_project WHERE client_id = :cid AND status IN ('preview', 'activating', 'live', 'suspended')",
+            "SELECT COUNT(*) FROM sites_project WHERE client_id = :cid AND status IN ('preview', 'activating', 'live', 'unpublished', 'suspended')",
             ['cid' => $clientId]
         );
         if ($active >= self::MAX_PREVIEWS_PER_CLIENT) {
@@ -903,7 +903,7 @@ class Service implements InjectionAwareInterface
         $this->requireEnabledForClient($clientId);
         $row = $this->requireOwnedRow($clientId, $id);
         $domain = $this->validateDomain($domain);
-        if ($this->effectiveStatus($row) !== 'live' || (string) ($row['shopnex_shop_id'] ?? '') === '') {
+        if (!in_array($this->effectiveStatus($row), ['live', 'unpublished'], true) || (string) ($row['shopnex_shop_id'] ?? '') === '') {
             throw new InformationException('Go live with a plan before connecting a domain.', null, self::ERR_STATE);
         }
         $taken = $this->db()->fetchOne(
@@ -1060,6 +1060,124 @@ class Service implements InjectionAwareInterface
     }
 
     /** @return array{ok: bool} */
+    public function domainDetach(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $status = $this->effectiveStatus($row);
+        if (!in_array($status, ['live', 'unpublished'], true)) {
+            throw new InformationException('This site cannot disconnect a domain right now.', null, self::ERR_STATE);
+        }
+
+        $domain = (string) ($row['domain'] ?? '');
+        if ($domain === '') {
+            return ['ok' => true];
+        }
+
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId !== '') {
+            try {
+                $this->shopnex()->removeDomain($shopId, $domain, 'domain-rm-' . $id . '-' . bin2hex(random_bytes(4)));
+            } catch (ShopnexException $e) {
+                if ($e->getHttpStatus() !== 404) {
+                    throw $this->customerError($e);
+                }
+            }
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET domain = NULL, domain_status = 'none', updated_at = :now WHERE id = :id AND client_id = :cid",
+            ['now' => $this->utc(), 'id' => $id, 'cid' => $clientId]
+        );
+
+        return ['ok' => true];
+    }
+
+    /** @return array<string, mixed> */
+    public function unpublishSite(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($this->effectiveStatus($row) !== 'live' || $shopId === '') {
+            throw new InformationException('Only a live site can be unpublished.', null, self::ERR_STATE);
+        }
+
+        try {
+            $this->shopnex()->suspend($shopId, 'unpublish-' . $id . '-' . bin2hex(random_bytes(4)));
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET status = 'unpublished', updated_at = :now WHERE id = :id AND client_id = :cid",
+            ['now' => $this->utc(), 'id' => $id, 'cid' => $clientId]
+        );
+
+        return $this->toApi($this->requireOwnedRow($clientId, $id));
+    }
+
+    /** @return array<string, mixed> */
+    public function publishSite(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ((string) $row['status'] !== 'unpublished' || $shopId === '') {
+            throw new InformationException('Only an unpublished site can be published.', null, self::ERR_STATE);
+        }
+
+        $orderId = (int) ($row['order_id'] ?? 0);
+        if ($orderId > 0) {
+            $orderStatus = $this->db()->fetchOne('SELECT status FROM client_order WHERE id = :oid', ['oid' => $orderId]);
+            if ($orderStatus !== null && (string) $orderStatus !== 'active') {
+                throw new InformationException('Your subscription is not active. Please check your invoices.', null, self::ERR_STATE);
+            }
+        }
+
+        try {
+            $this->shopnex()->unsuspend($shopId, 'publish-' . $id . '-' . bin2hex(random_bytes(4)));
+        } catch (ShopnexException $e) {
+            throw $this->customerError($e);
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET status = 'live', updated_at = :now WHERE id = :id AND client_id = :cid",
+            ['now' => $this->utc(), 'id' => $id, 'cid' => $clientId]
+        );
+
+        return $this->toApi($this->requireOwnedRow($clientId, $id));
+    }
+
+    /** @return array{ok: bool} */
+    public function deleteSite(int $clientId, int $id): array
+    {
+        $this->requireEnabledForClient($clientId);
+        $row = $this->requireOwnedRow($clientId, $id);
+        $status = $this->effectiveStatus($row);
+        if (in_array($status, ['preview', 'expired'], true) && (int) ($row['order_id'] ?? 0) === 0) {
+            return $this->deletePreview($clientId, $id);
+        }
+        if (!in_array($status, ['live', 'unpublished', 'suspended'], true)) {
+            throw new InformationException('This site cannot be deleted right now.', null, self::ERR_STATE);
+        }
+
+        $shopId = (string) ($row['shopnex_shop_id'] ?? '');
+        if ($shopId !== '') {
+            try {
+                $this->shopnex()->terminate($shopId, 'terminate-' . $id . '-' . bin2hex(random_bytes(4)));
+            } catch (ShopnexException $e) {
+                if ($e->getHttpStatus() !== 404) {
+                    throw $this->customerError($e);
+                }
+            }
+        }
+        $this->db()->execute(
+            "UPDATE sites_project SET status = 'deleted', updated_at = :now WHERE id = :id AND client_id = :cid",
+            ['now' => $this->utc(), 'id' => $id, 'cid' => $clientId]
+        );
+
+        return ['ok' => true];
+    }
+
+    /** @return array{ok: bool} */
     public function deletePreview(int $clientId, int $id): array
     {
         $this->requireEnabledForClient($clientId);
@@ -1095,7 +1213,8 @@ class Service implements InjectionAwareInterface
     public function plans(): array
     {
         $rows = $this->db()->fetchAll(
-            "SELECT p.id, p.title, p.config, p.status, pp.type AS pay_type, pp.once_price, pp.a_price, pp.a_enabled
+            "SELECT p.id, p.title, p.config, p.status, pp.type AS pay_type, pp.once_price,
+                    pp.m_enabled, pp.m_price, pp.q_enabled, pp.q_price, pp.a_price, pp.a_enabled
              FROM product p LEFT JOIN product_payment pp ON pp.id = p.product_payment_id
              WHERE p.type = 'custom' AND p.status = 'enabled' ORDER BY p.id ASC"
         );
@@ -1112,6 +1231,16 @@ class Service implements InjectionAwareInterface
             if ($price <= 0 && (string) ($r['pay_type'] ?? '') === 'once') {
                 $price = (float) ($r['once_price'] ?? 0);
             }
+            $prices = [];
+            if (!empty($r['m_enabled']) && (float) ($r['m_price'] ?? 0) > 0) {
+                $prices['1M'] = (float) $r['m_price'];
+            }
+            if (!empty($r['q_enabled']) && (float) ($r['q_price'] ?? 0) > 0) {
+                $prices['3M'] = (float) $r['q_price'];
+            }
+            if (!empty($r['a_enabled']) && (float) ($r['a_price'] ?? 0) > 0) {
+                $prices['1Y'] = (float) $r['a_price'];
+            }
             $features = [];
             foreach ((array) ($cfg['sites_features'] ?? []) as $f) {
                 if (is_string($f) && $f !== '') {
@@ -1124,6 +1253,7 @@ class Service implements InjectionAwareInterface
                 'name' => (string) $r['title'],
                 'description' => (string) ($cfg['sites_description'] ?? ''),
                 'price' => $price,
+                'prices' => $prices,
                 'currency' => $currency,
                 'period' => '1Y',
                 'features' => $features,
@@ -1149,7 +1279,7 @@ class Service implements InjectionAwareInterface
         $params = [];
         $status = (string) ($data['status'] ?? '');
         if ($status !== '') {
-            if (!in_array($status, ['preview', 'activating', 'live', 'suspended', 'expired', 'deleted'], true)) {
+            if (!in_array($status, ['preview', 'activating', 'live', 'unpublished', 'suspended', 'expired', 'deleted'], true)) {
                 throw new InformationException('Unknown status filter.', null, self::ERR_VALIDATION);
             }
             $where[] = 'status = :status';
@@ -1238,8 +1368,8 @@ class Service implements InjectionAwareInterface
     public function adminSuspend(int $id): array
     {
         $row = $this->requireRow($id);
-        if (!in_array((string) $row['status'], ['live', 'preview'], true)) {
-            throw new InformationException('Only a live or preview site can be suspended.', null, self::ERR_STATE);
+        if (!in_array((string) $row['status'], ['live', 'unpublished', 'preview'], true)) {
+            throw new InformationException('Only a live, unpublished or preview site can be suspended.', null, self::ERR_STATE);
         }
         $this->callShopnexNow($row, 'suspend');
         $this->setStatus($id, 'suspended');

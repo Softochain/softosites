@@ -243,6 +243,15 @@ final class ShopnexSim
             if ($method === 'GET' && $action === 'domains') {
                 return $this->json(200, ['domain' => rawurldecode($m[3] ?? ''), 'status' => 'verified', 'records' => []]);
             }
+            if ($method === 'DELETE' && $action === 'domains') {
+                $target = rawurldecode($m[3] ?? '');
+                $shop['domains'] = array_values(array_filter(
+                    $shop['domains'],
+                    static fn (array $d): bool => ($d['domain'] ?? '') !== $target
+                ));
+
+                return $this->json(200, ['ok' => true]);
+            }
         }
 
         return $this->json(404, ['error' => ['code' => 'not_found', 'message' => 'no route']]);
