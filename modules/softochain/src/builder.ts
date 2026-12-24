@@ -118,7 +118,8 @@ export function standing(shop: Shop, sc: SoftochainShop, storefrontUrl: string |
     previewEndsAt: preview && ends ? ends.toISOString() : null,
     daysLeft: left,
     expiringSoon: status === 'trial' && left !== null && left <= 2,
-    checkoutUrl: `${billingUrl()}/order${sc.projectNo != null ? `?sites_project_id=${sc.projectNo}` : ''}`,
+    // the billing SPA's go-live page adds the plan to the cart with sites_project_id (docs/softochain/contracts/sites-client-api.md)
+    checkoutUrl: sc.projectNo != null ? `${billingUrl()}/client/sites/${sc.projectNo}/go-live` : billingUrl(),
   }
 }
 

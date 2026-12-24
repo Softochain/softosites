@@ -211,7 +211,7 @@ describe('chat builder: conversation', () => {
     assert.equal(s.site.status, 'trial')
     assert.equal(s.site.published, false)
     assert.ok(s.site.daysLeft !== null && s.site.daysLeft >= 1, 'days left shown')
-    assert.match(s.site.checkoutUrl, /\/order\?sites_project_id=\d+$/)
+    assert.match(s.site.checkoutUrl, /\/client\/sites\/\d+\/go-live$/)
     const pub = await builder.publish(v.shop_id)
     assert.equal(pub.published, false)
     assert.equal((pub as { reason: string }).reason, 'subscription_required')

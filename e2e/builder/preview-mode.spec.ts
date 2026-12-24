@@ -31,7 +31,7 @@ test('preview: banner, days left, share link, no admin link, Publish asks for a 
   await page.getByRole('button', { name: 'Publish' }).click()
   const sheet = page.locator('[data-name="plan-sheet"]')
   await expect(sheet).toBeVisible()
-  await expect(sheet.getByTestId('plan-checkout')).toHaveAttribute('href', /checkout\?sites_project_id=10088/)
+  await expect(sheet.getByTestId('plan-checkout')).toHaveAttribute('href', /client\/sites\/10088\/go-live/)
   await page.screenshot({ path: shot('02-plan-choice', info.project.name) })
 })
 

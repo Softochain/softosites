@@ -29,15 +29,21 @@ export const getAnalyticsConfig = publicFn({ method: 'GET' }).handler(() => {
 export const getAdminContext = publicFn({ method: 'GET' }).handler(async () => {
   const setupComplete = await isSetupComplete()
   const openSignup = isOpenSignup
-  if (!setupComplete) return { setupComplete, openSignup, session: null, tenant: null }
+  if (!setupComplete) return { setupComplete, openSignup, session: null, tenant: null, unpaid: false }
   const session = await auth.api.getSession({ headers: getRequest().headers })
-  if (!session) return { setupComplete, openSignup, session: null, tenant: null }
+  if (!session) return { setupComplete, openSignup, session: null, tenant: null, unpaid: false }
   const tenant = await resolveAdminShop({
     userId: session.user.id,
     activeShopId: session.session.activeOrganizationId,
     superAdmin: isSuperAdmin(session.user),
   })
-  return { setupComplete, openSignup, session, tenant }
+  // Unpaid preview: the customer is kept in the chat builder (the /admin layout redirects). Super admins are never held.
+  let unpaid = false
+  if (tenant && !isSuperAdmin(session.user)) {
+    const { serverClient } = await import('./orpc.server')
+    unpaid = await serverClient.admin.features.get().then((f) => f.unpaid, () => false)
+  }
+  return { setupComplete, openSignup, session, tenant, unpaid }
 })
 
 export const getSetupStatus = publicFn({ method: 'GET' }).handler(async () => isSetupComplete())

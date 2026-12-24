@@ -92,7 +92,7 @@ const builder = {
       previewEndsAt: state.paid ? null : '2026-12-31T04:00:00Z',
       daysLeft: state.paid ? null : state.daysLeft,
       expiringSoon: !state.paid && state.daysLeft <= 2,
-      checkoutUrl: `${ORIGIN}/checkout?sites_project_id=10088`,
+      checkoutUrl: `${ORIGIN}/client/sites/10088/go-live`,
     },
     turns: state.turns.map(pub),
   })),
@@ -165,7 +165,7 @@ const builder = {
     return { turn: pub(step) }
   }),
   publish: os.handler(() => {
-    if (!state.paid) return { published: false, reason: 'subscription_required', storefrontUrl: `${ORIGIN}/sf`, checkoutUrl: `${ORIGIN}/checkout?sites_project_id=10088` }
+    if (!state.paid) return { published: false, reason: 'subscription_required', storefrontUrl: `${ORIGIN}/sf`, checkoutUrl: `${ORIGIN}/client/sites/10088/go-live` }
     state.published = state.draft
     return { published: true, storefrontUrl: `${ORIGIN}/sf` }
   }),
