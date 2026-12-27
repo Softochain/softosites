@@ -445,9 +445,9 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   const history = versions(state.messages)
 
   return (
-    <div data-name="ai-builder" className="flex h-dvh min-h-0 flex-col bg-background">
+    <div data-name="ai-builder" className="flex h-dvh min-h-0 w-full flex-col overflow-x-clip bg-background">
       {/* Top bar */}
-      <header data-name="builder-bar" className="flex shrink-0 items-center gap-2 border-b px-3 py-2">
+      <header data-name="builder-bar" className="flex w-full min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2">
         <Button
           size="sm"
           variant="outline"
@@ -458,21 +458,21 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           aria-label="Back to Dashboard"
         >
           <ArrowLeftIcon />
-          <span className="hidden sm:inline xl:hidden">Dashboard</span>
-          <span className="hidden xl:inline">Back to Dashboard</span>
+          <span className="hidden sm:inline 2xl:hidden">Dashboard</span>
+          <span className="hidden 2xl:inline">Back to Dashboard</span>
         </Button>
-        <div className="flex min-w-0 items-center gap-2">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
             <SparklesIcon className="size-4" />
           </span>
           <div className="min-w-0 leading-tight">
             <p className="truncate text-sm font-semibold tracking-tight">{initial.shopName}</p>
-            <p data-testid="credits" className={cn('text-xs leading-tight', outOfCredits ? 'text-destructive' : 'text-muted-foreground')}>
+            <p data-testid="credits" className={cn('truncate text-xs leading-tight', outOfCredits ? 'text-destructive' : 'text-muted-foreground')}>
               {t.left(credit.left, credit.kind)}
             </p>
           </div>
         </div>
-        <div className="ml-auto flex items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1">
           <div className="mr-1 hidden items-center rounded-lg border p-0.5 lg:flex" role="group" aria-label="Preview size">
             <Button size="icon-sm" variant={device === 'desktop' ? 'secondary' : 'ghost'} aria-pressed={device === 'desktop'} aria-label="Desktop preview" onClick={() => setDevice('desktop')}>
               <MonitorIcon />
@@ -483,15 +483,15 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           </div>
           <Button size="sm" variant="ghost" disabled={!canUndo} onClick={() => void undo()} aria-label={t.undo}>
             <Undo2Icon />
-            <span className="hidden sm:inline">{t.undo}</span>
+            <span className="hidden lg:inline">{t.undo}</span>
           </Button>
           <Button size="sm" variant="ghost" data-testid="domain-button" onClick={() => { setDomainOpen(true); void domainReload() }} aria-label={t.domain}>
             <GlobeIcon />
-            <span className="hidden sm:inline">{t.domain}</span>
+            <span className="hidden lg:inline">{t.domain}</span>
           </Button>
           <Button size="sm" variant="ghost" onClick={() => setHistoryOpen(true)} aria-label={t.history}>
             <HistoryIcon />
-            <span className="hidden sm:inline">{t.history}</span>
+            <span className="hidden lg:inline">{t.history}</span>
           </Button>
           {initial.storefrontUrl && (
             <Button size="icon-sm" variant="ghost" className="hidden sm:inline-flex" render={<a href={initial.storefrontUrl} target="_blank" rel="noreferrer" />} aria-label={t.open}>
@@ -508,7 +508,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
             <SunIcon className="hidden dark:block" />
             <MoonIcon className="dark:hidden" />
           </Button>
-          <Button size="sm" disabled={(site.published && !state.unpublished) || publishing || state.busy} onClick={() => void publish()}>
+          <Button size="sm" className="shrink-0 whitespace-nowrap" disabled={(site.published && !state.unpublished) || publishing || state.busy} onClick={() => void publish()}>
             {publishing ? <LoaderCircleIcon className="animate-spin" /> : <RocketIcon />}
             {t.publish}
           </Button>
@@ -520,19 +520,19 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           data-name="preview-banner"
           role="status"
           className={cn(
-            'flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs',
+            'flex w-full min-w-0 shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b px-3 py-1.5 text-xs',
             site.status === 'expired' || site.expiringSoon ? 'bg-amber-100 text-amber-950 dark:bg-amber-950/60 dark:text-amber-100' : 'bg-muted text-foreground',
           )}
         >
-          <span className="rounded-full bg-foreground px-2 py-0.5 font-medium text-background">{t.previewBadge}</span>
-          {site.daysLeft !== null && <span className="font-medium tabular-nums">{t.daysLeft(site.daysLeft)}</span>}
+          <span className="shrink-0 whitespace-nowrap rounded-full bg-foreground px-2 py-0.5 font-medium text-background">{t.previewBadge}</span>
+          {site.daysLeft !== null && <span className="shrink-0 whitespace-nowrap font-medium tabular-nums">{t.daysLeft(site.daysLeft)}</span>}
           <span className="min-w-0 flex-1 basis-48 text-muted-foreground">
             {site.status === 'expired' ? t.expiredNote : site.expiringSoon ? t.soon : t.previewNote}
           </span>
           {site.previewUrl && (
             <button
               type="button"
-              className="inline-flex items-center gap-1 font-medium underline-offset-2 hover:underline"
+              className="inline-flex shrink-0 whitespace-nowrap items-center gap-1 font-medium underline-offset-2 hover:underline"
               onClick={() => {
                 void navigator.clipboard?.writeText(site.previewUrl!)
                 toast.success(t.copied)
@@ -541,7 +541,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
               <CopyIcon className="size-3.5" /> {t.copyLink}
             </button>
           )}
-          <Button size="xs" variant="outline" nativeButton={false} render={<a href={site.checkoutUrl} />}>
+          <Button size="xs" variant="outline" className="shrink-0 whitespace-nowrap" nativeButton={false} render={<a href={site.checkoutUrl} />}>
             <CreditCardIcon /> {t.subscribe}
           </Button>
         </div>
