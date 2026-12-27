@@ -1,0 +1,23 @@
+# Uses APP_DATABASE_URL (already in /etc/softosites/gateways.env) and auto-creates/migrates schema app_steadfast.
+# Note: adapter is verified:false (same convention as live pathao; UI displays unverified warning banner).
+# Steadfast has a single API host (no separate sandbox).
+[Unit]
+Description=SoftoSites Steadfast courier app (port 5500)
+After=softosites.service softosites-db.service
+
+[Container]
+ContainerName=steadfast
+Image=ghcr.io/softochain/softosites:d85bd8c2
+EnvironmentFile=/etc/softosites/gateways.env
+Environment=NODE_ENV=production PORT=5500 STEADFAST_APP_URL=https://gw-steadfast.aisitebuilder.softochain.com SHOPNEX_INTERNAL_URL=http://softosites:3001
+Network=softosites.network
+PublishPort=127.0.0.1:5500:5500
+WorkingDir=/app/apps/steadfast
+Exec=/app/apps/steadfast/node_modules/.bin/tsx src/server.tsx
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

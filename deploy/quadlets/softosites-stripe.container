@@ -1,0 +1,22 @@
+# Optional international payments app (Wave 2): per-shop Stripe keys stored sealed in ShopNex shop.data.
+# Auto-creates Stripe webhooks on https://gw-stripe.aisitebuilder.softochain.com/stripe/webhook.
+[Unit]
+Description=SoftoSites Stripe payments app (port 4600)
+After=softosites.service
+
+[Container]
+ContainerName=stripe
+Image=ghcr.io/softochain/softosites:d85bd8c2
+EnvironmentFile=/etc/softosites/gateways.env
+Environment=NODE_ENV=production PORT=4600 STRIPE_APP_URL=https://gw-stripe.aisitebuilder.softochain.com SHOPNEX_INTERNAL_URL=http://softosites:3001
+Network=softosites.network
+PublishPort=127.0.0.1:4600:4600
+WorkingDir=/app/apps/stripe
+Exec=/app/apps/stripe/node_modules/.bin/tsx src/server.tsx
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

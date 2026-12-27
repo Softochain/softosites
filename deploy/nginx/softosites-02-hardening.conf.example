@@ -1,0 +1,29 @@
+# Hardening additions prepared from live QA audit (#69 / #70). NOT applied to production yet.
+#
+# 1) Prevent search indexing of active trial preview subdomains (p<project-no>.aisitebuilder.softochain.com).
+#    Currently only expired (410) / suspended (403) / ?shopnex_preview= responses emit X-Robots-Tag: noindex.
+#    Install this http-level map in /etc/nginx/conf.d/softosites-00-cache.conf (or a new softosites-00-robots.conf):
+map $host $softosites_preview_robots {
+    default "";
+    ~*^p[0-9]+\.aisitebuilder\.softochain\.com$ "noindex, nofollow";
+}
+#
+#    Then add this ONE line at server level (NOT inside `location /`, which would drop `X-Cache-Status`) in BOTH:
+#      - /etc/nginx/softosites-shop-locations.inc (used by per-shop blocks in softosites-00-shopcerts.conf)
+#      - the `server_name *.aisitebuilder.softochain.com;` block of /etc/nginx/conf.d/softosites-00-base.conf
+#        (live base.conf inlines shop locations instead of including softosites-shop-locations.inc)
+#      - matching templates under /etc/softosites/nginx-templates/ so future runs keep it:
+#        add_header X-Robots-Tag $softosites_preview_robots always;
+#    Note: nginx omits add_header automatically when the variable evaluates to empty string "".
+#
+# 2) Restore per-IP rate limiting in builder-guard.ts (40/h chat, 60/h transcribe) & open-signup limits:
+#    Add to /etc/softosites/shopnex.env (never commit secrets), then restart softosites:
+#      CLIENT_IP_HEADER=x-real-ip
+#    Why x-real-ip (not x-forwarded-for): modules/auth/src/signup-limit.ts rejects comma-separated chains, and
+#    /etc/nginx/softosites-proxy.inc always overwrites `X-Real-IP $remote_addr` (DNS points directly at 156.67.26.202,
+#    no CDN in front). If Cloudflare/CDN is ever placed in front, switch to cf-connecting-ip (and restrict origin).
+#
+# 3) Fix custom-domain ACME issuance before the first customer verifies a real domain:
+#    /etc/softosites/nginx.env currently lacks ACME_EMAIL, which causes softosites-domain-add.sh:46 to abort with
+#    `ERROR: ACME_EMAIL is not set`. Add (mode 600):
+#      ACME_EMAIL=support@softochain.com

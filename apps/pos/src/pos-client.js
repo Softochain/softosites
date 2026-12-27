@@ -95,13 +95,27 @@ const cache = {
   set: (k, v) => tx('cache', 'readwrite', (s) => s.put(v, `${config.shopKey}:${k}`)),
 }
 
+// --- safe storage (third-party iframe policies can throw SecurityError) ---
+function readStore(key) {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function writeStore(key, value) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {}
+}
+
 // --- state ---
 const state = {
   settings: { taxRatePercent: 0, taxIncluded: true, roundingStepCents: 0, smsEnabled: false, askFloat: true },
   registers: [],
   sessions: [],
   held: [],
-  registerId: localStorage.getItem(`pos-register:${config.shopKey}`) || null,
+  registerId: readStore(`pos-register:${config.shopKey}`) || null,
   online: navigator.onLine,
   products: new Map(),
   cart: emptyCart(),
@@ -115,7 +129,7 @@ const session = () => state.sessions.find((s) => s.registerId === state.register
 const tax = () => (state.settings.taxRatePercent > 0 ? { ratePercent: state.settings.taxRatePercent, included: state.settings.taxIncluded } : null)
 const totals = () =>
   cartTotals(state.cart.lines, { orderDiscountCents: state.cart.orderDiscountCents, tax: tax(), roundingStepCents: state.settings.roundingStepCents })
-const saveCart = () => localStorage.setItem(`pos-cart:${config.shopKey}`, JSON.stringify(state.cart))
+const saveCart = () => writeStore(`pos-cart:${config.shopKey}`, JSON.stringify(state.cart))
 
 async function loadState() {
   try {
@@ -147,7 +161,10 @@ async function renderBar() {
   chip.textContent = r ? `${r.name} · ${open ? '●' : '○'}` : t.register
   chip.className = `chip ${open ? 'open' : 'closed'}`
   $('held-count').textContent = state.held.length ? String(state.held.length) : ''
-  const pending = (await queue.all()).length
+  const pending = await queue.all().then(
+    (items) => items.length,
+    () => 0,
+  )
   const sync = $('sync-chip')
   sync.hidden = pending === 0
   sync.textContent = `${pending} ${t.queued}`
@@ -373,8 +390,8 @@ function askDiscount(index) {
     renderCart()
   }
 }
-$('clear-btn').onclick = () => {
-  if (state.cart.lines.length && !confirm(`${t.clear}?`)) return
+$('clear-btn').onclick = async () => {
+  if (state.cart.lines.length && !(await askConfirm(`${t.clear}?`, t.clear))) return
   state.cart = emptyCart()
   renderCart()
 }
@@ -412,7 +429,7 @@ async function findCustomers(q) {
   box.innerHTML =
     found.map((c, i) => `<button type="button" data-c="${i}">${esc(c.name || '—')} · ${esc(c.phone || '')}</button>`).join('') +
     (phone && !found.some((c) => c.phone && c.phone.endsWith(q.slice(-10))) ? `<button type="button" data-new>+ ${esc(t.newCustomer)}</button>` : '')
-  box.onclick = (e) => {
+  box.onclick = async (e) => {
     const pick = e.target.closest('[data-c]')
     if (pick) {
       const c = found[Number(pick.dataset.c)]
@@ -420,7 +437,8 @@ async function findCustomers(q) {
       return renderCart()
     }
     if (e.target.closest('[data-new]')) {
-      const name = prompt(t.name) || ''
+      const name = await askPrompt(t.newCustomer, [{ name: 'name', label: t.name, value: '', maxlength: 200 }])
+      if (name === null) return
       state.cart.customer = { phone: q.replace(/[\s-]/g, ''), name: name.trim() || null }
       renderCart()
     }
@@ -543,22 +561,56 @@ function finishSale(result) {
   $('r-print').onclick = () => (orderId ? printReceipt(orderId) : printLocal(result.local))
   if ($('r-email')) $('r-email').onclick = () => sendReceipt(orderId, 'email')
   if ($('r-sms')) $('r-sms').onclick = () => sendReceipt(orderId, 'sms')
-  $('search').focus()
+  if (window.self === window.top) $('search').focus()
 }
 
+function openPrintPopup() {
+  // Inside a sandboxed iframe without allow-modals, frame.contentWindow.print() is ignored;
+  // opening a popup synchronously on user click escapes the sandbox via allow-popups-to-escape-sandbox.
+  if (window.self === window.top) return null
+  try {
+    return window.open('', '_blank', 'width=420,height=680')
+  } catch {
+    return null
+  }
+}
+function writeAndPrintPopup(popup, html) {
+  const doc = popup.document
+  doc.open()
+  doc.write(html)
+  doc.close()
+  popup.opener = null
+  popup.focus()
+  setTimeout(() => {
+    try {
+      popup.print()
+    } catch {}
+  }, 100)
+}
 async function printReceipt(orderId, reprint) {
+  const popup = openPrintPopup()
   try {
     const html = await api(`/api/receipt/${orderId}${reprint ? '?reprint=1' : ''}`)
-    printHtml(html)
+    printHtml(html, popup)
   } catch (error) {
+    if (popup && !popup.closed) popup.close()
     toast(error.message, true)
   }
 }
-function printHtml(html) {
+function printHtml(html, popup = openPrintPopup()) {
+  if (popup && !popup.closed) {
+    try {
+      return writeAndPrintPopup(popup, html)
+    } catch {}
+  }
   const frame = $('print-frame')
   frame.onload = () => {
-    frame.contentWindow.focus()
-    frame.contentWindow.print()
+    try {
+      frame.contentWindow.focus()
+      frame.contentWindow.print()
+    } catch {
+      toast(t.print, true)
+    }
   }
   frame.srcdoc = html
 }
@@ -577,7 +629,15 @@ function printLocal(local) {
     <div style="text-align:center">${esc(state.settings.receiptFooter || '')}</div></body></html>`)
 }
 async function sendReceipt(orderId, channel) {
-  const to = prompt(channel === 'email' ? 'Email' : t.phone, '') ?? null
+  const to = await askPrompt(channel === 'email' ? t.emailReceipt : t.smsReceipt, [
+    {
+      name: 'to',
+      label: channel === 'email' ? 'Email' : t.phone,
+      type: channel === 'email' ? 'email' : 'tel',
+      value: '',
+      maxlength: 200,
+    },
+  ])
   if (to === null) return
   try {
     const res = await api(`/api/receipt/${orderId}/${channel}`, { method: 'POST', body: to.trim() ? { to: to.trim() } : {} })
@@ -645,6 +705,85 @@ function closeSheet() {
 $('sheet').addEventListener('click', (e) => {
   if (e.target.closest('[data-close]') || e.target === $('sheet')) closeSheet()
 })
+// Secondary modal stacked above #sheet so confirm/prompt work inside sandboxed iframes without allow-modals
+// and cancelling never discards the underlying sheet.
+let activePromptFinish = null
+function askDialog(html, onReady) {
+  const dlg = $('prompt-sheet')
+  const body = $('prompt-body')
+  if (!dlg || !body) return Promise.resolve(null)
+  if (activePromptFinish) activePromptFinish(null)
+  return new Promise((resolve) => {
+    let settled = false
+    const finish = (value) => {
+      if (settled) return
+      settled = true
+      if (activePromptFinish === finish) activePromptFinish = null
+      dlg.removeEventListener('cancel', onCancel)
+      dlg.removeEventListener('click', onClick)
+      dlg.removeEventListener('close', onClose)
+      if (dlg.open) dlg.close()
+      resolve(value)
+    }
+    const onCancel = (e) => {
+      e.preventDefault()
+      finish(null)
+    }
+    const onClose = () => finish(null)
+    const onClick = (e) => {
+      if (e.target === dlg || e.target.closest('[data-cancel]')) finish(null)
+    }
+    activePromptFinish = finish
+    body.innerHTML = html
+    dlg.addEventListener('cancel', onCancel)
+    dlg.addEventListener('click', onClick)
+    dlg.addEventListener('close', onClose)
+    onReady(body, finish)
+    if (!dlg.open) dlg.showModal()
+    body.querySelector('input, button[data-ok]')?.focus()
+  })
+}
+function askConfirm(message, okLabel = 'OK') {
+  return askDialog(
+    `<h2>${esc(message)}</h2>
+    <div class="row">
+      <button class="ghost" type="button" data-cancel>✕</button>
+      <button class="primary" type="button" data-ok>${esc(okLabel)}</button>
+    </div>`,
+    (body, finish) => {
+      body.querySelector('[data-ok]').onclick = () => finish(true)
+    },
+  ).then((v) => v === true)
+}
+function askPrompt(title, fields) {
+  const single = !Array.isArray(fields)
+  const items = single ? [{ name: 'value', label: '', value: fields ?? '' }] : fields
+  const inputs = items
+    .map(
+      (f, i) =>
+        `<label>${esc(f.label || '')}<input name="${esc(f.name)}" type="${esc(f.type || 'text')}" value="${esc(f.value ?? '')}" maxlength="${f.maxlength || 200}" ${i === 0 ? 'autocomplete="off"' : ''}></label>`,
+    )
+    .join('')
+  return askDialog(
+    `<form method="dialog" class="prompt-form">
+      <h2>${esc(title)}</h2>
+      ${inputs}
+      <div class="row">
+        <button class="ghost" type="button" data-cancel>✕</button>
+        <button class="primary" type="submit" data-ok>OK</button>
+      </div>
+    </form>`,
+    (body, finish) => {
+      const form = body.querySelector('form')
+      form.onsubmit = (e) => {
+        e.preventDefault()
+        const out = {}
+        for (const f of items) out[f.name] = form.elements[f.name]?.value ?? ''
+        finish(items.length === 1 && single ? out.value : items.length === 1 ? out[items[0].name] : out)
+      }
+    },
+  )
+}
 
 // --- registers: open with a float, X report, close with counted cash (Z) ---
 function openRegisterSheet(note) {
@@ -664,7 +803,7 @@ function openRegisterSheet(note) {
     <div id="reg-report"></div>`)
   $('reg-pick').onchange = (e) => {
     state.registerId = e.target.value
-    localStorage.setItem(`pos-register:${config.shopKey}`, state.registerId)
+    writeStore(`pos-register:${config.shopKey}`, state.registerId)
     renderBar()
     openRegisterSheet()
   }
@@ -673,7 +812,7 @@ function openRegisterSheet(note) {
       try {
         const opened = await api('/api/sessions', { method: 'POST', body: { registerId: $('reg-pick').value, openingFloatCents: toCents($('reg-float')?.value) } })
         state.registerId = opened.registerId
-        localStorage.setItem(`pos-register:${config.shopKey}`, state.registerId)
+        writeStore(`pos-register:${config.shopKey}`, state.registerId)
         await loadState()
         closeSheet()
       } catch (error) {
@@ -708,7 +847,9 @@ $('register-chip').onclick = () => openRegisterSheet()
 // --- held carts ---
 $('hold-btn').onclick = async () => {
   if (!state.cart.lines.length) return
-  const label = prompt(t.hold, state.cart.customer?.name || '') ?? null
+  const label = await askPrompt(t.hold, [
+    { name: 'label', label: t.hold, value: state.cart.customer?.name || '', maxlength: 60 },
+  ])
   if (label === null) return
   try {
     await api('/api/hold', { method: 'POST', body: { registerId: state.registerId, label, cart: state.cart } })
@@ -729,7 +870,7 @@ async function openHeld() {
   $('sheet-body').querySelectorAll('[data-h]').forEach(
     (b) =>
       (b.onclick = async () => {
-        if (state.cart.lines.length && !confirm(`${t.clear}?`)) return
+        if (state.cart.lines.length && !(await askConfirm(`${t.clear}?`, t.resume))) return
         try {
           const held = await api(`/api/held/${b.dataset.h}/resume`, { method: 'POST', body: {} })
           state.cart = { ...emptyCart(), ...held.cart }
@@ -865,9 +1006,14 @@ function openSettings() {
     }
   }
   const editRegister = async (r) => {
-    const name = prompt(t.register, r?.name || '')
+    const values = await askPrompt(t.register, [
+      { name: 'name', label: t.register, value: r?.name || '', maxlength: 60 },
+      { name: 'location', label: 'Location', value: r?.location || '', maxlength: 120 },
+    ])
+    if (!values) return
+    const name = values.name.trim()
     if (!name) return
-    const location_ = prompt('Location', r?.location || '') ?? ''
+    const location_ = values.location.trim()
     try {
       await api('/api/registers', { method: 'POST', body: { id: r?.id, name, location: location_, active: true } })
       await loadState()
@@ -886,7 +1032,7 @@ document.querySelectorAll('[data-open]').forEach((b) => {
 
 // --- start ---
 try {
-  const saved = JSON.parse(localStorage.getItem(`pos-cart:${config.shopKey}`) || 'null')
+  const saved = JSON.parse(readStore(`pos-cart:${config.shopKey}`) || 'null')
   if (saved?.lines) state.cart = { ...emptyCart(), ...saved }
 } catch {}
 renderCart()
@@ -895,4 +1041,4 @@ loadState().then(() => {
   search('')
   sync()
 })
-$('search').focus()
+if (window.self === window.top) $('search').focus()

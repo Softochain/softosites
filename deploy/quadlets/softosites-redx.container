@@ -1,0 +1,23 @@
+# Uses APP_DATABASE_URL (already in /etc/softosites/gateways.env) and auto-creates/migrates schema app_redx.
+# Note: adapter is verified:false (same convention as live pathao; UI displays unverified warning banner).
+# Webhook header/payload are unconfirmed; 10-minute polling fallback is the dependable sync path.
+[Unit]
+Description=SoftoSites RedX courier app (port 5600)
+After=softosites.service softosites-db.service
+
+[Container]
+ContainerName=redx
+Image=ghcr.io/softochain/softosites:d85bd8c2
+EnvironmentFile=/etc/softosites/gateways.env
+Environment=NODE_ENV=production PORT=5600 REDX_APP_URL=https://gw-redx.aisitebuilder.softochain.com SHOPNEX_INTERNAL_URL=http://softosites:3001
+Network=softosites.network
+PublishPort=127.0.0.1:5600:5600
+WorkingDir=/app/apps/redx
+Exec=/app/apps/redx/node_modules/.bin/tsx src/server.tsx
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

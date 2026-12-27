@@ -122,3 +122,10 @@ Every nginx change is `nginx -t`-tested before reload and rolled back on failure
 - Script logic, with fake nginx/certbot: `cd modules/softochain && npx tsx --test tests/nginx-scripts.test.ts` (needs bash).
 - Real syntax check: `deploy/nginx/validate-with-container.sh` (podman/docker + openssl).
 - Not covered anywhere yet: a real certificate issue, real reload on Hestia's nginx, traffic through the blocks to the containers.
+
+## Live server notes & open hardening items (audit 2026-12-27)
+
+- **Custom-domain blocker (`ACME_EMAIL`):** live `/etc/softosites/nginx.env` currently omits `ACME_EMAIL`, which causes `softosites-domain-add.sh:46` to exit 1 (`ACME_EMAIL is not set`) on the first verified customer domain. Set `ACME_EMAIL=support@softochain.com` (mode 600) before enabling customer custom domains.
+- **Template drift:** live `/etc/softosites/nginx.env` sets `TEMPLATE_DIR=/etc/softosites/nginx-templates`, patched for HestiaCP IP-specific listens (`listen 156.67.26.202:80;` and `listen 156.67.26.202:443 ssl;`, no `http2`) and `|brand` in `custom-domain.conf.template`. Keep those patches in mind when updating `deploy/nginx/templates/`. Note that HestiaCP also listens on IPv6 `[2a02:c207:2365:395::1]:80/443`, so customer DNS instructions should stay A-record only (`156.67.26.202`).
+- **Gateway TLS cert (`gw-*`):** `/etc/letsencrypt/live/softosites-gateways` covers only `gw-bkash`, `gw-pathao`, `gw-pos`, and `gw-sslcommerz`. New bundled apps (`gw-aamarpay`, `gw-steadfast`, `gw-redx`, `gw-stripe`, `gw-paypal`, gated `gw-nagad`) use `/etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem` — see `deploy/quadlets/README.md` and `softosites-01-gateways.additions.conf.example`.
+- **Hardening prepared in `softosites-02-hardening.conf.example`:** (1) `X-Robots-Tag: noindex, nofollow` on active `p<digits>.aisitebuilder.softochain.com` previews; (2) `CLIENT_IP_HEADER=x-real-ip` in `/etc/softosites/shopnex.env` to restore `builder-guard.ts` per-IP caps.

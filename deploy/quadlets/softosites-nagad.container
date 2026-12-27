@@ -1,0 +1,23 @@
+# GATED: Nagad publishes no public API docs (adapter follows community codeboxrcodehub/nagad and is marked unverified).
+# Do NOT enable live merchant payments until tested in Nagad sandbox with the merchant PDF AND baseUrl SSRF validation
+# (https:// + private/loopback IP block) is added to apps/nagad/src/gateway.ts.
+[Unit]
+Description=SoftoSites Nagad payments app (port 5520, unverified API)
+After=softosites.service
+
+[Container]
+ContainerName=nagad
+Image=ghcr.io/softochain/softosites:d85bd8c2
+EnvironmentFile=/etc/softosites/gateways.env
+Environment=NODE_ENV=production PORT=5520 NAGAD_APP_URL=https://gw-nagad.aisitebuilder.softochain.com SHOPNEX_INTERNAL_URL=http://softosites:3001
+Network=softosites.network
+PublishPort=127.0.0.1:5520:5520
+WorkingDir=/app/apps/nagad
+Exec=/app/apps/nagad/node_modules/.bin/tsx src/server.ts
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

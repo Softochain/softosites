@@ -1,0 +1,22 @@
+# Optional international payments app (Wave 2): per-shop PayPal keys stored sealed in ShopNex shop.data.
+# Auto-manages PayPal webhooks on https://gw-paypal.aisitebuilder.softochain.com/paypal/webhook.
+[Unit]
+Description=SoftoSites PayPal payments app (port 5300)
+After=softosites.service
+
+[Container]
+ContainerName=paypal
+Image=ghcr.io/softochain/softosites:d85bd8c2
+EnvironmentFile=/etc/softosites/gateways.env
+Environment=NODE_ENV=production PORT=5300 PAYPAL_APP_URL=https://gw-paypal.aisitebuilder.softochain.com SHOPNEX_INTERNAL_URL=http://softosites:3001
+Network=softosites.network
+PublishPort=127.0.0.1:5300:5300
+WorkingDir=/app/apps/paypal
+Exec=/app/apps/paypal/node_modules/.bin/tsx src/server.tsx
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

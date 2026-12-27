@@ -116,7 +116,7 @@ export function buildApp(deps: {
   app.get('/assets/pos.css', static_(deps.assets.css, 'text/css'))
 
   async function access(c: Context): Promise<Access> {
-    const session = await shopnex.authenticate(c.req.raw)
+    const session = await shopnex.authenticate(c)
     const core = coreFor(session)
     const cacheKey = `${session.instance}|${session.shopId}|${session.userId}`
     let cached = accessCache.get(cacheKey)

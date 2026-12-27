@@ -5,7 +5,7 @@ import { ORPCError } from '@orpc/server'
 import { z } from 'zod'
 import { createProcedures } from '@shopnex/rpc'
 import * as builderService from './builder'
-import { takeBuilderRun } from './builder-guard'
+import { takeBuilderRun, takeTranscribeRun } from './builder-guard'
 import { db } from '@shopnex/db'
 import { eq } from 'drizzle-orm'
 import { shopDomains } from '@shopnex/tenancy/schema'
@@ -103,6 +103,59 @@ export const builder = {
     .route({ method: 'POST', path: '/admin/builder/publish' })
     .handler(async ({ context }) => builderService.publish(context.shop.id)),
 
+  /** Transcribes a short voice clip (<=25s, <=2MB) via Groq Whisper without auto-sending a chat turn. */
+  transcribe: shopManager
+    .route({ method: 'POST', path: '/admin/builder/transcribe' })
+    .input(
+      z.object({
+        file: z.file(),
+        language: z.enum(['bn', 'en']).optional(),
+      }),
+    )
+    .handler(async ({ context, input }) => {
+      if (!(await builderService.isManaged(context.shop.id))) {
+        throw new ORPCError('FORBIDDEN', { message: 'Voice input is only available for sites hosted by SoftoChain.' })
+      }
+      const guard = takeTranscribeRun(userOf(context), context.headers)
+      if (!guard.ok) {
+        const mins = Math.max(1, Math.ceil(guard.retryAfterS / 60))
+        throw new ORPCError('TOO_MANY_REQUESTS', {
+          message:
+            guard.reason === 'busy'
+              ? 'Your previous voice recording is still transcribing. Please wait a moment.'
+              : `Too many voice transcriptions. Please try again in about ${mins} min.`,
+        })
+      }
+      try {
+        if (!builderService.normalizeAudioMime(input.file.type)) {
+          throw new ORPCError('BAD_REQUEST', { message: 'Unsupported audio format. Please record WebM, OGG, MP4, MP3, or WAV audio.' })
+        }
+        if (input.file.size <= 0) {
+          throw new ORPCError('BAD_REQUEST', { message: 'Audio recording is empty.' })
+        }
+        if (input.file.size > builderService.MAX_AUDIO_BYTES) {
+          throw new ORPCError('PAYLOAD_TOO_LARGE', { message: 'Audio recording exceeds the 2 MB limit.' })
+        }
+        const bytes = new Uint8Array(await input.file.arrayBuffer())
+        return await builderService.transcribeAudio(bytes, input.file.type, {
+          shopId: context.shop.id,
+          ...(input.language && { language: input.language }),
+        })
+      } catch (err) {
+        if (err instanceof ORPCError) throw err
+        if (err instanceof builderService.TranscribeError) {
+          if (err.code === 'INVALID_AUDIO') throw new ORPCError('BAD_REQUEST', { message: err.message })
+          if (err.code === 'TOO_LARGE') throw new ORPCError('PAYLOAD_TOO_LARGE', { message: err.message })
+          if (err.code === 'NOT_CONFIGURED') throw new ORPCError('SERVICE_UNAVAILABLE', { message: err.message })
+          if (err.code === 'RATE_LIMITED') throw new ORPCError('TOO_MANY_REQUESTS', { message: err.message })
+          throw new ORPCError('BAD_GATEWAY', { message: err.message })
+        }
+        throw err
+      } finally {
+        guard.release()
+      }
+    }),
+
   /** The domain step: the shop's own domain (DNS records to set, and whether DNS is found yet). Connecting is for paid
    *  sites only; an unpaid preview is told to subscribe first. Buying a domain is done in billing (same checkout). */
   domain: {
@@ -110,9 +163,20 @@ export const builder = {
       const [row] = await db.select().from(shopDomains).where(eq(shopDomains.shopId, context.shop.id)).limit(1)
       const unpaid = await isUnpaid(db, context.shop.id)
       const publicOrigin = billingUrl().replace('://billing.', '://').replace(/\/+$/, '')
+      const buy = new URL(`${publicOrigin}/domains`)
+      const appOrigin = (process.env.APP_URL?.trim() || 'https://aisitebuilder.softochain.com').replace(/\/+$/, '')
+      const returnBase = (() => {
+        try {
+          const u = new URL(appOrigin)
+          return u.protocol === 'https:' ? u.origin : 'https://aisitebuilder.softochain.com'
+        } catch {
+          return 'https://aisitebuilder.softochain.com'
+        }
+      })()
+      buy.searchParams.set('return_to', `${returnBase}/admin/builder`)
       return {
         unpaid,
-        buyUrl: `${publicOrigin}/domains`,
+        buyUrl: buy.toString(),
         domain: row ? await domainStatus(context.shop.id, row.domain) : null,
       }
     }),

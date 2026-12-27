@@ -218,3 +218,90 @@ export function promptBuildFinished(
     built: ok || state.built,
   }
 }
+
+// ── UI language, translate prompt, and voice helpers ─────────────────────────
+
+export type UiLang = 'en' | 'bn'
+export const UI_LANG_COOKIE = 'sc_builder_lang'
+export const MAX_RECORD_MS = 25_000
+export const MAX_AUDIO_BYTES = 2 * 1024 * 1024
+
+export const AUDIO_EXT_BY_MIME: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+}
+
+export function parseUiLang(value: string | null | undefined): UiLang | null {
+  if (value === 'en' || value === 'bn') return value
+  return null
+}
+
+export function readUiLangCookie(cookieHeader: string | undefined): UiLang {
+  if (!cookieHeader) return 'en'
+  for (const part of cookieHeader.split(';')) {
+    const idx = part.indexOf('=')
+    if (idx < 0) continue
+    const key = part.slice(0, idx).trim()
+    if (key !== UI_LANG_COOKIE) continue
+    const parsed = parseUiLang(part.slice(idx + 1).trim())
+    if (parsed) return parsed
+  }
+  return 'en'
+}
+
+/** Resolves the builder UI language: URL `?lang=` wins, then cookie, defaulting to `'en'`. */
+export function resolveInitialUiLang(search: string, cookieHeader: string | undefined): UiLang {
+  try {
+    const fromQuery = parseUiLang(new URLSearchParams(search).get('lang'))
+    if (fromQuery) return fromQuery
+  } catch {
+    // ignore malformed query string
+  }
+  return readUiLangCookie(cookieHeader)
+}
+
+export function formatUiLangCookie(lang: UiLang, isHttps: boolean): string {
+  return `${UI_LANG_COOKIE}=${lang}; Path=/admin/builder; Max-Age=31536000; SameSite=Strict${isHttps ? '; Secure' : ''}`
+}
+
+/** Scoped site-translation prompt sent through the existing Gemini chat-edit flow (preserves layout, media, and Undo). */
+export function buildTranslatePrompt(target: UiLang): string {
+  if (target === 'bn') {
+    return 'Translate all visible site text to Bangla (বাংলা, in Bengali script). Keep the exact same layout, section order, section types, block counts, colours, fonts, links, images, logo, and [placeholders]. Only translate the human-readable text copy.'
+  }
+  return 'Translate all visible site text to English. Keep the exact same layout, section order, section types, block counts, colours, fonts, links, images, logo, and [placeholders]. Only translate the human-readable text copy.'
+}
+
+/** Appends voice transcript into the composer draft without auto-sending, capped at `maxLen`. */
+export function appendTranscript(draft: string, transcript: string, maxLen = 2000): string {
+  const clean = transcript.trim()
+  if (!clean) return draft
+  const base = draft.trimEnd()
+  const combined = base ? `${base} ${clean}` : clean
+  return combined.slice(0, maxLen)
+}
+
+export function normalizeClientAudioMime(raw: string | null | undefined): { mime: string; ext: string } | null {
+  if (!raw) return null
+  const mime = raw.split(';')[0]?.trim().toLowerCase() ?? ''
+  const ext = AUDIO_EXT_BY_MIME[mime]
+  return ext ? { mime, ext } : null
+}
+
+export function pickRecordingMime(isSupported: (mime: string) => boolean): string {
+  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
+  for (const c of candidates) {
+    if (isSupported(c)) return c
+  }
+  return ''
+}
+
+export function formatDuration(seconds: number): string {
+  const clamped = Math.max(0, Math.floor(seconds))
+  const m = Math.floor(clamped / 60)
+  const s = clamped % 60
+  return `${m}:${String(s).padStart(2, '0')}`
+}

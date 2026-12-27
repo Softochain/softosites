@@ -13,10 +13,13 @@ import {
   GlobeIcon,
   HistoryIcon,
   ImageIcon,
+  LanguagesIcon,
   LoaderCircleIcon,
   MessageSquareIcon,
+  MicIcon,
   MonitorIcon,
   MoonIcon,
+  SquareIcon,
   SunIcon,
   CopyIcon,
   CreditCardIcon,
@@ -37,24 +40,34 @@ import { client } from '@/lib/orpc'
 import { PreviewFrame, type PreviewInlineEdit } from '@/screens/online-store/themes/[id]/preview-frame'
 import type { ThemePreviewLabel } from '@shopnex/storefront-sdk/theme-preview'
 import {
+  MAX_AUDIO_BYTES,
+  MAX_RECORD_MS,
   STARTERS,
   STEPS,
   STEP_LABEL,
+  appendTranscript,
+  buildTranslatePrompt,
+  formatDuration,
+  formatUiLangCookie,
   initialState,
   interrupted,
   jobRunning,
+  normalizeClientAudioMime,
+  pickRecordingMime,
   promptBuildFinished,
   published,
   reduce,
-  startFromPrompt,
   remaining,
+  resolveInitialUiLang,
   restored,
   send,
+  startFromPrompt,
   versions,
   type BuilderEvent,
   type ChatState,
   type Message,
   type Turn,
+  type UiLang,
 } from './chat-model'
 
 export type BuilderStateData = Parameters<typeof initialState>[0] & {
@@ -62,6 +75,8 @@ export type BuilderStateData = Parameters<typeof initialState>[0] & {
   managed: boolean
   shopName: string
   language: 'bn' | 'en'
+  contentLanguage?: 'bn' | 'en'
+  voiceAvailable?: boolean
   storefrontUrl: string | null
   sections?: ThemePreviewLabel[]
   site: {
@@ -133,6 +148,37 @@ const T = {
     planGo: 'Choose plan and pay',
     preparing: 'Getting your preview ready…',
     theme: 'Switch light / dark',
+    switchLang: 'Switch builder UI to Bangla',
+    dashboard: 'Dashboard',
+    backToDashboard: 'Back to Dashboard',
+    admin: 'Admin',
+    previewSize: 'Preview size',
+    desktopPreview: 'Desktop preview',
+    mobilePreview: 'Mobile preview',
+    saved: 'Saved',
+    inlineUnavailable: 'Double-click edit unavailable for this text — ask AI in chat instead.',
+    clearSection: 'Clear selected section',
+    remove: 'Remove',
+    translateSite: (to: UiLang) => (to === 'bn' ? 'Translate site to Bangla' : 'Translate site to English'),
+    translateShort: (to: UiLang) => (to === 'bn' ? 'to বাংলা' : 'to EN'),
+    translateShortMobile: (to: UiLang) => (to === 'bn' ? 'বাংলা' : 'EN'),
+    voiceStart: 'Record voice message (up to 25s)',
+    voiceStop: 'Stop recording and transcribe',
+    voiceCancel: 'Cancel recording',
+    voiceTranscribing: 'Transcribing…',
+    voiceEmpty: 'Could not hear clear speech — please try again.',
+    voiceUnsupported: 'Voice input is not supported in this browser.',
+    voiceUnavailable: 'Voice input is not configured on this server.',
+    voiceDenied: 'Microphone permission denied. Allow mic access in your browser settings.',
+    voiceNoMic: 'No microphone found on this device.',
+    voiceTooLarge: 'Recording exceeded 2 MB. Keep it shorter and try again.',
+    voiceFailed: 'Voice transcription failed. Please try again.',
+    voiceBadFormat: 'Recorded audio format is not supported.',
+    undoFailed: 'Undo failed',
+    restoreFailed: 'Restore failed',
+    publishFailed: 'Publish failed',
+    saveFailed: 'Save failed',
+    failed: 'Failed',
     domain: 'Domain',
     domainTitle: 'Your domain',
     domainOwn: 'I already have a domain',
@@ -183,6 +229,37 @@ const T = {
     planGo: 'প্ল্যান বেছে পেমেন্ট করুন',
     preparing: 'আপনার প্রিভিউ তৈরি হচ্ছে…',
     theme: 'লাইট / ডার্ক বদলান',
+    switchLang: 'বিল্ডারের ভাষা ইংরেজিতে বদলান',
+    dashboard: 'ড্যাশবোর্ড',
+    backToDashboard: 'ড্যাশবোর্ডে ফিরুন',
+    admin: 'অ্যাডমিন',
+    previewSize: 'প্রিভিউ আকার',
+    desktopPreview: 'ডেস্কটপ প্রিভিউ',
+    mobilePreview: 'মোবাইল প্রিভিউ',
+    saved: 'সেভ হয়েছে',
+    inlineUnavailable: 'এই লেখায় ডাবল-ক্লিক এডিট কাজ করছে না — চ্যাটে AI-কে বলুন।',
+    clearSection: 'নির্বাচিত সেকশন সরান',
+    remove: 'সরান',
+    translateSite: (to: UiLang) => (to === 'bn' ? 'পুরো সাইট বাংলায় অনুবাদ করুন' : 'পুরো সাইট ইংরেজিতে অনুবাদ করুন'),
+    translateShort: (to: UiLang) => (to === 'bn' ? 'বাংলায়' : 'ইংরেজিতে'),
+    translateShortMobile: (to: UiLang) => (to === 'bn' ? 'বাংলা' : 'EN'),
+    voiceStart: 'ভয়েস মেসেজ রেকর্ড করুন (সর্বোচ্চ ২৫ সেকেন্ড)',
+    voiceStop: 'রেকর্ডিং থামিয়ে টেক্সটে রূপান্তর করুন',
+    voiceCancel: 'রেকর্ডিং বাতিল করুন',
+    voiceTranscribing: 'লেখায় রূপান্তর হচ্ছে…',
+    voiceEmpty: 'স্পষ্ট কথা শোনা যায়নি — আবার চেষ্টা করুন।',
+    voiceUnsupported: 'এই ব্রাউজারে ভয়েস ইনপুট সমর্থিত নয়।',
+    voiceUnavailable: 'এই সার্ভারে ভয়েস ইনপুট কনফিগার করা নেই।',
+    voiceDenied: 'মাইক্রোফোনের অনুমতি দেওয়া হয়নি। ব্রাউজার সেটিংস থেকে অনুমতি দিন।',
+    voiceNoMic: 'এই ডিভাইসে কোনো মাইক্রোফোন পাওয়া যায়নি।',
+    voiceTooLarge: 'রেকর্ডিং ২ MB-এর বেশি হয়েছে। আরেকটু ছোট করে আবার চেষ্টা করুন।',
+    voiceFailed: 'ভয়েস টেক্সটে রূপান্তর করা যায়নি। আবার চেষ্টা করুন।',
+    voiceBadFormat: 'এই অডিও ফরম্যাট সমর্থিত নয়।',
+    undoFailed: 'আগের অবস্থায় ফেরানো যায়নি',
+    restoreFailed: 'ভার্সন ফেরানো যায়নি',
+    publishFailed: 'Publish করা যায়নি',
+    saveFailed: 'সেভ করা যায়নি',
+    failed: 'ব্যর্থ হয়েছে',
     domain: 'ডোমেইন',
     domainTitle: 'আপনার ডোমেইন',
     domainOwn: 'আমার ডোমেইন আছে',
@@ -224,9 +301,27 @@ function fallbackSectionLabel(sectionId: string): string {
 }
 
 export function AiBuilder({ initial }: { initial: BuilderStateData }) {
-  // Default builder UI to English; Bangla strings stay intact in T.bn for later re-enable.
-  const lang = 'en' as 'bn' | 'en'
+  // Default builder UI to English; persists preference via React state + cookie + ?lang= query param (never localStorage).
+  const [lang, setLang] = useState<UiLang>(() =>
+    typeof window === 'undefined' ? 'en' : resolveInitialUiLang(window.location.search, document.cookie),
+  )
+  const langRef = useRef<UiLang>(lang)
+  langRef.current = lang
   const t = T[lang]
+  function toggleLang() {
+    const next: UiLang = lang === 'en' ? 'bn' : 'en'
+    setLang(next)
+    if (typeof document !== 'undefined') {
+      document.cookie = formatUiLangCookie(next, window.location.protocol === 'https:')
+    }
+    if (typeof window !== 'undefined') {
+      const url = new URL(window.location.href)
+      if (next === 'en') url.searchParams.delete('lang')
+      else url.searchParams.set('lang', next)
+      window.history.replaceState(null, '', url.toString())
+    }
+  }
+  const [contentLanguage, setContentLanguage] = useState<UiLang>(initial.contentLanguage ?? 'en')
   const dashboardUrl = dashboardUrlOf(initial.site.checkoutUrl)
   const [sections, setSections] = useState<ThemePreviewLabel[]>(initial.sections ?? [])
   const [selectedTarget, setSelectedTarget] = useState<SelectedTarget | null>(null)
@@ -243,7 +338,8 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
           const s = await client.admin.builder.state()
           if (!jobRunning(s.build?.status)) {
             if (Array.isArray(s.sections)) setSections(s.sections)
-            dispatch({ kind: 'promptDone', status: s.build?.status ?? 'failed', themeCopyId: s.themeCopyId, credits: s.credits as ChatState['credits'], lang })
+            if (s.contentLanguage === 'bn' || s.contentLanguage === 'en') setContentLanguage(s.contentLanguage)
+            dispatch({ kind: 'promptDone', status: s.build?.status ?? 'failed', themeCopyId: s.themeCopyId, credits: s.credits as ChatState['credits'], lang: langRef.current })
             return
           }
         } catch {
@@ -270,11 +366,194 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   const [dom, setDom] = useState<Awaited<ReturnType<typeof client.admin.builder.domain.get>> | null>(null)
   const [domInput, setDomInput] = useState('')
   const [domBusy, setDomBusy] = useState(false)
+  // Voice input state (MediaRecorder -> /admin/builder/transcribe -> insert into composer without auto-sending)
+  const [voiceState, setVoiceState] = useState<'idle' | 'recording' | 'transcribing'>('idle')
+  const [recordSeconds, setRecordSeconds] = useState(0)
+  const [voiceSupported, setVoiceSupported] = useState(true)
+  const [voiceUnavailable, setVoiceUnavailable] = useState(() => initial.voiceAvailable === false)
+  const [voiceNote, setVoiceNote] = useState<string | null>(null)
+  const recorderRef = useRef<MediaRecorder | null>(null)
+  const streamRef = useRef<MediaStream | null>(null)
+  const timerRef = useRef<number | null>(null)
+  const chunksRef = useRef<Blob[]>([])
+  const chunkBytesRef = useRef(0)
+  const cancelRecordRef = useRef(false)
+  const tooLargeRef = useRef(false)
+  const unmountedRef = useRef(false)
+  useEffect(() => {
+    unmountedRef.current = false
+    const supported =
+      typeof window !== 'undefined' &&
+      typeof window.MediaRecorder !== 'undefined' &&
+      !!navigator.mediaDevices?.getUserMedia
+    setVoiceSupported(supported)
+    return () => {
+      unmountedRef.current = true
+      cancelRecordRef.current = true
+      if (timerRef.current !== null) window.clearInterval(timerRef.current)
+      timerRef.current = null
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        try {
+          recorderRef.current.stop()
+        } catch {
+          /* already stopped */
+        }
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop())
+      streamRef.current = null
+    }
+  }, [])
+  function stopMediaTracks() {
+    if (timerRef.current !== null) {
+      window.clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    streamRef.current?.getTracks().forEach((track) => track.stop())
+    streamRef.current = null
+    recorderRef.current = null
+  }
+  async function startRecording() {
+    if (voiceState !== 'idle' || !voiceSupported || voiceUnavailable || state.busy) return
+    setVoiceNote(null)
+    let stream: MediaStream
+    try {
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    } catch (err) {
+      const name = (err as { name?: string })?.name
+      const msg = name === 'NotFoundError' ? t.voiceNoMic : t.voiceDenied
+      setVoiceNote(msg)
+      toast.error(msg)
+      return
+    }
+    streamRef.current = stream
+    chunksRef.current = []
+    chunkBytesRef.current = 0
+    cancelRecordRef.current = false
+    tooLargeRef.current = false
+    const mimeType = pickRecordingMime((m) => MediaRecorder.isTypeSupported(m))
+    let recorder: MediaRecorder
+    try {
+      recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream)
+    } catch {
+      stopMediaTracks()
+      setVoiceSupported(false)
+      setVoiceNote(t.voiceUnsupported)
+      toast.error(t.voiceUnsupported)
+      return
+    }
+    recorderRef.current = recorder
+    const startedAt = Date.now()
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size <= 0) return
+      chunkBytesRef.current += ev.data.size
+      if (chunkBytesRef.current > MAX_AUDIO_BYTES) {
+        tooLargeRef.current = true
+        if (recorder.state !== 'inactive') recorder.stop()
+        return
+      }
+      chunksRef.current.push(ev.data)
+    }
+    recorder.onerror = () => {
+      stopMediaTracks()
+      if (!unmountedRef.current) {
+        setVoiceState('idle')
+        setRecordSeconds(0)
+        toast.error(T[langRef.current].voiceFailed)
+      }
+    }
+    recorder.onstop = () => {
+      const rawMime = recorder.mimeType || chunksRef.current[0]?.type || mimeType || 'audio/webm'
+      const chunks = chunksRef.current
+      const cancelled = cancelRecordRef.current
+      const tooLarge = tooLargeRef.current
+      chunksRef.current = []
+      chunkBytesRef.current = 0
+      stopMediaTracks()
+      if (unmountedRef.current) return
+      setRecordSeconds(0)
+      if (cancelled) {
+        setVoiceState('idle')
+        return
+      }
+      const curT = T[langRef.current]
+      if (tooLarge) {
+        setVoiceState('idle')
+        toast.error(curT.voiceTooLarge)
+        return
+      }
+      const normalized = normalizeClientAudioMime(rawMime)
+      if (!normalized) {
+        setVoiceState('idle')
+        toast.error(curT.voiceBadFormat)
+        return
+      }
+      const blob = new Blob(chunks, { type: normalized.mime })
+      if (blob.size <= 0) {
+        setVoiceState('idle')
+        toast.info(curT.voiceEmpty)
+        return
+      }
+      if (blob.size > MAX_AUDIO_BYTES) {
+        setVoiceState('idle')
+        toast.error(curT.voiceTooLarge)
+        return
+      }
+      setVoiceState('transcribing')
+      const file = new File([blob], `audio.${normalized.ext}`, { type: normalized.mime })
+      void (async () => {
+        try {
+          const res = await client.admin.builder.transcribe({ file })
+          if (unmountedRef.current) return
+          const text = res.text?.trim() ?? ''
+          if (!text) {
+            toast.info(T[langRef.current].voiceEmpty)
+          } else {
+            // Insert into composer without auto-sending so the user can review and edit
+            setDraft((prev) => appendTranscript(prev, text, 2000))
+            requestAnimationFrame(() => input.current?.focus())
+          }
+        } catch (err) {
+          if (unmountedRef.current) return
+          const code = (err as { code?: string })?.code
+          if (code === 'SERVICE_UNAVAILABLE') {
+            setVoiceUnavailable(true)
+            setVoiceNote(T[langRef.current].voiceUnavailable)
+            toast.error(T[langRef.current].voiceUnavailable)
+          } else {
+            toast.error(err instanceof Error && err.message ? err.message : T[langRef.current].voiceFailed)
+          }
+        } finally {
+          if (!unmountedRef.current) setVoiceState('idle')
+        }
+      })()
+    }
+    setRecordSeconds(0)
+    setVoiceState('recording')
+    recorder.start(1000)
+    timerRef.current = window.setInterval(() => {
+      const elapsedMs = Date.now() - startedAt
+      setRecordSeconds(Math.min(MAX_RECORD_MS / 1000, elapsedMs / 1000))
+      if (elapsedMs >= MAX_RECORD_MS && recorder.state !== 'inactive') {
+        recorder.stop()
+      }
+    }, 250)
+  }
+  function stopRecording(cancel = false) {
+    cancelRecordRef.current = cancel
+    const rec = recorderRef.current
+    if (rec && rec.state !== 'inactive') {
+      rec.stop()
+    } else {
+      stopMediaTracks()
+      setVoiceState('idle')
+      setRecordSeconds(0)
+    }
+  }
   async function domainReload() {
     try {
       setDom(await client.admin.builder.domain.get())
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed')
+      toast.error(error instanceof Error ? error.message : t.failed)
     }
   }
   async function domainDo(run: () => Promise<unknown>) {
@@ -283,7 +562,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
       await run()
       await domainReload()
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Failed')
+      toast.error(error instanceof Error ? error.message : t.failed)
     } finally {
       setDomBusy(false)
     }
@@ -329,25 +608,27 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
       const out = await client.admin.builder.inlineEdit(edit)
       if (out.matched && out.ok) {
         dispatch({ kind: 'restored', turn: out.turn as Turn })
-        toast.success('Saved')
+        toast.success(t.saved)
         void refreshSections()
       } else {
         pickSection(edit.sectionId, edit.blockId)
-        toast.info('Double-click edit unavailable for this text — ask AI in chat instead.')
+        toast.info(t.inlineUnavailable)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Save failed')
+      toast.error(error instanceof Error ? error.message : t.saveFailed)
     }
   }
 
-  async function submit(text: string) {
+  async function submit(text: string, opts?: { ignoreTarget?: boolean; translateTo?: UiLang }) {
     const message = text.trim()
     if (!message || state.busy) return
-    const files = attached
-    const target = selectedTarget
-    setDraft('')
-    setAttached([])
-    setSelectedTarget(null)
+    const files = opts?.ignoreTarget ? [] : attached
+    const target = opts?.ignoreTarget ? null : selectedTarget
+    if (!opts?.ignoreTarget) {
+      setDraft('')
+      setAttached([])
+      setSelectedTarget(null)
+    }
     dispatch({ kind: 'send', text: target ? `@${target.label} ${message}` : message, attachments: files.map((f) => f.url) })
     const controller = new AbortController()
     abort.current = controller
@@ -364,14 +645,22 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
         dispatch({ kind: 'event', event })
         // On a phone, show the result once the site changed
         if (event.type === 'done') {
+          if (opts?.translateTo) setContentLanguage(opts.translateTo)
           void refreshSections()
           if (window.matchMedia('(max-width: 1023px)').matches) setTab('preview')
         }
       }
     } catch (error) {
       if (controller.signal.aborted) return
-      dispatch({ kind: 'interrupted', message: error instanceof Error && error.message ? `${t.broke} (${error.message})` : t.broke })
+      const curT = T[langRef.current]
+      dispatch({ kind: 'interrupted', message: error instanceof Error && error.message ? `${curT.broke} (${error.message})` : curT.broke })
     }
+  }
+
+  function translateSite() {
+    if (!state.built || state.busy || outOfCredits || voiceState !== 'idle') return
+    const targetLang: UiLang = contentLanguage === 'bn' ? 'en' : 'bn'
+    void submit(buildTranslatePrompt(targetLang), { ignoreTarget: true, translateTo: targetLang })
   }
 
   function onSubmit(e: FormEvent) {
@@ -398,7 +687,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
         void refreshSections()
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Undo failed')
+      toast.error(error instanceof Error ? error.message : t.undoFailed)
     }
   }
   async function restore(turnId: string) {
@@ -408,7 +697,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
       void refreshSections()
       setHistoryOpen(false)
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Restore failed')
+      toast.error(error instanceof Error ? error.message : t.restoreFailed)
     }
   }
   async function publish() {
@@ -423,7 +712,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
         setPlanOpen(true)
       }
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'Publish failed')
+      toast.error(error instanceof Error ? error.message : t.publishFailed)
     } finally {
       setPublishing(false)
     }
@@ -435,7 +724,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
         <SparklesIcon className="size-8 text-muted-foreground" />
         <p className="text-sm text-muted-foreground">{t.unavailable}</p>
         <Button render={<Link to="/admin" />} variant="outline">
-          <ArrowLeftIcon /> Admin
+          <ArrowLeftIcon /> {t.admin}
         </Button>
       </div>
     )
@@ -443,26 +732,29 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
 
   const canUndo = !state.busy && state.messages.some((m) => m.role === 'assistant' && m.canRestore)
   const history = versions(state.messages)
+  const nextSiteLang: UiLang = contentLanguage === 'bn' ? 'en' : 'bn'
+  const voiceDisabled = !voiceSupported || voiceUnavailable || state.busy || voiceState === 'transcribing'
+  const voiceReason = !voiceSupported ? t.voiceUnsupported : voiceUnavailable ? t.voiceUnavailable : voiceNote
 
   return (
     <div data-name="ai-builder" className="flex h-dvh min-h-0 w-full flex-col overflow-x-clip bg-background">
       {/* Top bar */}
-      <header data-name="builder-bar" className="flex w-full min-w-0 shrink-0 items-center gap-2 border-b px-3 py-2">
+      <header data-name="builder-bar" className="flex w-full min-w-0 shrink-0 items-center gap-1 border-b px-2 py-2 sm:gap-2 sm:px-3">
         <Button
           size="sm"
           variant="outline"
           nativeButton={false}
           render={<a href={dashboardUrl} />}
-          className="shrink-0"
+          className="shrink-0 px-2 sm:px-2.5"
           data-testid="back-to-dashboard"
-          aria-label="Back to Dashboard"
+          aria-label={t.backToDashboard}
         >
           <ArrowLeftIcon />
-          <span className="hidden sm:inline 2xl:hidden">Dashboard</span>
-          <span className="hidden 2xl:inline">Back to Dashboard</span>
+          <span className="hidden sm:inline 2xl:hidden">{t.dashboard}</span>
+          <span className="hidden 2xl:inline">{t.backToDashboard}</span>
         </Button>
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <span className="grid size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+          <span className="hidden size-7 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground sm:grid">
             <SparklesIcon className="size-4" />
           </span>
           <div className="min-w-0 leading-tight">
@@ -472,24 +764,24 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
             </p>
           </div>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <div className="mr-1 hidden items-center rounded-lg border p-0.5 lg:flex" role="group" aria-label="Preview size">
-            <Button size="icon-sm" variant={device === 'desktop' ? 'secondary' : 'ghost'} aria-pressed={device === 'desktop'} aria-label="Desktop preview" onClick={() => setDevice('desktop')}>
+        <div className="flex shrink-0 items-center gap-0.5 sm:gap-1">
+          <div className="mr-1 hidden items-center rounded-lg border p-0.5 lg:flex" role="group" aria-label={t.previewSize}>
+            <Button size="icon-sm" variant={device === 'desktop' ? 'secondary' : 'ghost'} aria-pressed={device === 'desktop'} aria-label={t.desktopPreview} onClick={() => setDevice('desktop')}>
               <MonitorIcon />
             </Button>
-            <Button size="icon-sm" variant={device === 'mobile' ? 'secondary' : 'ghost'} aria-pressed={device === 'mobile'} aria-label="Mobile preview" onClick={() => setDevice('mobile')}>
+            <Button size="icon-sm" variant={device === 'mobile' ? 'secondary' : 'ghost'} aria-pressed={device === 'mobile'} aria-label={t.mobilePreview} onClick={() => setDevice('mobile')}>
               <SmartphoneIcon />
             </Button>
           </div>
-          <Button size="sm" variant="ghost" disabled={!canUndo} onClick={() => void undo()} aria-label={t.undo}>
+          <Button size="sm" variant="ghost" className="px-1.5 lg:px-2.5" disabled={!canUndo} onClick={() => void undo()} aria-label={t.undo}>
             <Undo2Icon />
             <span className="hidden lg:inline">{t.undo}</span>
           </Button>
-          <Button size="sm" variant="ghost" data-testid="domain-button" onClick={() => { setDomainOpen(true); void domainReload() }} aria-label={t.domain}>
+          <Button size="sm" variant="ghost" className="px-1.5 lg:px-2.5" data-testid="domain-button" onClick={() => { setDomainOpen(true); void domainReload() }} aria-label={t.domain}>
             <GlobeIcon />
             <span className="hidden lg:inline">{t.domain}</span>
           </Button>
-          <Button size="sm" variant="ghost" onClick={() => setHistoryOpen(true)} aria-label={t.history}>
+          <Button size="sm" variant="ghost" className="px-1.5 lg:px-2.5" onClick={() => setHistoryOpen(true)} aria-label={t.history}>
             <HistoryIcon />
             <span className="hidden lg:inline">{t.history}</span>
           </Button>
@@ -498,6 +790,19 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
               <ExternalLinkIcon />
             </Button>
           )}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="shrink-0 px-1.5 sm:px-2"
+            data-testid="lang-toggle"
+            aria-label={t.switchLang}
+            title={t.switchLang}
+            onClick={toggleLang}
+          >
+            <LanguagesIcon className="hidden sm:block" />
+            <span className="text-xs font-medium sm:hidden">{lang === 'en' ? 'বাং' : 'EN'}</span>
+            <span className="hidden text-xs font-medium sm:inline">{lang === 'en' ? 'বাংলা' : 'EN'}</span>
+          </Button>
           <Button
             size="icon-sm"
             variant="ghost"
@@ -508,7 +813,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
             <SunIcon className="hidden dark:block" />
             <MoonIcon className="dark:hidden" />
           </Button>
-          <Button size="sm" className="shrink-0 whitespace-nowrap" disabled={(site.published && !state.unpublished) || publishing || state.busy} onClick={() => void publish()}>
+          <Button size="sm" className="shrink-0 whitespace-nowrap px-2 sm:px-2.5" disabled={(site.published && !state.unpublished) || publishing || state.busy} onClick={() => void publish()}>
             {publishing ? <LoaderCircleIcon className="animate-spin" /> : <RocketIcon />}
             {t.publish}
           </Button>
@@ -616,7 +921,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
                     @{selectedTarget.label}
                     <button
                       type="button"
-                      aria-label="Clear selected section"
+                      aria-label={t.clearSection}
                       className="rounded p-0.5 hover:bg-primary/15"
                       onClick={() => setSelectedTarget(null)}
                     >
@@ -631,7 +936,7 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
                     <span key={a.url} className="flex items-center gap-1.5 rounded-lg border bg-muted/60 py-1 pr-1 pl-1 text-xs">
                       <img src={a.url} alt="" className="size-6 rounded object-cover" />
                       <span className="max-w-28 truncate">{a.kind === 'logo' ? t.attachLogo : a.name}</span>
-                      <button type="button" aria-label="Remove" className="rounded p-0.5 hover:bg-muted" onClick={() => setAttached((x) => x.filter((y) => y.url !== a.url))}>
+                      <button type="button" aria-label={t.remove} className="rounded p-0.5 hover:bg-muted" onClick={() => setAttached((x) => x.filter((y) => y.url !== a.url))}>
                         <XIcon className="size-3" />
                       </button>
                     </span>
@@ -653,14 +958,78 @@ export function AiBuilder({ initial }: { initial: BuilderStateData }) {
                 className="block max-h-48 min-h-14 w-full resize-none bg-transparent px-3 pt-3 text-base leading-relaxed outline-none placeholder:text-muted-foreground sm:text-sm"
                 style={{ fieldSizing: 'content' } as React.CSSProperties}
               />
-              <div className="flex items-center gap-1 px-2 pb-2">
+              {voiceState !== 'idle' && (
+                <div data-testid="voice-status" className="flex items-center gap-2 px-3 pb-1.5 text-xs text-muted-foreground" role="status" aria-live="polite">
+                  {voiceState === 'recording' ? (
+                    <>
+                      <span className="size-2 shrink-0 animate-pulse rounded-full bg-destructive" aria-hidden="true" />
+                      <span className="font-medium tabular-nums text-foreground">
+                        {formatDuration(recordSeconds)} / {formatDuration(MAX_RECORD_MS / 1000)}
+                      </span>
+                      <button
+                        type="button"
+                        data-testid="voice-cancel"
+                        className="ml-auto inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted-foreground hover:bg-muted hover:text-foreground"
+                        onClick={() => stopRecording(true)}
+                      >
+                        <XIcon className="size-3" /> {t.voiceCancel}
+                      </button>
+                    </>
+                  ) : (
+                    <>
+                      <LoaderCircleIcon className="size-3.5 animate-spin text-primary" />
+                      <span>{t.voiceTranscribing}</span>
+                    </>
+                  )}
+                </div>
+              )}
+              <div className="flex items-center gap-0.5 px-2 pb-2 sm:gap-1">
                 <AttachButton label={t.attachLogo} icon={<PaperclipIcon />} disabled={uploading || state.busy} onFile={(f) => void attach('logo', f)} />
                 <AttachButton label={t.attachImage} icon={<ImageIcon />} disabled={uploading || state.busy} onFile={(f) => void attach('image', f)} />
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-testid="translate-site"
+                  disabled={!state.built || state.busy || outOfCredits || voiceState !== 'idle'}
+                  onClick={translateSite}
+                  aria-label={t.translateSite(nextSiteLang)}
+                  title={t.translateSite(nextSiteLang)}
+                  className="px-2 text-muted-foreground"
+                >
+                  <LanguagesIcon />
+                  <span className="sm:hidden">{t.translateShortMobile(nextSiteLang)}</span>
+                  <span className="hidden sm:inline">{t.translateShort(nextSiteLang)}</span>
+                </Button>
                 {uploading && <LoaderCircleIcon className="size-4 animate-spin text-muted-foreground" />}
-                <Button type="submit" size="icon" className="ml-auto rounded-full" disabled={!draft.trim() || state.busy || outOfCredits} aria-label={t.send}>
+                <Button
+                  type="button"
+                  size="icon-sm"
+                  variant={voiceState === 'recording' ? 'destructive' : 'ghost'}
+                  className="ml-auto rounded-full"
+                  data-testid="voice-button"
+                  disabled={voiceState === 'recording' ? false : voiceDisabled}
+                  onClick={() => (voiceState === 'recording' ? stopRecording(false) : void startRecording())}
+                  aria-label={voiceState === 'recording' ? t.voiceStop : voiceReason || t.voiceStart}
+                  title={voiceState === 'recording' ? t.voiceStop : voiceReason || t.voiceStart}
+                >
+                  {voiceState === 'transcribing' ? (
+                    <LoaderCircleIcon className="animate-spin" />
+                  ) : voiceState === 'recording' ? (
+                    <SquareIcon className="size-3.5 fill-current" />
+                  ) : (
+                    <MicIcon />
+                  )}
+                </Button>
+                <Button type="submit" size="icon" className="rounded-full" disabled={!draft.trim() || state.busy || outOfCredits || voiceState !== 'idle'} aria-label={t.send}>
                   {state.busy ? <LoaderCircleIcon className="animate-spin" /> : <ArrowUpIcon />}
                 </Button>
               </div>
+              {voiceState === 'idle' && voiceReason && (
+                <p data-testid="voice-note" className="px-3 pb-2 text-xs text-muted-foreground" role="status">
+                  {voiceReason}
+                </p>
+              )}
             </div>
           </form>
         </section>

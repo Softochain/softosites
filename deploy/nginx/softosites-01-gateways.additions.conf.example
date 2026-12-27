@@ -1,0 +1,68 @@
+# Append to /etc/nginx/conf.d/softosites-01-gateways.conf ONLY for the waves being rolled out (after backing up first).
+# Do NOT copy directly without removing blocks for apps you are not starting yet.
+#
+# TLS cert: uses /etc/letsencrypt/live/aisitebuilder-wildcard/{fullchain,privkey}.pem (DNS-01, valid until 2027-03-24),
+# which covers *.aisitebuilder.softochain.com. Do NOT use /etc/letsencrypt/live/softosites-gateways/ here — its SANs
+# only cover gw-bkash, gw-pathao, gw-pos, and gw-sslcommerz.
+#
+# Listener matches live HestiaCP IP-specific binding (156.67.26.202:443 ssl; no http2 directive on nginx 1.31.11).
+
+# --- Wave 1: Ready BD payment & courier apps ---
+server {
+    listen 156.67.26.202:443 ssl;
+    server_name gw-aamarpay.aisitebuilder.softochain.com;
+    ssl_certificate     /etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/aisitebuilder-wildcard/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 2m;
+    location / { proxy_pass http://127.0.0.1:5540; include /etc/nginx/softosites-proxy.inc; }
+}
+server {
+    listen 156.67.26.202:443 ssl;
+    server_name gw-steadfast.aisitebuilder.softochain.com;
+    ssl_certificate     /etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/aisitebuilder-wildcard/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 2m;
+    location / { proxy_pass http://127.0.0.1:5500; include /etc/nginx/softosites-proxy.inc; }
+}
+server {
+    listen 156.67.26.202:443 ssl;
+    server_name gw-redx.aisitebuilder.softochain.com;
+    ssl_certificate     /etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/aisitebuilder-wildcard/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 2m;
+    location / { proxy_pass http://127.0.0.1:5600; include /etc/nginx/softosites-proxy.inc; }
+}
+
+# --- Wave 2: Optional international payment apps ---
+server {
+    listen 156.67.26.202:443 ssl;
+    server_name gw-stripe.aisitebuilder.softochain.com;
+    ssl_certificate     /etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/aisitebuilder-wildcard/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 2m;
+    location / { proxy_pass http://127.0.0.1:4600; include /etc/nginx/softosites-proxy.inc; }
+}
+server {
+    listen 156.67.26.202:443 ssl;
+    server_name gw-paypal.aisitebuilder.softochain.com;
+    ssl_certificate     /etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/aisitebuilder-wildcard/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    client_max_body_size 2m;
+    location / { proxy_pass http://127.0.0.1:5300; include /etc/nginx/softosites-proxy.inc; }
+}
+
+# --- Wave 3 (GATED — uncomment ONLY after Nagad merchant PDF sandbox check + baseUrl SSRF fix) ---
+# server {
+#     listen 156.67.26.202:443 ssl;
+#     server_name gw-nagad.aisitebuilder.softochain.com;
+#     ssl_certificate     /etc/letsencrypt/live/aisitebuilder-wildcard/fullchain.pem;
+#     ssl_certificate_key /etc/letsencrypt/live/aisitebuilder-wildcard/privkey.pem;
+#     ssl_protocols TLSv1.2 TLSv1.3;
+#     client_max_body_size 2m;
+#     location / { proxy_pass http://127.0.0.1:5520; include /etc/nginx/softosites-proxy.inc; }
+# }

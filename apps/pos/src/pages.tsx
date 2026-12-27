@@ -110,6 +110,9 @@ export function PosPage({ config }: { config: PosConfig }) {
       <dialog id="sheet" class="sheet">
         <div class="sheet-body" id="sheet-body"></div>
       </dialog>
+      <dialog id="prompt-sheet" class="sheet">
+        <div class="sheet-body" id="prompt-body"></div>
+      </dialog>
       <iframe id="print-frame" class="print-frame" title="receipt" aria-hidden="true" tabindex={-1}></iframe>
     </Shell>
   )

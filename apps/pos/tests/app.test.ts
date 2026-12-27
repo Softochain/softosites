@@ -1,8 +1,9 @@
 // The routes, with ShopNex replaced by stubs: who is asking (shop, staff member), the shop's app storage, and the
 // ShopNex POS endpoints (plan, permission, sales, refunds). The database is real (embedded Postgres).
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { after, before, beforeEach, describe, test } from 'node:test'
-import { Hono } from 'hono'
+import { Hono, type Context } from 'hono'
 import type { ShopnexApp } from '@shopnex/app'
 import { buildApp } from '../src/app'
 import type { CoreOrder, PosCore } from '../src/core'
@@ -484,5 +485,57 @@ describe('return refunds in the cash report (X and Z)', () => {
     const x = await xOf(session.id)
     assert.equal(x.sales, 1)
     assert.equal(x.expectedCashCents, 100_000 + 48_000 - 23_000)
+  })
+})
+
+describe('admin iframe compatibility', () => {
+  test('counter page sets Content-Security-Policy frame-ancestors when authenticated with Hono context', async () => {
+    const cspShopnex = {
+      routes: new Hono(),
+      authenticate: async (c: Context | Request) => {
+        if (!(c instanceof Request)) c.header('Content-Security-Policy', `frame-ancestors ${shop.instance}`)
+        return {
+          ...shop,
+          userId: user,
+          shop: { name: 'Dhaka Fashion', currency: 'BDT' },
+          data: {
+            get: async (key: string) => saved.get(key) ?? null,
+            set: async (key: string, value: unknown) => void saved.set(key, value),
+          },
+        }
+      },
+    } as unknown as ShopnexApp
+    const cspApp = buildApp({
+      shopnex: cspShopnex,
+      store,
+      icon: '<svg/>',
+      assets: { cart: '/* cart */', client: '/* client */', css: '/* css */' },
+      coreFor: () => core,
+    })
+    const res = await cspApp.request('/')
+    assert.equal(res.status, 200)
+    assert.equal(res.headers.get('content-security-policy'), `frame-ancestors ${shop.instance}`)
+  })
+
+  test('counter page includes stacked prompt dialog and avoids iframe-blocked native modals', async () => {
+    const html = await (await app.request('/')).text()
+    assert.match(html, /<dialog[^>]*id="prompt-sheet"/)
+    assert.match(html, /id="prompt-body"/)
+
+    const clientJs = readFileSync(new URL('../src/pos-client.js', import.meta.url), 'utf8')
+    const withoutComments = clientJs.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '')
+    assert.doesNotMatch(
+      withoutComments,
+      /(?<![.\w$])(?:window\.)?(?:alert|confirm|prompt)\s*\(/,
+      'pos-client.js must not call native alert/confirm/prompt (blocked inside sandboxed iframe without allow-modals)',
+    )
+    assert.match(clientJs, /function openPrintPopup\(/)
+    assert.match(clientJs, /function askConfirm\(/)
+    assert.match(clientJs, /function askPrompt\(/)
+    assert.equal(
+      (withoutComments.match(/\blocalStorage\.(?:getItem|setItem)\s*\(/g) ?? []).length,
+      2,
+      'localStorage access must stay confined to readStore/writeStore helpers',
+    )
   })
 })

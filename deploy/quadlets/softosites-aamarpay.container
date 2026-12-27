@@ -1,0 +1,20 @@
+[Unit]
+Description=SoftoSites aamarPay payments app (port 5540)
+After=softosites.service
+
+[Container]
+ContainerName=aamarpay
+Image=ghcr.io/softochain/softosites:d85bd8c2
+EnvironmentFile=/etc/softosites/gateways.env
+Environment=NODE_ENV=production PORT=5540 AAMARPAY_APP_URL=https://gw-aamarpay.aisitebuilder.softochain.com SHOPNEX_INTERNAL_URL=http://softosites:3001
+Network=softosites.network
+PublishPort=127.0.0.1:5540:5540
+WorkingDir=/app/apps/aamarpay
+Exec=/app/apps/aamarpay/node_modules/.bin/tsx src/server.ts
+PodmanArgs=--memory=256m
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target

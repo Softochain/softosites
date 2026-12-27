@@ -73,6 +73,7 @@ button { cursor: pointer; touch-action: manipulation }
 .sheet::backdrop { background: #0007 }
 .sheet-body { padding: 1rem; display: flex; flex-direction: column; gap: .75rem; overflow: auto; max-height: 92dvh }
 .sheet h2 { margin: 0; font-size: 1.2rem }
+.prompt-form { display: flex; flex-direction: column; gap: .75rem }
 .sheet .row { display: flex; gap: .5rem; align-items: center; flex-wrap: wrap }
 .sheet label { display: flex; flex-direction: column; gap: .25rem; font-size: .9rem; color: var(--muted); flex: 1 }
 .sheet input, .sheet select, .sheet textarea { min-height: 48px; padding: 0 .8rem; border-radius: 10px; border: 1px solid var(--line); background: var(--bg); color: var(--ink); font-size: 1.05rem }
@@ -96,7 +97,7 @@ table.report { width: 100%; border-collapse: collapse; font-variant-numeric: tab
 table.report td, table.report th { padding: .35rem .25rem; border-bottom: 1px solid var(--line); text-align: right }
 table.report td:first-child, table.report th:first-child { text-align: left }
 .print-frame { position: fixed; width: 0; height: 0; border: 0; visibility: hidden }
-.toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: .6rem 1rem; border-radius: 10px; z-index: 10; max-width: 90vw }
+.toast { position: fixed; left: 50%; bottom: 1.2rem; transform: translateX(-50%); background: var(--ink); color: var(--bg); padding: .6rem 1rem; border-radius: 10px; z-index: 10; max-width: 90vw; pointer-events: none }
 .no-access { max-width: 520px; margin: 15vh auto; padding: 1.5rem; background: var(--panel); border-radius: var(--radius); border: 1px solid var(--line) }
 
 /* Phone: one pane; the cart slides up from a bar that shows the total */

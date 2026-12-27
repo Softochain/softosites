@@ -12,7 +12,7 @@
 // there is no template fallback, because the customer is watching and can simply try again.
 import { randomUUID } from 'node:crypto'
 import { and, asc, desc, eq } from 'drizzle-orm'
-import { aiService } from '@shopnex/ai'
+import { KeyPool, aiService, platformAi } from '@shopnex/ai'
 import { shops, type Shop } from '@shopnex/core/schema'
 import { db } from '@shopnex/db'
 import { createLogger } from '@shopnex/log'
@@ -54,6 +54,10 @@ export type BuilderState = {
   managed: boolean
   shopName: string
   language: Lang
+  /** Detected language of the site's current copy (for the BN <-> EN translate button) */
+  contentLanguage: Lang
+  /** True when the server has at least one Groq key configured and platform AI is enabled (never leaks keys) */
+  voiceAvailable: boolean
   category: ShopCategory | null
   ecommerce: boolean
   storefrontUrl: string | null
@@ -187,6 +191,55 @@ export function languageOf(message: string, shop: Pick<Shop, 'language'>): Lang 
   if (BENGALI.test(message)) return 'bn'
   if (/[a-z]{3,}/i.test(message)) return 'en'
   return builderUiLanguage(shop)
+}
+
+const TRANSLATE_TO_BN_RE =
+  /^(?:(?:please|plz|pls)\s+)?translate\s+(?:all|the|my|our|entire|whole|visible|this)?[\s\w-]{0,40}\b(?:to|into)\s+(?:bangla|bengali|বাংলা)\b/i
+const TRANSLATE_TO_EN_RE =
+  /^(?:(?:please|plz|pls)\s+)?translate\s+(?:all|the|my|our|entire|whole|visible|this)?[\s\w-]{0,40}\b(?:to|into)\s+(?:english|ইংরেজি)\b/i
+const BN_TRANSLATE_TO_BN_RE = /(?:পুরো\s+সাইট|সব\s+লেখা|সাইটটি).{0,30}বাংলায়\s+অনুবাদ/
+const BN_TRANSLATE_TO_EN_RE = /(?:পুরো\s+সাইট|সব\s+লেখা|সাইটটি).{0,30}ইংরেজিতে\s+অনুবাদ/
+
+/** Target language when the owner asks to translate the whole site, else null. */
+export function requestedTranslateLanguage(message: string): Lang | null {
+  const m = message.trim()
+  if (TRANSLATE_TO_BN_RE.test(m) || BN_TRANSLATE_TO_BN_RE.test(m)) return 'bn'
+  if (TRANSLATE_TO_EN_RE.test(m) || BN_TRANSLATE_TO_EN_RE.test(m)) return 'en'
+  return null
+}
+
+/** Lightweight content-language detection for a stored theme document without fetching the storefront manifest. */
+export function detectDocLanguage(doc: StoredThemeDocument | null | undefined, fallback: Lang = 'en'): Lang {
+  const parts: string[] = []
+  const skipKey = /(?:^|_)(?:id|type|link|url|href|image|photo|logo|icon|color|font|height|width|align|layout|style|variant|mode|size|aspect|ratio|columns|gap|padding|margin|radius|position|order|target|direction|format|animation|fit|scheme|overlay|opacity|speed|delay|duration)$/i
+  const copyKey = /(?:heading|title|text|label|question|answer|quote|author|name|description|subtitle|caption|tagline|content|body|summary|message|eyebrow|cta)/i
+  const visit = (v: unknown, key?: string) => {
+    if (typeof v === 'string') {
+      const s = v.trim()
+      if (!s || /^https?:\/\//i.test(s) || s.startsWith('/') || /^#[0-9a-f]{3,8}$/i.test(s)) return
+      // Ignore single lowercase slug/enum tokens (e.g. "medium", "left", "center", "solid", "true") unless key is copy
+      if (!key || !copyKey.test(key)) {
+        if (/^[a-z0-9_-]+$/.test(s)) return
+      }
+      parts.push(s)
+    } else if (Array.isArray(v)) {
+      for (const item of v) visit(item, key)
+    } else if (v && typeof v === 'object') {
+      for (const [k, val] of Object.entries(v)) {
+        if (skipKey.test(k)) continue
+        visit(val, k)
+      }
+    }
+  }
+  for (const s of doc?.pages?.home?.sections ?? []) {
+    visit(s.settings)
+    visit(s.blocks)
+  }
+  const text = parts.join(' ')
+  const bn = (text.match(/[\u0980-\u09FF]/g) ?? []).length
+  const latin = (text.match(/[A-Za-z]/g) ?? []).length
+  if (bn + latin < 6) return fallback
+  return bn > latin ? 'bn' : 'en'
 }
 
 /**
@@ -345,6 +398,66 @@ export function placeAttachments(doc: StoredThemeDocument, attachments: Attachme
   return out
 }
 
+/**
+ * Restores non-empty media settings (images, logo, block images) that `keepUntouched` can lose when
+ * `validateGeneratedSection` fills blank defaults (`''`) for non-writable image fields.
+ */
+export function preserveMediaSettings(
+  definition: ThemeDefinition,
+  before: StoredThemeDocument | null,
+  after: StoredThemeDocument,
+): StoredThemeDocument {
+  if (!before) return after
+  const out = structuredClone(after) as StoredThemeDocument
+  const isBlank = (v: unknown) => v === undefined || v === null || (typeof v === 'string' && v.trim() === '')
+  const isMediaKey = (k: string) => /image|photo|picture|background|logo|favicon|banner|avatar/i.test(k) && !/(alt|overlay|opacity|position|ratio|size|width|height)/i.test(k)
+
+  const beforeGlobal = (before.settings ?? {}) as Record<string, unknown>
+  const afterGlobal = (out.settings ??= {}) as Record<string, unknown>
+  const globalMediaIds = new Set(
+    definition.settings.filter((f) => f.type === 'image' || isMediaKey(f.id)).map((f) => f.id),
+  )
+  for (const [k, v] of Object.entries(beforeGlobal)) {
+    if ((globalMediaIds.has(k) || isMediaKey(k)) && !isBlank(v) && isBlank(afterGlobal[k])) {
+      afterGlobal[k] = v
+    }
+  }
+
+  const beforeHome = before.pages?.home?.sections ?? []
+  const byId = new Map(beforeHome.map((s) => [s.id, s]))
+  for (const s of out.pages?.home?.sections ?? []) {
+    const prev = byId.get(s.id)
+    if (!prev || prev.type !== s.type) continue
+    const def = definition.sections[s.type]
+    const secMediaIds = new Set(
+      (def?.settings ?? []).filter((f) => f.type === 'image').map((f) => f.id),
+    )
+    const afterSecSettings = (s.settings ??= {}) as Record<string, unknown>
+    for (const [k, v] of Object.entries(prev.settings ?? {})) {
+      if ((secMediaIds.has(k) || isMediaKey(k)) && !isBlank(v) && isBlank(afterSecSettings[k])) {
+        afterSecSettings[k] = v
+      }
+    }
+    const prevBlocks = prev.blocks ?? []
+    const nextBlocks = s.blocks ?? []
+    for (let i = 0; i < Math.min(prevBlocks.length, nextBlocks.length); i++) {
+      const pb = prevBlocks[i]!
+      const nb = nextBlocks[i]!
+      if (pb.type !== nb.type) continue
+      const blockMediaIds = new Set(
+        (def?.blocks[pb.type]?.settings ?? []).filter((f) => f.type === 'image').map((f) => f.id),
+      )
+      const afterBlockSettings = (nb.settings ??= {}) as Record<string, unknown>
+      for (const [k, v] of Object.entries(pb.settings ?? {})) {
+        if ((blockMediaIds.has(k) || isMediaKey(k)) && !isBlank(v) && isBlank(afterBlockSettings[k])) {
+          afterBlockSettings[k] = v
+        }
+      }
+    }
+  }
+  return out
+}
+
 function view(row: SoftochainBuilderTurn): TurnView {
   return {
     id: row.id,
@@ -386,6 +499,8 @@ export async function state(shopId: string): Promise<BuilderState> {
       managed: false,
       shopName: '',
       language: 'en',
+      contentLanguage: 'en',
+      voiceAvailable: false,
       category: null,
       ecommerce: true,
       storefrontUrl: null,
@@ -402,6 +517,7 @@ export async function state(shopId: string): Promise<BuilderState> {
   const { shop, sc } = row
   const live = await themeService.getLive(shopId, db)
   const copy = live ? await themeService.get(shopId, live.id, db) : null
+  const activeDoc = (copy?.draft ?? copy?.published) as StoredThemeDocument | null | undefined
   const storefrontUrl = (await withStorefrontUrl(shop)).storefrontUrl ?? null
   const ready = await previewReady(shop)
   const turns = await db
@@ -414,11 +530,13 @@ export async function state(shopId: string): Promise<BuilderState> {
     managed: true,
     shopName: shop.name,
     language: builderUiLanguage(shop),
+    contentLanguage: detectDocLanguage(activeDoc, 'en'),
+    voiceAvailable: voiceConfigured(),
     category: sc.category as ShopCategory,
     ecommerce: featureView(sc).features.ecommerce.enabled,
     storefrontUrl,
     themeCopyId: live?.id ?? null,
-    sections: sectionLabels((copy?.draft ?? copy?.published) as StoredThemeDocument | null | undefined),
+    sections: sectionLabels(activeDoc),
     build: await buildView(db, shopId),
     prompt: sc.prompt ?? null,
     credits: await credits(shopId),
@@ -571,7 +689,8 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
 
   const rawCurrent = baseDoc ? currentSite(definition, baseDoc) : undefined
   const current = rawCurrent ? { ...rawCurrent, sections: rawCurrent.sections.slice(0, 12) } : undefined
-  const siteLang = kind === 'edit' ? siteLanguage(definition, baseDoc, lang) : lang
+  const translateTarget = kind === 'edit' ? requestedTranslateLanguage(message) : null
+  const siteLang = kind === 'edit' ? (translateTarget ?? siteLanguage(definition, baseDoc, lang)) : lang
   let spec: SiteSpec
   try {
     const result = await aiService.run(
@@ -635,7 +754,11 @@ export async function* chat(shopId: string, userId: string | null, input: ChatIn
     before = (copy?.draft ?? copy?.published ?? null) as StoredThemeDocument | null
     const made = themeDocument(definition, spec, before)
     sections = made.sections
-    after = placeAttachments(keepUntouched(definition, before, made.document), attachments, definition)
+    after = placeAttachments(
+      preserveMediaSettings(definition, before, keepUntouched(definition, before, made.document)),
+      attachments,
+      definition,
+    )
     await themeService.saveDraft(shopId, copyId, after, db)
     await publishPreview(shopId, sc)
   }
@@ -827,4 +950,202 @@ export async function publish(shopId: string): Promise<PublishResult> {
   await themeService.publish(shopId, live.id, db)
   await purgeStorefrontNow(shopId)
   return { published: true, storefrontUrl: (await withStorefrontUrl(row.shop)).storefrontUrl ?? null }
+}
+
+// ── voice transcription (Groq Whisper) ───────────────────────────────────────
+
+export const MAX_AUDIO_BYTES = 2 * 1024 * 1024
+export const MAX_AUDIO_SECONDS = 25
+export const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo'
+const TRANSCRIBE_URL = 'https://api.groq.com/openai/v1/audio/transcriptions'
+const TRANSCRIBE_TIMEOUT_MS = 25_000
+
+const ALLOWED_AUDIO_EXT: Record<string, string> = {
+  'audio/webm': 'webm',
+  'audio/ogg': 'ogg',
+  'audio/mp4': 'mp4',
+  'audio/mpeg': 'mp3',
+  'audio/wav': 'wav',
+}
+
+/** Strips codec/parameters and checks the strict audio MIME allowlist. */
+export function normalizeAudioMime(raw: string | null | undefined): { mime: string; ext: string } | null {
+  if (!raw) return null
+  const mime = raw.split(';')[0]?.trim().toLowerCase() ?? ''
+  const ext = ALLOWED_AUDIO_EXT[mime]
+  return ext ? { mime, ext } : null
+}
+
+/** Verifies container magic bytes so spoofed Content-Type uploads are rejected. */
+export function matchesAudioMagic(bytes: Uint8Array, mime: string): boolean {
+  if (bytes.byteLength < 4) return false
+  const ascii = (start: number, end: number) =>
+    String.fromCharCode(...bytes.subarray(start, end))
+  switch (mime) {
+    case 'audio/webm':
+      return bytes[0] === 0x1a && bytes[1] === 0x45 && bytes[2] === 0xdf && bytes[3] === 0xa3
+    case 'audio/ogg':
+      return ascii(0, 4) === 'OggS'
+    case 'audio/mp4':
+      return bytes.byteLength >= 8 && ascii(4, 8) === 'ftyp'
+    case 'audio/mpeg':
+      return ascii(0, 3) === 'ID3' || (bytes[0] === 0xff && ((bytes[1] ?? 0) & 0xe0) === 0xe0)
+    case 'audio/wav':
+      return bytes.byteLength >= 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WAVE'
+    default:
+      return false
+  }
+}
+
+export async function isManaged(shopId: string): Promise<boolean> {
+  return (await managed(shopId)) !== null
+}
+
+/** Boolean-only availability flag (never exposes keys or counts). */
+export function voiceConfigured(): boolean {
+  const cfg = platformAi().config
+  return !cfg.disabled && cfg.keys.groq.length > 0
+}
+
+export type TranscribeErrorCode = 'INVALID_AUDIO' | 'TOO_LARGE' | 'NOT_CONFIGURED' | 'RATE_LIMITED' | 'UPSTREAM_FAILED'
+
+export class TranscribeError extends Error {
+  constructor(
+    readonly code: TranscribeErrorCode,
+    message: string,
+  ) {
+    super(message)
+  }
+}
+
+type TranscribeFetch = (url: string, init: RequestInit) => Promise<Response>
+let transcribeFetch: TranscribeFetch = (url, init) => fetch(url, init)
+/** Tests: replace the upstream Groq Whisper fetch without touching the network. */
+export function setTranscribeFetch(fn: TranscribeFetch | null) {
+  transcribeFetch = fn ?? ((url, init) => fetch(url, init))
+}
+
+let whisperPool: { keysRef: readonly string[]; pool: KeyPool } | null = null
+function getWhisperPool(keys: string[]): KeyPool {
+  if (!whisperPool || whisperPool.keysRef !== keys) {
+    whisperPool = { keysRef: keys, pool: new KeyPool({ groq: keys }) }
+  }
+  return whisperPool.pool
+}
+
+/** Tests: drop cached Whisper cooldown state between runs. */
+export function resetWhisperPool() {
+  whisperPool = null
+}
+
+function classifyWhisperFailure(status: number): 'rate_limited' | 'quota_exhausted' | 'auth' | 'timeout' | 'server_error' | null {
+  if (status === 429) return 'rate_limited'
+  if (status === 401 || status === 403) return 'auth'
+  if (status === 408) return 'timeout'
+  if (status >= 500) return 'server_error'
+  return null
+}
+
+function parseRetryAfterMs(res: Response): number | undefined {
+  const value = res.headers.get('retry-after')
+  if (!value) return undefined
+  const seconds = Number(value)
+  if (Number.isFinite(seconds) && seconds >= 0) return seconds * 1000
+  const at = Date.parse(value)
+  return Number.isFinite(at) ? Math.max(0, at - Date.now()) : undefined
+}
+
+/**
+ * Transcribes short recorded audio with Groq Whisper (`whisper-large-v3-turbo`), reusing the platform's existing
+ * `SOFTOSITES_AI_GROQ_KEYS` pool read-only. Audio stays in memory only and keys are never logged.
+ */
+export async function transcribeAudio(
+  bytes: Uint8Array,
+  rawMime: string,
+  opts: { shopId?: string; language?: Lang } = {},
+): Promise<{ text: string }> {
+  const info = normalizeAudioMime(rawMime)
+  if (!info) {
+    throw new TranscribeError('INVALID_AUDIO', 'Unsupported audio format. Please record WebM, OGG, MP4, MP3, or WAV audio.')
+  }
+  if (bytes.byteLength === 0) {
+    throw new TranscribeError('INVALID_AUDIO', 'Audio recording is empty.')
+  }
+  if (bytes.byteLength > MAX_AUDIO_BYTES) {
+    throw new TranscribeError('TOO_LARGE', 'Audio recording exceeds the 2 MB limit.')
+  }
+  if (!matchesAudioMagic(bytes, info.mime)) {
+    throw new TranscribeError('INVALID_AUDIO', 'The uploaded file does not look like valid audio.')
+  }
+
+  const cfg = platformAi().config
+  if (cfg.disabled || cfg.keys.groq.length === 0) {
+    throw new TranscribeError('NOT_CONFIGURED', 'Voice input is not configured on this server.')
+  }
+
+  const pool = getWhisperPool(cfg.keys.groq)
+  const tried = new Set<string>()
+  let sawRateLimit = false
+  let triedAny = false
+
+  for (let lease = pool.next('groq', tried); lease; lease = pool.next('groq', tried)) {
+    tried.add(lease.label)
+    triedAny = true
+    const form = new FormData()
+    form.append('file', new Blob([new Uint8Array(bytes)], { type: info.mime }), `audio.${info.ext}`)
+    form.append('model', GROQ_WHISPER_MODEL)
+    form.append('response_format', 'json')
+    if (opts.language) form.append('language', opts.language)
+
+    let res: Response
+    try {
+      res = await transcribeFetch(TRANSCRIBE_URL, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${lease.key}` },
+        body: form,
+        redirect: 'error',
+        signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
+      })
+    } catch (err) {
+      const timedOut = err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError')
+      pool.failed(lease, timedOut ? 'timeout' : 'server_error')
+      log.warn({ shopId: opts.shopId, keyLabel: lease.label, reason: timedOut ? 'timeout' : 'network_error' }, 'builder: transcribe failed')
+      continue
+    }
+
+    if (!res.ok) {
+      const kind = classifyWhisperFailure(res.status)
+      if (res.status === 429) sawRateLimit = true
+      log.warn({ shopId: opts.shopId, keyLabel: lease.label, status: res.status, reason: kind ?? 'rejected' }, 'builder: transcribe failed')
+      if (!kind) {
+        throw new TranscribeError('INVALID_AUDIO', 'Could not transcribe this audio clip. Please record again.')
+      }
+      pool.failed(lease, kind, parseRetryAfterMs(res))
+      continue
+    }
+
+    let payload: unknown
+    try {
+      payload = await res.json()
+    } catch {
+      pool.failed(lease, 'server_error')
+      log.warn({ shopId: opts.shopId, keyLabel: lease.label, reason: 'invalid_json' }, 'builder: transcribe failed')
+      continue
+    }
+
+    const rawText = (payload as { text?: unknown } | null)?.text
+    if (typeof rawText !== 'string') {
+      pool.failed(lease, 'server_error')
+      log.warn({ shopId: opts.shopId, keyLabel: lease.label, reason: 'missing_text' }, 'builder: transcribe failed')
+      continue
+    }
+
+    pool.succeeded(lease)
+    return { text: rawText.trim().slice(0, MAX_MESSAGE) }
+  }
+
+  if (sawRateLimit || !triedAny) {
+    throw new TranscribeError('RATE_LIMITED', 'Voice transcription is busy right now. Please try again in a minute.')
+  }
+  throw new TranscribeError('UPSTREAM_FAILED', 'Voice transcription failed just now. Please try again.')
 }
