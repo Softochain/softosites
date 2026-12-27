@@ -211,7 +211,8 @@ type SelectedTarget = { sectionId: string; blockId?: string; label: string }
 
 function dashboardUrlOf(checkoutUrl: string): string {
   try {
-    return `${new URL(checkoutUrl).origin}/client/sites`
+    const origin = new URL(checkoutUrl).origin.replace('://billing.', '://')
+    return `${origin}/client/sites`
   } catch {
     return 'https://softochain.com/client/sites'
   }
