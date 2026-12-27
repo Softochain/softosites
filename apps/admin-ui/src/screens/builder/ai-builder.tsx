@@ -225,7 +225,7 @@ function fallbackSectionLabel(sectionId: string): string {
 
 export function AiBuilder({ initial }: { initial: BuilderStateData }) {
   // Default builder UI to English; Bangla strings stay intact in T.bn for later re-enable.
-  const lang: 'bn' | 'en' = 'en'
+  const lang = 'en' as 'bn' | 'en'
   const t = T[lang]
   const dashboardUrl = dashboardUrlOf(initial.site.checkoutUrl)
   const [sections, setSections] = useState<ThemePreviewLabel[]>(initial.sections ?? [])
