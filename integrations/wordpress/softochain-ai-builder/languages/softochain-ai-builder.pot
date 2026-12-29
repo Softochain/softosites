@@ -667,5 +667,25 @@ msgid "SoftoChain AI (hosted)"
 msgstr ""
 
 #: includes/providers/class-softochain-provider.php:43
-msgid "Hosted by SoftoChain: no API key needed on SoftoChain hosting (a site token is added automatically). The hosted API is not live yet, so this option currently returns a built-in sample plan."
+msgid "Hosted by SoftoChain (default endpoint: https://aisitebuilder.softochain.com/api/builder). Needs a site token bound to this site address; on SoftoChain hosting a token is provided for you. Without a token, no request is sent. Use the Mock provider for an offline sample plan."
+msgstr ""
+
+#: includes/providers/class-softochain-provider.php:121
+msgid "SoftoChain hosted AI needs a site token. Enter your site token in AI Site Builder → Settings, or switch to the Mock provider."
+msgstr ""
+
+#: includes/providers/class-softochain-provider.php:128
+msgid "SoftoChain hosted AI needs an endpoint URL. Set it in AI Site Builder → Settings."
+msgstr ""
+
+#: includes/providers/class-softochain-provider.php:135
+msgid "The SoftoChain hosted AI endpoint must use https:// (http:// is only allowed for localhost)."
+msgstr ""
+
+#: includes/providers/class-softochain-provider.php:142
+msgid "SoftoChain hosted AI is disabled on this site."
+msgstr ""
+
+#: includes/class-settings.php:185
+msgid "Invalid URL for endpoint. Use https:// (http:// is only allowed for localhost)."
 msgstr ""

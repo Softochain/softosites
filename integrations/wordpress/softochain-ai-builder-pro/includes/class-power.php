@@ -245,7 +245,8 @@ class Power {
 			}
 		}
 		$preview = preg_replace( '/\s+/', ' ', mb_substr( $main, 0, 120 ) );
-		$preview = preg_replace( '/((?:pass(?:word)?|secret|token|key)\s*[=:]\s*)\S+/i', '$1***', (string) $preview );
+		$preview = preg_replace( '/((?:pass(?:word)?|secret|token|api_?key|key)[\'"]?\s*(?:=>|[=:])\s*)(?:\'[^\']*\'|"[^"]*"|\S+)/i', '$1***', (string) $preview );
+		$preview = preg_replace( '/(\bBearer\s+)\S+/i', '$1***', (string) $preview );
 		$row     = array(
 			't'     => time(),
 			'user'  => get_current_user_id(),
@@ -401,11 +402,11 @@ class Power {
 			}
 		}
 		$abs   = implode( '/', $parts );
-		$real  = file_exists( $abs ) ? Snapshot::norm( realpath( $abs ) ) : $abs;
-		$roots = array_unique( array( Snapshot::norm( realpath( ABSPATH ) ), Snapshot::norm( realpath( WP_CONTENT_DIR ) ) ) );
+		$real  = History::real( $abs );
+		$roots = array_unique( array( History::real( ABSPATH ), History::real( WP_CONTENT_DIR ) ) );
 		$in    = false;
 		foreach ( $roots as $r ) {
-			if ( $r && ( $real === $r || 0 === strpos( strtolower( $real ), strtolower( $r ) . '/' ) ) ) {
+			if ( '' !== $r && History::inside( $real, $r ) ) {
 				$in = true;
 			}
 		}
@@ -413,7 +414,7 @@ class Power {
 			return new \WP_Error( 'softochain_aibp_outside', __( 'That path is outside this WordPress installation.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 		}
 		if ( $writing ) {
-			$deny = Snapshot::protected_path( $real ) || 'wp-config.php' === basename( $real );
+			$deny = is_link( $abs ) || Snapshot::protected_path( $abs ) || Snapshot::protected_path( $real ) || 'wp-config.php' === strtolower( basename( $abs ) ) || 'wp-config.php' === strtolower( basename( $real ) );
 			if ( apply_filters( 'softochain_aibp_deny_write', $deny, $real ) ) {
 				return new \WP_Error( 'softochain_aibp_protected', __( 'That file is protected (history, the safety guard, wp-config.php).', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 			}
@@ -544,7 +545,9 @@ class Power {
 		$dir = History::dir() . 'tmp/';
 		wp_mkdir_p( $dir );
 		$file = $dir . 'run-' . wp_generate_password( 10, false ) . '.php';
-		Fs::put( $file, "<?php\nreturn (function () {\n" . $code . "\n})();\n" );
+		if ( false === Fs::put( $file, "<?php\nreturn (function () {\n" . $code . "\n})();\n" ) ) {
+			return new \WP_Error( 'softochain_aibp_write', __( 'Could not write the temporary PHP file.', 'softochain-ai-builder-pro' ), array( 'status' => 500 ) );
+		}
 		ob_start();
 		$err = '';
 		$ret = null;
@@ -693,8 +696,26 @@ class Power {
 		if ( preg_match( '/\b(outfile|dumpfile|load_file|load\s+data|grant|create\s+user|drop\s+database|drop\s+user)\b/i', $sql ) ) {
 			return new \WP_Error( 'softochain_aibp_sql', __( 'That statement is not allowed.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 		}
-		preg_match_all( '/\b(?:insert\s+(?:ignore\s+)?into|replace\s+into|update(?:\s+ignore)?|delete\s+from|truncate(?:\s+table)?|drop\s+table(?:\s+if\s+exists)?|alter\s+table|create\s+table(?:\s+if\s+not\s+exists)?|rename\s+table)\s+`?([A-Za-z0-9_]+)`?/i', $sql, $m );
-		$tables = array_unique( $m[1] );
+		$unquoted = (string) preg_replace( "/'(?:\\\\.|''|[^'\\\\])*'|\"(?:\\\\.|\"\"|[^\"\\\\])*\"/", "''", $sql );
+		$scan_sql = (string) preg_replace( '/\bon\s+duplicate\s+key\s+update\b/i', '', $unquoted );
+		if ( preg_match( '/\b(?:insert\s+(?:ignore\s+)?into|replace\s+into|update(?:\s+ignore)?|delete\s+from|truncate(?:\s+table)?|drop\s+table(?:\s+if\s+exists)?|alter\s+table|create\s+table(?:\s+if\s+not\s+exists)?|rename\s+table|join|to)\s+`?[A-Za-z0-9_]+`?\s*\./i', $scan_sql ) ) {
+			return new \WP_Error( 'softochain_aibp_sql', __( 'Schema-qualified table names are not allowed.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
+		}
+		if ( preg_match( '/\b(?:drop\s+table(?:\s+if\s+exists)?|truncate(?:\s+table)?|rename\s+table)\s+[^;]*,/i', $scan_sql ) ) {
+			return new \WP_Error( 'softochain_aibp_sql', __( 'Run one table change per statement.', 'softochain-ai-builder-pro' ), array( 'status' => 400 ) );
+		}
+		if ( preg_match( '/^\s*update(?:\s+ignore)?\s+`?[A-Za-z0-9_]+`?(?:\s+(?:as\s+)?`?[A-Za-z0-9_]+`?)?\s*,/i', $scan_sql ) ) {
+			return new \WP_Error( 'softochain_aibp_sql', __( 'Comma-join UPDATE statements are not allowed; use explicit JOIN syntax.', 'softochain-ai-builder-pro' ), array( 'status' => 400 ) );
+		}
+		if ( preg_match( '/^\s*delete\b/i', $scan_sql ) && ( ! preg_match( '/^\s*delete\s+(?:(?:low_priority|quick|ignore)\s+)*from\b/i', $scan_sql ) || preg_match( '/\busing\b/i', $scan_sql ) ) ) {
+			return new \WP_Error( 'softochain_aibp_sql', __( 'Use single-table DELETE FROM syntax.', 'softochain-ai-builder-pro' ), array( 'status' => 400 ) );
+		}
+		preg_match_all( '/\b(?:insert\s+(?:ignore\s+)?into|replace\s+into|update(?:\s+ignore)?|delete\s+from|truncate(?:\s+table)?|drop\s+table(?:\s+if\s+exists)?|alter\s+table|create\s+table(?:\s+if\s+not\s+exists)?|rename\s+table|join)\s+`?([A-Za-z0-9_]+)`?/i', $scan_sql, $m );
+		$tables = $m[1];
+		if ( preg_match( '/^\s*rename\s+table\b/i', $scan_sql ) && preg_match_all( '/\bto\s+`?([A-Za-z0-9_]+)`?/i', $scan_sql, $rm ) ) {
+			$tables = array_merge( $tables, $rm[1] );
+		}
+		$tables = array_unique( $tables );
 		if ( ! $tables ) {
 			return new \WP_Error( 'softochain_aibp_sql', __( 'Could not tell which table this statement changes, so it was not run.', 'softochain-ai-builder-pro' ), array( 'status' => 400 ) );
 		}
@@ -732,7 +753,7 @@ class Power {
 		if ( ! is_file( $abs ) ) {
 			return new \WP_Error( 'softochain_aibp_missing', __( 'File not found.', 'softochain-ai-builder-pro' ), array( 'status' => 404 ) );
 		}
-		if ( 'wp-config.php' === basename( $abs ) || Snapshot::protected_path( $abs ) ) {
+		if ( 'wp-config.php' === strtolower( basename( $abs ) ) || Snapshot::protected_path( $abs ) ) {
 			return new \WP_Error( 'softochain_aibp_protected', __( 'That file is protected.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 		}
 		$size = filesize( $abs );
@@ -757,6 +778,9 @@ class Power {
 		}
 		if ( ! is_dir( $abs ) ) {
 			return new \WP_Error( 'softochain_aibp_missing', __( 'Folder not found.', 'softochain-ai-builder-pro' ), array( 'status' => 404 ) );
+		}
+		if ( Snapshot::protected_path( $abs ) ) {
+			return new \WP_Error( 'softochain_aibp_protected', __( 'That folder is protected.', 'softochain-ai-builder-pro' ), array( 'status' => 403 ) );
 		}
 		$out = array();
 		foreach ( array_slice( array_diff( (array) scandir( $abs ), array( '.', '..' ) ), 0, 500 ) as $n ) {

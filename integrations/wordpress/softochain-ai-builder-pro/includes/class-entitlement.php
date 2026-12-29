@@ -21,8 +21,11 @@ class Entitlement {
 	const OPTION = 'softochain_aibp_licence';
 
 	/**
-	 * Verification key. DEVELOPMENT key: the matching private key is not in this repository; production builds
-	 * must ship the softochain.com signing key. Override with the SOFTOCHAIN_AIBP_PUBLIC_KEY constant.
+	 * Verification key.
+	 *
+	 * WARNING: DEVELOPMENT key only. The matching private key is not in this repository, and the Pro admin screen
+	 * shows a warning banner whenever this default key is active. Production builds or deployments MUST define
+	 * SOFTOCHAIN_AIBP_PUBLIC_KEY with the base64-encoded 32-byte Ed25519 production public key.
 	 */
 	const PUBLIC_KEY = 'jBaTYd7mjVZM7bXOR2KcwXodpIYOnWDu5YQaiudtdWc=';
 
@@ -36,15 +39,59 @@ class Entitlement {
 	}
 
 	/**
+	 * Whether the built-in development public key is currently active.
+	 *
+	 * @return bool
+	 */
+	public static function is_dev_key() {
+		if ( ! defined( 'SOFTOCHAIN_AIBP_PUBLIC_KEY' ) ) {
+			return true;
+		}
+		return is_string( SOFTOCHAIN_AIBP_PUBLIC_KEY ) && trim( SOFTOCHAIN_AIBP_PUBLIC_KEY ) === self::PUBLIC_KEY;
+	}
+
+	/**
+	 * Resolve the Ed25519 public key used for licence verification.
+	 *
+	 * Fails closed if SOFTOCHAIN_AIBP_PUBLIC_KEY is defined with an empty, non-string, malformed,
+	 * non-canonical base64, or wrong-length value; never falls back to the default dev key.
+	 *
+	 * @return string|\WP_Error Raw 32-byte public key.
+	 */
+	public static function public_key() {
+		$overridden = defined( 'SOFTOCHAIN_AIBP_PUBLIC_KEY' );
+		$raw        = $overridden ? SOFTOCHAIN_AIBP_PUBLIC_KEY : self::PUBLIC_KEY;
+		if ( ! is_string( $raw ) ) {
+			return new \WP_Error( 'softochain_aibp_public_key', __( 'The configured licence verification key (SOFTOCHAIN_AIBP_PUBLIC_KEY) is invalid.', 'softochain-ai-builder-pro' ) );
+		}
+		$raw = trim( $raw );
+		if ( '' === $raw || preg_match( '/\s/', $raw ) ) {
+			return new \WP_Error( 'softochain_aibp_public_key', __( 'The configured licence verification key (SOFTOCHAIN_AIBP_PUBLIC_KEY) is invalid.', 'softochain-ai-builder-pro' ) );
+		}
+		$pub = base64_decode( $raw, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
+		if ( false === $pub || 32 !== strlen( $pub ) || base64_encode( $pub ) !== $raw ) { // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_encode
+			return new \WP_Error( 'softochain_aibp_public_key', __( 'The configured licence verification key (SOFTOCHAIN_AIBP_PUBLIC_KEY) is invalid.', 'softochain-ai-builder-pro' ) );
+		}
+		return $pub;
+	}
+
+	/**
 	 * Decode and verify a token.
 	 *
 	 * @param string $token Token "payload.signature" (base64url).
-	 * @return array|\WP_Error Payload: tier, features, exp, site.
+	 * @return array|\WP_Error Payload: tier, features, exp, site, note.
 	 */
 	public static function verify( $token ) {
-		$token = trim( (string) $token );
+		if ( ! is_string( $token ) ) {
+			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
+		}
+		$pub = self::public_key();
+		if ( is_wp_error( $pub ) ) {
+			return $pub;
+		}
+		$token = trim( $token );
 		$parts = explode( '.', $token );
-		if ( 2 !== count( $parts ) ) {
+		if ( 2 !== count( $parts ) || ! preg_match( '/^[A-Za-z0-9_-]+$/', $parts[0] ) || ! preg_match( '/^[A-Za-z0-9_-]+$/', $parts[1] ) ) {
 			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
 		}
 		$b64d    = static function ( $s ) {
@@ -52,34 +99,48 @@ class Entitlement {
 		};
 		$payload = $b64d( $parts[0] );
 		$sig     = $b64d( $parts[1] );
-		$pub     = base64_decode( defined( 'SOFTOCHAIN_AIBP_PUBLIC_KEY' ) ? SOFTOCHAIN_AIBP_PUBLIC_KEY : self::PUBLIC_KEY, true ); // phpcs:ignore WordPress.PHP.DiscouragedPHPFunctions.obfuscation_base64_decode
-		if ( false === $payload || false === $sig || ! function_exists( 'sodium_crypto_sign_verify_detached' ) || 64 !== strlen( $sig ) || 32 !== strlen( (string) $pub ) ) {
+		if ( false === $payload || false === $sig || ! function_exists( 'sodium_crypto_sign_verify_detached' ) || 64 !== strlen( $sig ) ) {
 			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
 		}
 		if ( ! sodium_crypto_sign_verify_detached( $sig, $payload, $pub ) ) {
 			return new \WP_Error( 'softochain_aibp_signature', __( 'The licence key signature is not valid.', 'softochain-ai-builder-pro' ) );
 		}
 		$data = json_decode( $payload, true );
-		if ( ! is_array( $data ) || empty( $data['exp'] ) ) {
+		if ( ! is_array( $data ) || ! isset( $data['exp'] ) || ! is_int( $data['exp'] ) || $data['exp'] <= 0 ) {
 			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
 		}
-		$host = (string) wp_parse_url( home_url(), PHP_URL_HOST );
-		if ( ! empty( $data['site'] ) && '*' !== $data['site'] && strtolower( $data['site'] ) !== strtolower( $host ) ) {
+		if ( ! isset( $data['tier'] ) || ! in_array( $data['tier'], array( 'trial', 'pro' ), true ) ) {
+			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
+		}
+		if ( ! isset( $data['features'] ) || ! is_array( $data['features'] ) ) {
+			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
+		}
+		if ( ! isset( $data['site'] ) || ! is_string( $data['site'] ) ) {
+			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
+		}
+		$site = strtolower( trim( $data['site'] ) );
+		if ( '' === $site ) {
+			return new \WP_Error( 'softochain_aibp_token', __( 'That is not a valid licence key.', 'softochain-ai-builder-pro' ) );
+		}
+		$host = strtolower( (string) wp_parse_url( home_url(), PHP_URL_HOST ) );
+		if ( '*' !== $site && ( '' === $host || $site !== $host ) ) {
 			return new \WP_Error( 'softochain_aibp_site', __( 'This licence key was issued for a different site.', 'softochain-ai-builder-pro' ) );
 		}
+		$features = array_filter( $data['features'], 'is_string' );
+		$note     = isset( $data['note'] ) && is_string( $data['note'] ) ? $data['note'] : '';
 		return array(
-			'tier'     => 'trial' === ( $data['tier'] ?? '' ) ? 'trial' : 'pro',
-			'features' => array_values( array_intersect( (array) ( $data['features'] ?? array() ), self::all_features() ) ),
-			'exp'      => (int) $data['exp'],
-			'site'     => (string) ( $data['site'] ?? '*' ),
-			'note'     => sanitize_text_field( (string) ( $data['note'] ?? '' ) ),
+			'tier'     => $data['tier'],
+			'features' => array_values( array_intersect( $features, self::all_features() ) ),
+			'exp'      => $data['exp'],
+			'site'     => $site,
+			'note'     => sanitize_text_field( $note ),
 		);
 	}
 
 	/**
 	 * Current status.
 	 *
-	 * @return array tier none|trial|pro|expired, features, exp, message.
+	 * @return array tier none|trial|pro|expired, features, exp, message, dev_key.
 	 */
 	public static function status() {
 		$token = (string) get_option( self::OPTION, '' );
@@ -88,12 +149,13 @@ class Entitlement {
 			'features' => array(),
 			'exp'      => 0,
 			'message'  => '',
+			'dev_key'  => self::is_dev_key(),
 		);
 		if ( '' !== $token ) {
 			$v = self::verify( $token );
 			if ( is_wp_error( $v ) ) {
 				$out['message'] = $v->get_error_message();
-			} elseif ( $v['exp'] < time() ) {
+			} elseif ( $v['exp'] <= time() ) {
 				$out['tier']     = 'expired';
 				$out['exp']      = $v['exp'];
 				$out['message']  = __( 'The licence or trial has expired.', 'softochain-ai-builder-pro' );
@@ -117,7 +179,7 @@ class Entitlement {
 	 */
 	public static function has( $feature ) {
 		$s = self::status();
-		return in_array( $s['tier'], array( 'trial', 'pro' ), true ) && in_array( $feature, (array) $s['features'], true ) && ( 0 === (int) $s['exp'] || (int) $s['exp'] >= time() );
+		return in_array( $s['tier'], array( 'trial', 'pro' ), true ) && in_array( $feature, (array) $s['features'], true ) && ( 0 === (int) $s['exp'] || (int) $s['exp'] > time() );
 	}
 
 	/**
@@ -131,7 +193,7 @@ class Entitlement {
 		if ( is_wp_error( $v ) ) {
 			return $v;
 		}
-		if ( $v['exp'] < time() ) {
+		if ( $v['exp'] <= time() ) {
 			return new \WP_Error( 'softochain_aibp_expired', __( 'That key has already expired.', 'softochain-ai-builder-pro' ) );
 		}
 		update_option( self::OPTION, trim( $token ), false );

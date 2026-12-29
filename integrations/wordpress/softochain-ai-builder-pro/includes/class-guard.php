@@ -65,10 +65,14 @@ class Guard {
 		if ( ! $tpl ) {
 			return false;
 		}
-		$code = str_replace(
-			array( '__GUARD_DIR__', '__GUARD_VERSION__', '__GEN_DIR__', '__GUARD_KEY__' ),
-			array( addslashes( Snapshot::norm( $dir ) . '/' ), self::marker(), addslashes( Snapshot::norm( Generator::root() ) . '/' ), History::mac_key() ),
-			$tpl
+		$code = strtr(
+			$tpl,
+			array(
+				'__GUARD_DIR__'     => addslashes( Snapshot::norm( $dir ) . '/' ),
+				'__GUARD_VERSION__' => self::marker(),
+				'__GEN_DIR__'       => addslashes( Snapshot::norm( Generator::root() ) . '/' ),
+				'__GUARD_KEY__'     => History::mac_key(),
+			)
 		);
 		wp_mkdir_p( WPMU_PLUGIN_DIR );
 		return false !== Fs::put_atomic( self::mu_path(), $code );
@@ -221,7 +225,7 @@ class Guard {
 				}
 				$ev['reconciled'] = true;
 				$dirty            = true;
-				History::log_event( 'guard-' . $ev['action'], $ev );
+				History::log_event( 'guard-' . sanitize_key( (string) ( $ev['action'] ?? 'event' ) ), $ev );
 			}
 		}
 		unset( $ev );

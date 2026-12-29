@@ -14,7 +14,8 @@ defined( 'ABSPATH' ) || exit;
  */
 class Settings {
 
-	const OPTION = 'softochain_aib_settings';
+	const OPTION          = 'softochain_aib_settings';
+	const HOSTED_ENDPOINT = 'https://aisitebuilder.softochain.com/api/builder';
 
 	/**
 	 * Per-provider field definitions: name => type (text|secret|url).
@@ -61,12 +62,12 @@ class Settings {
 			'providers'   => array(
 				'openai'     => array( 'model' => 'gpt-4o-mini' ),
 				'anthropic'  => array( 'model' => 'claude-sonnet-4-5' ),
-				'gemini'     => array( 'model' => 'gemini-2.0-flash' ),
+				'gemini'     => array( 'model' => 'gemini-3-flash-preview' ),
 				'custom'     => array(
 					'base_url' => 'https://api.openai.com/v1',
 					'model'    => 'gpt-4o-mini',
 				),
-				'softochain' => array( 'endpoint' => 'https://app.softochain.com/api/builder' ),
+				'softochain' => array( 'endpoint' => self::HOSTED_ENDPOINT ),
 			),
 		);
 	}
@@ -190,9 +191,15 @@ class Settings {
 					} elseif ( isset( $values[ $name ] ) ) {
 						if ( 'url' === $type ) {
 							$url = trim( (string) $values[ $name ] );
-							if ( '' !== $url && ! self::is_allowed_url( $url ) ) {
-								/* translators: %s: field name */
-								return new \WP_Error( 'softochain_aib_bad_url', sprintf( __( 'Invalid URL for %s. Use http(s).', 'softochain-ai-builder' ), $name ), array( 'status' => 400 ) );
+							if ( '' !== $url ) {
+								if ( 'softochain' === $pid && 'endpoint' === $name ) {
+									if ( ! self::is_allowed_hosted_url( $url ) ) {
+										return new \WP_Error( 'softochain_aib_bad_url', __( 'Invalid URL for endpoint. Use https:// (http:// is only allowed for localhost).', 'softochain-ai-builder' ), array( 'status' => 400 ) );
+									}
+								} elseif ( ! self::is_allowed_url( $url ) ) {
+									/* translators: %s: field name */
+									return new \WP_Error( 'softochain_aib_bad_url', sprintf( __( 'Invalid URL for %s. Use http(s).', 'softochain-ai-builder' ), $name ), array( 'status' => 400 ) );
+								}
 							}
 							$current['providers'][ $pid ][ $name ] = '' === $url ? '' : esc_url_raw( untrailingslashit( $url ) );
 						} else {
@@ -215,5 +222,30 @@ class Settings {
 	public static function is_allowed_url( $url ) {
 		$parts = wp_parse_url( $url );
 		return is_array( $parts ) && isset( $parts['scheme'], $parts['host'] ) && in_array( $parts['scheme'], array( 'http', 'https' ), true );
+	}
+
+	/**
+	 * Hosted endpoints must use HTTPS (http:// is allowed only for loopback addresses).
+	 *
+	 * @param string $url URL.
+	 * @return bool
+	 */
+	public static function is_allowed_hosted_url( $url ) {
+		$parts = wp_parse_url( $url );
+		if ( ! is_array( $parts ) || empty( $parts['scheme'] ) || empty( $parts['host'] ) ) {
+			return false;
+		}
+		if ( isset( $parts['user'] ) || isset( $parts['pass'] ) ) {
+			return false;
+		}
+		$scheme = strtolower( (string) $parts['scheme'] );
+		if ( 'https' === $scheme ) {
+			return true;
+		}
+		if ( 'http' === $scheme ) {
+			$host = strtolower( trim( (string) $parts['host'], '[]' ) );
+			return in_array( $host, array( 'localhost', '127.0.0.1', '::1' ), true );
+		}
+		return false;
 	}
 }

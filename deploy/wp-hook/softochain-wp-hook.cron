@@ -1,0 +1,9 @@
+# Ensure SoftoChain AI Builder hook in Hestia WordPressSetup.php and helper
+# /usr/local/hestia/bin/v-softo-wp-addon survive HestiaCP upgrades.
+# Silent no-op (exit 0) when already present; logs to syslog tag
+# "softochain-wp-hook" only when re-applying or on error.
+SHELL=/bin/bash
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+MAILTO=""
+
+17 4 * * * root if [ -x /root/softochain-wp-hook/apply-hestia-hook.sh ]; then /root/softochain-wp-hook/apply-hestia-hook.sh --ensure >/dev/null 2>&1; else /usr/bin/logger -t softochain-wp-hook -- "ERROR: /root/softochain-wp-hook/apply-hestia-hook.sh missing or not executable"; fi

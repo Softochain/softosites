@@ -469,5 +469,20 @@ msgstr "platform.openai.com থেকে OpenAI API কী লাগবে। Ch
 msgid "SoftoChain AI (hosted)"
 msgstr "সফটোচেইন এআই (হোস্টেড)"
 
-msgid "Hosted by SoftoChain: no API key needed on SoftoChain hosting (a site token is added automatically). The hosted API is not live yet, so this option currently returns a built-in sample plan."
-msgstr "সফটোচেইন হোস্ট করে: সফটোচেইন হোস্টিংয়ে API কী লাগে না (সাইট টোকেন নিজে থেকে যুক্ত হয়)। হোস্টেড API এখনও চালু হয়নি, তাই এই অপশন এখন একটি বিল্ট-ইন নমুনা পরিকল্পনা দেয়।"
+msgid "Hosted by SoftoChain (default endpoint: https://aisitebuilder.softochain.com/api/builder). Needs a site token bound to this site address; on SoftoChain hosting a token is provided for you. Without a token, no request is sent. Use the Mock provider for an offline sample plan."
+msgstr "সফটোচেইন হোস্ট করে (ডিফল্ট এন্ডপয়েন্ট: https://aisitebuilder.softochain.com/api/builder)। এই সাইট ঠিকানার সাথে যুক্ত একটি সাইট টোকেন লাগে; সফটোচেইন হোস্টিংয়ে টোকেন দেওয়া থাকে। টোকেন ছাড়া কোনো অনুরোধ পাঠানো হয় না। অফলাইন নমুনা পরিকল্পনার জন্য Mock প্রোভাইডার ব্যবহার করুন।"
+
+msgid "SoftoChain hosted AI needs a site token. Enter your site token in AI Site Builder → Settings, or switch to the Mock provider."
+msgstr "সফটোচেইন হোস্টেড এআই-এর জন্য একটি সাইট টোকেন লাগে। এআই সাইট বিল্ডার → সেটিংসে আপনার সাইট টোকেন দিন, অথবা Mock প্রোভাইডারে যান।"
+
+msgid "SoftoChain hosted AI needs an endpoint URL. Set it in AI Site Builder → Settings."
+msgstr "সফটোচেইন হোস্টেড এআই-এর জন্য একটি এন্ডপয়েন্ট ইউআরএল লাগে। এআই সাইট বিল্ডার → সেটিংসে সেটি দিন।"
+
+msgid "The SoftoChain hosted AI endpoint must use https:// (http:// is only allowed for localhost)."
+msgstr "সফটোচেইন হোস্টেড এআই এন্ডপয়েন্ট অবশ্যই https:// হতে হবে (শুধু localhost-এ http:// অনুমোদিত)।"
+
+msgid "SoftoChain hosted AI is disabled on this site."
+msgstr "এই সাইটে সফটোচেইন হোস্টেড এআই বন্ধ আছে।"
+
+msgid "Invalid URL for endpoint. Use https:// (http:// is only allowed for localhost)."
+msgstr "এন্ডপয়েন্টের ইউআরএল সঠিক নয়। https:// ব্যবহার করুন (শুধু localhost-এ http:// অনুমোদিত)।"

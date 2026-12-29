@@ -23,6 +23,7 @@ import { SsoError, ssoLogin } from './sso'
 import { softochainIdempotency, softochainNonces } from './softochain.schema'
 import { startSweeper } from './sweeper'
 import { isHostAllowed, listShopHosts, listSyncDomains } from './tls'
+import { wpBuilderRoutes } from './wp-builder.router'
 
 const log = createLogger('softochain')
 export const API_VERSION = '1.0.0'
@@ -222,6 +223,7 @@ api.get('/softochain/shops/:id/usage', (c) =>
   }),
 )
 
+api.route('/builder', wpBuilderRoutes)
 api.notFound((c) => failure(c, 404, 'not_found'))
 
 // ── SSO (A4) ─────────────────────────────────────────────────────────────────────────────────────────────────────

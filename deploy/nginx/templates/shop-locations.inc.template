@@ -11,6 +11,7 @@ location ~ ^/(admin|site-admin)(/|$) {
 # Provisioning and host-sync endpoints are not for shop hosts
 location ^~ /api/softochain/ { return 404; }
 location ^~ /api/tls/        { return 404; }
+location ^~ /api/builder/    { return 404; }
 
 # The checkout and the API stay on every host: the storefront needs them.
 location ~ ^/(_serverFn|api|checkout|assets|fonts|brand)(/|$) {

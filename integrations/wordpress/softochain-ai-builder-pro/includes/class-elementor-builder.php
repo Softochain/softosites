@@ -43,15 +43,16 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 	 *
 	 * @param array $settings Settings.
 	 * @param array $elements Children.
+	 * @param bool  $is_inner Whether this container is nested inside another container.
 	 * @return array
 	 */
-	private function box( array $settings, array $elements ) {
+	private function box( array $settings, array $elements, $is_inner = false ) {
 		return array(
 			'id'       => $this->uid(),
 			'elType'   => 'container',
 			'settings' => $settings,
 			'elements' => $elements,
-			'isInner'  => false,
+			'isInner'  => (bool) $is_inner,
 		);
 	}
 
@@ -106,30 +107,36 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 					);
 					break;
 				case 'button':
-					$kids[] = $this->widget(
-						'button',
-						array(
-							'text'  => $k['label'],
-							'link'  => array(
-								'url'         => $k['url'],
-								'is_external' => '',
-								'nofollow'    => '',
-							),
-							'align' => 'center',
-						)
-					);
+					$url = esc_url_raw( $k['url'] );
+					if ( '' !== $url ) {
+						$kids[] = $this->widget(
+							'button',
+							array(
+								'text'  => $k['label'],
+								'link'  => array(
+									'url'         => $url,
+									'is_external' => '',
+									'nofollow'    => '',
+								),
+								'align' => 'center',
+							)
+						);
+					}
 					break;
 				case 'image':
-					$kids[] = $this->widget(
-						'image',
-						array(
-							'image' => array(
-								'url' => $k['url'],
-								'id'  => '',
-								'alt' => $k['alt'],
-							),
-						)
-					);
+					$url = esc_url_raw( $k['url'] );
+					if ( '' !== $url ) {
+						$kids[] = $this->widget(
+							'image',
+							array(
+								'image' => array(
+									'url' => $url,
+									'id'  => '',
+									'alt' => $k['alt'],
+								),
+							)
+						);
+					}
 					break;
 				case 'cards':
 					$cards = array();
@@ -158,7 +165,8 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 									)
 								),
 								$this->widget( 'text-editor', array( 'editor' => '<p>' . esc_html( $c['text'] ) . '</p>' ) ),
-							)
+							),
+							true
 						);
 					}
 					$kids[] = $this->box(
@@ -174,7 +182,8 @@ class Elementor_Builder extends Builder_Model implements \SoftoChain\AIBuilder\B
 								'isLinked' => true,
 							),
 						),
-						$cards
+						$cards,
+						true
 					);
 					break;
 			}

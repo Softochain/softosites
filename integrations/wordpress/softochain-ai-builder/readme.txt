@@ -27,7 +27,7 @@ SoftoChain AI Builder turns a short questionnaire into a complete WordPress site
 * Anthropic Claude (API key)
 * Google Gemini (API key)
 * Any OpenAI-compatible endpoint (your own base URL, key and model)
-* SoftoChain hosted AI (not live yet: until it is, this option returns a built-in sample plan and sends nothing)
+* SoftoChain hosted AI (needs a site token; calls https://aisitebuilder.softochain.com/api/builder/plan when configured, sends nothing without a token)
 * Mock provider (offline, no key; good for testing)
 
 **Honest note about Google Antigravity / account sign-in.** There is no public API that lets a WordPress plugin use a Google or Antigravity account login as an AI provider, so this plugin does not pretend to. Use a Gemini API key, or connect Antigravity as an MCP client to this site (below).
@@ -58,7 +58,7 @@ What is sent when you generate a plan: the instructions for the site-plan format
 * **Anthropic Claude** (provider "Anthropic"): requests go to https://api.anthropic.com/v1/messages. [Commercial terms](https://www.anthropic.com/legal/commercial-terms), [consumer terms](https://www.anthropic.com/legal/consumer-terms), [privacy policy](https://www.anthropic.com/legal/privacy).
 * **Google Gemini** (provider "Gemini"): requests go to https://generativelanguage.googleapis.com (Gemini API, generateContent). [Gemini API terms](https://ai.google.dev/gemini-api/terms), [Google privacy policy](https://policies.google.com/privacy).
 * **OpenAI-compatible endpoint** (provider "Custom"): requests go to the base URL you enter, at {base URL}/chat/completions (for example OpenRouter, Groq or Together). That service's own terms and privacy policy apply; check them before you enter its URL. WordPress blocks requests to private and loopback addresses; a model server on the same machine (Ollama, LM Studio on localhost) only works after an administrator opts in with `add_filter( 'softochain_aib_allow_local_endpoint', '__return_true' );`.
-* **SoftoChain hosted AI** (provider "SoftoChain"): not live yet. Until it is (the `softochain_aib_hosted_live` filter), this option uses the built-in sample plan and sends nothing. When live, requests go to https://app.softochain.com/api/builder/plan (or the endpoint set by your host) and contain the same plan instructions and brief, your site token, and your site address (home_url) so the service can attribute usage to your site. [Terms of service](https://softochain.com/legal/terms), [privacy policy](https://softochain.com/legal/privacy).
+* **SoftoChain hosted AI** (provider "SoftoChain"): calls https://aisitebuilder.softochain.com/api/builder/plan (or the HTTPS endpoint set in Settings) automatically once a site token is configured; hosts can override this with the `softochain_aib_hosted_live` filter. Without a site token, no request is sent and no sample plan is returned. Requests contain the same plan instructions and brief, your site token (`Authorization: Bearer`), and your site address (`home_url`) so the service can verify the token binding and attribute usage to your site. [Terms of service](https://softochain.com/legal/terms), [privacy policy](https://softochain.com/legal/privacy).
 * **Google Antigravity / Google sign-in**: not available, so nothing is ever sent (see the note above).
 * **Mock provider**: runs inside WordPress; nothing is sent.
 

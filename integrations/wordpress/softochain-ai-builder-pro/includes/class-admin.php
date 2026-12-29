@@ -137,7 +137,11 @@ class Admin {
 			echo '<div class="notice notice-info"><p>' . esc_html( rawurldecode( sanitize_text_field( wp_unslash( $_GET['msg'] ) ) ) ) . '</p></div>'; // phpcs:ignore WordPress.Security.NonceVerification
 		}
 
-		echo '<h2>' . esc_html__( 'Licence', 'softochain-ai-builder-pro' ) . '</h2><p>';
+		echo '<h2>' . esc_html__( 'Licence', 'softochain-ai-builder-pro' ) . '</h2>';
+		if ( Entitlement::is_dev_key() ) {
+			echo '<div class="notice notice-warning inline"><p><strong>' . esc_html__( 'Development verification key:', 'softochain-ai-builder-pro' ) . '</strong> ' . esc_html__( 'This build is verifying licence keys against the default development public key. Set SOFTOCHAIN_AIBP_PUBLIC_KEY to the production signing key before relying on licence checks in production.', 'softochain-ai-builder-pro' ) . '</p></div>';
+		}
+		echo '<p>';
 		/* translators: 1: tier name, 2: date */
 		printf( esc_html__( 'Status: %1$s. Expires: %2$s.', 'softochain-ai-builder-pro' ), '<strong>' . esc_html( $e['tier'] ) . '</strong>', $e['exp'] ? esc_html( wp_date( get_option( 'date_format' ), $e['exp'] ) ) : '-' );
 		echo '</p>';

@@ -77,29 +77,35 @@ class Bricks_Builder extends Builder_Model implements \SoftoChain\AIBuilder\Buil
 						);
 						break;
 					case 'button':
-						$this->add(
-							'button',
-							$cid,
-							array(
-								'text' => $k['label'],
-								'link' => array(
-									'type' => 'external',
-									'url'  => $k['url'],
-								),
-							)
-						);
+						$url = esc_url_raw( $k['url'] );
+						if ( '' !== $url ) {
+							$this->add(
+								'button',
+								$cid,
+								array(
+									'text' => $k['label'],
+									'link' => array(
+										'type' => 'external',
+										'url'  => $url,
+									),
+								)
+							);
+						}
 						break;
 					case 'image':
-						$this->add(
-							'image',
-							$cid,
-							array(
-								'image' => array(
-									'url'      => $k['url'],
-									'external' => true,
-								),
-							)
-						);
+						$url = esc_url_raw( $k['url'] );
+						if ( '' !== $url ) {
+							$this->add(
+								'image',
+								$cid,
+								array(
+									'image' => array(
+										'url'      => $url,
+										'external' => true,
+									),
+								)
+							);
+						}
 						break;
 					case 'cards':
 						$row = $this->add(
@@ -165,8 +171,11 @@ class Bricks_Builder extends Builder_Model implements \SoftoChain\AIBuilder\Buil
 			'children' => array(),
 			'settings' => $settings ? $settings : array(),
 		);
-		if ( $parent ) {
-			$this->els[ $this->index( $parent ) ]['children'][] = $id;
+		if ( 0 !== $parent && '' !== (string) $parent ) {
+			$pi = $this->index( $parent );
+			if ( $pi >= 0 ) {
+				$this->els[ $pi ]['children'][] = $id;
+			}
 		}
 		return $id;
 	}
@@ -175,7 +184,7 @@ class Bricks_Builder extends Builder_Model implements \SoftoChain\AIBuilder\Buil
 	 * Index of an element id.
 	 *
 	 * @param string $id Id.
-	 * @return int
+	 * @return int Index, or -1 if not found.
 	 */
 	private function index( $id ) {
 		foreach ( $this->els as $i => $e ) {
@@ -183,6 +192,6 @@ class Bricks_Builder extends Builder_Model implements \SoftoChain\AIBuilder\Buil
 				return $i;
 			}
 		}
-		return 0;
+		return -1;
 	}
 }

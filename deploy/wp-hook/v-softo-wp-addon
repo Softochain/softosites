@@ -1,0 +1,158 @@
+#!/bin/bash
+# info: add the SoftoChain AI Builder plugin to a new WordPress site
+# options: USER DOCROOT
+#
+# Called by Hestia's WordPress installer (WordPressSetup.php hook) after every new WordPress install, from the
+# Hestia panel and from SC Panel's one-click install alike. Runs as root through sudo.
+#  - Copies the plugin from /usr/local/softochain/wp/softochain-ai-builder.zip into wp-content/plugins as the
+#    hosting user, unless a softochain-ai-builder folder is already there (idempotent).
+#  - Activates it with wp-cli when WordPress is already installed; otherwise drops a one-shot mu-plugin that
+#    activates it on the first page load after the install finishes, then deletes itself.
+#  - Never fails the WordPress install: problems are logged and the exit code stays 0. Bad arguments exit 1.
+#  - Kill switch: touch /usr/local/softochain/wp/disabled (no new sites get the plugin).
+#  - Existing customer sites are never touched; this helper only runs during a new WordPress install.
+set -uo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+if [ "$#" -ne 2 ]; then
+  echo "usage: v-softo-wp-addon USER DOCROOT" >&2
+  exit 1
+fi
+
+user="$1"
+docroot="$2"
+ZIP=/usr/local/softochain/wp/softochain-ai-builder.zip
+MU_TPL=/usr/local/softochain/wp/softochain-ai-builder-activate.php
+SLUG=softochain-ai-builder
+HESTIA_USERS_DIR=/usr/local/hestia/data/users
+
+[[ "$user" =~ ^[a-z0-9][a-z0-9_.-]{0,31}$ ]] || { echo "invalid user" >&2; exit 1; }
+[[ "$user" != *..* ]] || { echo "invalid user" >&2; exit 1; }
+[ "$user" != "root" ] || { echo "refusing privileged user" >&2; exit 1; }
+uid="$(id -u -- "$user" 2>/dev/null)" || { echo "unknown user" >&2; exit 1; }
+[[ "$uid" =~ ^[0-9]+$ ]] && [ "$uid" -ge 1000 ] || { echo "refusing system user" >&2; exit 1; }
+[ -d "$HESTIA_USERS_DIR/$user" ] && [ ! -L "$HESTIA_USERS_DIR/$user" ] || { echo "not a hestia user" >&2; exit 1; }
+
+[ -n "$docroot" ] && [ -d "$docroot" ] && [ ! -L "$docroot" ] || { echo "docroot not found" >&2; exit 1; }
+real="$(realpath -e -- "$docroot")" || { echo "docroot resolution failed" >&2; exit 1; }
+home="$(getent passwd -- "$user" | cut -d: -f6)"
+[ -n "$home" ] && [ "$home" != "/" ] && [ -d "$home" ] || { echo "invalid home directory" >&2; exit 1; }
+real_home="$(realpath -e -- "$home")" || { echo "home resolution failed" >&2; exit 1; }
+[[ "$real_home" =~ ^/[A-Za-z0-9._/-]+$ ]] && [ "$real_home" != "/" ] || { echo "invalid home directory" >&2; exit 1; }
+
+# Strict allowlist: <real_home>/web/<single-domain>/public_html (or a subdirectory inside it)
+case "$real" in
+  "$real_home"/web/*)
+    rel="${real#"$real_home/web/"}"
+    domain="${rel%%/*}"
+    sub="${rel#"$domain"}"
+    ;;
+  *)
+    echo "docroot is not a web folder of $user" >&2
+    exit 1
+    ;;
+esac
+[[ "$domain" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] || { echo "invalid domain folder" >&2; exit 1; }
+[[ "$domain" != *..* ]] || { echo "invalid domain folder" >&2; exit 1; }
+case "$sub" in
+  /public_html|/public_html/*) ;;
+  *)
+    echo "docroot is not a public_html folder of $user" >&2
+    exit 1
+    ;;
+esac
+
+[ "$(stat -c %U -- "$real")" = "$user" ] || { echo "docroot is not owned by $user" >&2; exit 1; }
+
+log() {
+  echo "[softo-wp-addon] $user $real: $*"
+  logger -t softo-wp-addon -- "$user $real: $*" 2>/dev/null || true
+}
+
+is_safe_root_file() {
+  local p="$1" mode
+  [ -f "$p" ] && [ ! -L "$p" ] || return 1
+  [ "$(stat -c %U -- "$p")" = "root" ] || return 1
+  mode="$(stat -c %a -- "$p")" || return 1
+  [[ "$mode" =~ ^[0-7]+$ ]] || return 1
+  [ "$(( 8#$mode & 8#022 ))" -eq 0 ] || return 1
+  return 0
+}
+
+[ -e /usr/local/softochain/wp/disabled ] && { log "disabled by kill switch, skipped"; exit 0; }
+is_safe_root_file "$ZIP" || { log "plugin zip missing or unsafe, skipped"; exit 0; }
+if { [ -f "$real/wp-config.php" ] && [ ! -L "$real/wp-config.php" ]; } \
+   || { [ -f "$real/wp-config-sample.php" ] && [ ! -L "$real/wp-config-sample.php" ]; }; then
+  :
+else
+  log "not a WordPress folder, skipped"
+  exit 0
+fi
+
+as_user() { sudo -u "$user" -H -- "$@"; }
+
+wpcontent="$real/wp-content"
+plugins="$wpcontent/plugins"
+mu="$wpcontent/mu-plugins"
+
+# Reject symlinks anywhere along the plugin and mu-plugin paths
+for p in "$wpcontent" "$plugins" "$plugins/$SLUG" "$mu" "$mu/$SLUG-activate.php"; do
+  if [ -L "$p" ]; then
+    log "symlink detected at $p, skipped"
+    exit 0
+  fi
+done
+
+# Existing subdirectories must be real directories resolving cleanly and owned by $user
+for d in "$wpcontent" "$plugins" "$mu"; do
+  if [ -e "$d" ]; then
+    if [ ! -d "$d" ] || [ "$(realpath -e -- "$d")" != "$d" ] || [ "$(stat -c %U -- "$d")" != "$user" ]; then
+      log "directory path or owner invalid at $d, skipped"
+      exit 0
+    fi
+  fi
+done
+
+[ -d "$plugins" ] || as_user mkdir -p -- "$plugins" || { log "could not create plugins dir, skipped"; exit 0; }
+
+if [ -L "$plugins/$SLUG" ]; then
+  log "plugin path is a symlink, skipped"
+  exit 0
+elif [ -e "$plugins/$SLUG" ]; then
+  log "plugin folder already present, not copied"
+else
+  if as_user unzip -q -n -- "$ZIP" -d "$plugins" \
+     && [ ! -L "$plugins/$SLUG" ] \
+     && [ -f "$plugins/$SLUG/$SLUG.php" ] \
+     && [ ! -L "$plugins/$SLUG/$SLUG.php" ]; then
+    log "plugin copied"
+  else
+    log "unzip failed, skipped"
+    exit 0
+  fi
+fi
+
+wp=""
+[ -f "$real_home/.wp-cli/wp" ] && [ ! -L "$real_home/.wp-cli/wp" ] && [ -x "$real_home/.wp-cli/wp" ] && wp="$real_home/.wp-cli/wp"
+[ -z "$wp" ] && [ -f /usr/local/bin/wp ] && [ ! -L /usr/local/bin/wp ] && [ -x /usr/local/bin/wp ] && wp=/usr/local/bin/wp
+if [ -n "$wp" ] && as_user "$wp" --path="$real" core is-installed >/dev/null 2>&1; then
+  if as_user "$wp" --path="$real" plugin is-active "$SLUG" >/dev/null 2>&1 \
+     || as_user "$wp" --path="$real" plugin activate "$SLUG" >/dev/null 2>&1; then
+    log "plugin active"
+    if [ -d "$mu" ] && [ ! -L "$mu" ] && [ -f "$mu/$SLUG-activate.php" ] && [ ! -L "$mu/$SLUG-activate.php" ]; then
+      as_user rm -f -- "$mu/$SLUG-activate.php" || true
+    fi
+    exit 0
+  fi
+fi
+
+# WordPress is not installed yet (or wp-cli failed): activate on first load
+is_safe_root_file "$MU_TPL" || { log "activation mu-plugin missing or unsafe, skipped"; exit 0; }
+[ ! -L "$mu" ] || { log "mu-plugins is a symlink, skipped"; exit 0; }
+[ ! -L "$mu/$SLUG-activate.php" ] || { log "mu-plugin target is a symlink, skipped"; exit 0; }
+as_user mkdir -p -- "$mu" \
+  && [ "$(realpath -e -- "$mu")" = "$mu" ] \
+  && as_user cp -- "$MU_TPL" "$mu/$SLUG-activate.php" \
+  && log "activation queued for first load" \
+  || log "could not queue activation"
+exit 0

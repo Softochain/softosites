@@ -99,5 +99,10 @@ EXTRA = {
  "OpenAI / ChatGPT (API key)": "OpenAI / ChatGPT (API কী)",
  "Needs an OpenAI API key from platform.openai.com. A ChatGPT Plus/Pro subscription login cannot be used: OpenAI does not offer third-party sign-in for it.": "platform.openai.com থেকে OpenAI API কী লাগবে। ChatGPT Plus/Pro সাবস্ক্রিপশনের লগইন ব্যবহার করা যায় না: OpenAI এর জন্য তৃতীয় পক্ষের সাইন-ইন দেয় না।",
  "SoftoChain AI (hosted)": "সফটোচেইন এআই (হোস্টেড)",
- "Hosted by SoftoChain: no API key needed on SoftoChain hosting (a site token is added automatically). The hosted API is not live yet, so this option currently returns a built-in sample plan.": "সফটোচেইন হোস্ট করে: সফটোচেইন হোস্টিংয়ে API কী লাগে না (সাইট টোকেন নিজে থেকে যুক্ত হয়)। হোস্টেড API এখনও চালু হয়নি, তাই এই অপশন এখন একটি বিল্ট-ইন নমুনা পরিকল্পনা দেয়।",
+ "Hosted by SoftoChain (default endpoint: https://aisitebuilder.softochain.com/api/builder). Needs a site token bound to this site address; on SoftoChain hosting a token is provided for you. Without a token, no request is sent. Use the Mock provider for an offline sample plan.": "সফটোচেইন হোস্ট করে (ডিফল্ট এন্ডপয়েন্ট: https://aisitebuilder.softochain.com/api/builder)। এই সাইট ঠিকানার সাথে যুক্ত একটি সাইট টোকেন লাগে; সফটোচেইন হোস্টিংয়ে টোকেন দেওয়া থাকে। টোকেন ছাড়া কোনো অনুরোধ পাঠানো হয় না। অফলাইন নমুনা পরিকল্পনার জন্য Mock প্রোভাইডার ব্যবহার করুন।",
+ "SoftoChain hosted AI needs a site token. Enter your site token in AI Site Builder → Settings, or switch to the Mock provider.": "সফটোচেইন হোস্টেড এআই-এর জন্য একটি সাইট টোকেন লাগে। এআই সাইট বিল্ডার → সেটিংসে আপনার সাইট টোকেন দিন, অথবা Mock প্রোভাইডারে যান।",
+ "SoftoChain hosted AI needs an endpoint URL. Set it in AI Site Builder → Settings.": "সফটোচেইন হোস্টেড এআই-এর জন্য একটি এন্ডপয়েন্ট ইউআরএল লাগে। এআই সাইট বিল্ডার → সেটিংসে সেটি দিন।",
+ "The SoftoChain hosted AI endpoint must use https:// (http:// is only allowed for localhost).": "সফটোচেইন হোস্টেড এআই এন্ডপয়েন্ট অবশ্যই https:// হতে হবে (শুধু localhost-এ http:// অনুমোদিত)।",
+ "SoftoChain hosted AI is disabled on this site.": "এই সাইটে সফটোচেইন হোস্টেড এআই বন্ধ আছে।",
+ "Invalid URL for endpoint. Use https:// (http:// is only allowed for localhost).": "এন্ডপয়েন্টের ইউআরএল সঠিক নয়। https:// ব্যবহার করুন (শুধু localhost-এ http:// অনুমোদিত)।",
 }

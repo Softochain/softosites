@@ -58,8 +58,185 @@ class ProviderTest extends Base {
 		$this->assertWPError( $r );
 		$this->assertSame( 'softochain_aib_not_supported', $r->get_error_code() );
 	}
-	public function test_hosted_provider_is_mock_until_live() {
-		$p = new Providers\SoftoChain_Provider( array() );
-		$this->assertNotWPError( $p->generate( 's', SoftoChain\AIBuilder\Prompt::user( SoftoChain\AIBuilder\Prompt::normalise_brief( $this->brief() ) ) ) );
+	public function test_default_models_and_hosted_endpoint() {
+		$defaults = SoftoChain\AIBuilder\Settings::defaults();
+		$this->assertSame( 'gemini-3-flash-preview', $defaults['providers']['gemini']['model'] );
+		$this->assertSame( 'https://aisitebuilder.softochain.com/api/builder', $defaults['providers']['softochain']['endpoint'] );
+	}
+	public function test_hosted_provider_requires_token_instead_of_mock() {
+		$p = new Providers\SoftoChain_Provider( array( 'endpoint' => 'https://aisitebuilder.softochain.com/api/builder' ) );
+		$this->assertFalse( $p->is_configured() );
+		$r = $p->generate( 's', 'u' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'softochain_aib_not_configured', $r->get_error_code() );
+		$this->assertStringContainsString( 'token', strtolower( $r->get_error_message() ) );
+	}
+	public function test_hosted_provider_calls_plan_endpoint_with_bearer_and_site() {
+		$seen = null;
+		add_filter( 'pre_http_request', function ( $r, $args, $url ) use ( &$seen ) {
+			$seen = array(
+				'url'     => $url,
+				'method'  => $args['method'],
+				'headers' => $args['headers'],
+				'body'    => json_decode( $args['body'], true ),
+			);
+			return array(
+				'headers'  => array(),
+				'body'     => wp_json_encode( array( 'plan' => array( 'version' => 1, 'site' => array( 'title' => 'Hosted' ) ) ) ),
+				'response' => array( 'code' => 200, 'message' => 'OK' ),
+				'cookies'  => array(),
+				'filename' => null,
+			);
+		}, 10, 3 );
+		$p = new Providers\SoftoChain_Provider(
+			array(
+				'endpoint' => 'https://aisitebuilder.softochain.com/api/builder/',
+				'token'    => 'scwp_testtoken123456',
+			)
+		);
+		$this->assertTrue( $p->is_configured() );
+		$out = $p->generate( 'sys prompt', 'user prompt' );
+		$this->assertNotWPError( $out );
+		$this->assertSame( '{"version":1,"site":{"title":"Hosted"}}', $out );
+		$this->assertSame( 'https://aisitebuilder.softochain.com/api/builder/plan', $seen['url'] );
+		$this->assertSame( 'POST', $seen['method'] );
+		$this->assertSame( 'Bearer scwp_testtoken123456', $seen['headers']['Authorization'] );
+		$this->assertSame(
+			array(
+				'system' => 'sys prompt',
+				'prompt' => 'user prompt',
+				'site'   => home_url(),
+			),
+			$seen['body']
+		);
+	}
+	public function test_hosted_provider_rejects_non_https_endpoint() {
+		$called = false;
+		add_filter( 'pre_http_request', function () use ( &$called ) {
+			$called = true;
+			return array( 'headers' => array(), 'body' => '{}', 'response' => array( 'code' => 200, 'message' => 'OK' ), 'cookies' => array(), 'filename' => null );
+		} );
+		$p = new Providers\SoftoChain_Provider(
+			array(
+				'endpoint' => 'http://example.com/api/builder',
+				'token'    => 'scwp_testtoken123456',
+			)
+		);
+		$this->assertFalse( $p->is_configured() );
+		$r = $p->generate( 's', 'u' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'softochain_aib_bad_url', $r->get_error_code() );
+		$this->assertFalse( $called );
+		$saved = SoftoChain\AIBuilder\Settings::update(
+			array(
+				'providers' => array(
+					'softochain' => array( 'endpoint' => 'http://example.com/api/builder' ),
+				),
+			)
+		);
+		$this->assertWPError( $saved );
+		$this->assertWPError(
+			SoftoChain\AIBuilder\Settings::update(
+				array(
+					'providers' => array(
+						'softochain' => array( 'endpoint' => 'http://localhost.evil.com/api/builder' ),
+					),
+				)
+			)
+		);
+		$this->assertWPError(
+			SoftoChain\AIBuilder\Settings::update(
+				array(
+					'providers' => array(
+						'softochain' => array( 'endpoint' => 'https://user:pass@aisitebuilder.softochain.com/api/builder' ),
+					),
+				)
+			)
+		);
+	}
+	public function test_hosted_provider_allows_localhost_http_for_tests() {
+		$this->http_returns( 200, array( 'plan' => array( 'ok' => 1 ) ) );
+		$p = new Providers\SoftoChain_Provider(
+			array(
+				'endpoint' => 'http://127.0.0.1:3001/api/builder',
+				'token'    => 'scwp_localtoken123456',
+			)
+		);
+		$this->assertTrue( $p->is_configured() );
+		$this->assertSame( '{"ok":1}', $p->generate( 's', 'u' ) );
+	}
+	public function test_hosted_provider_filter_override() {
+		$called = false;
+		add_filter( 'pre_http_request', function () use ( &$called ) {
+			$called = true;
+			return array( 'headers' => array(), 'body' => '{}', 'response' => array( 'code' => 200, 'message' => 'OK' ), 'cookies' => array(), 'filename' => null );
+		} );
+		add_filter( 'softochain_aib_hosted_live', '__return_false' );
+		$p = new Providers\SoftoChain_Provider(
+			array(
+				'endpoint' => 'https://aisitebuilder.softochain.com/api/builder',
+				'token'    => 'scwp_testtoken123456',
+			)
+		);
+		$this->assertFalse( $p->is_configured() );
+		$r = $p->generate( 's', 'u' );
+		remove_all_filters( 'softochain_aib_hosted_live' );
+		$this->assertWPError( $r );
+		$this->assertSame( 'softochain_aib_hosted_disabled', $r->get_error_code() );
+		$this->assertFalse( $called );
+	}
+	public function test_hosted_provider_errors_and_invalid_json_never_leak_token() {
+		$secret = 'scwp_SUPER_SECRET_TOKEN_987654';
+		$p      = new Providers\SoftoChain_Provider(
+			array(
+				'endpoint' => 'https://aisitebuilder.softochain.com/api/builder',
+				'token'    => $secret,
+			)
+		);
+
+		$this->http_returns( 401, array( 'error' => 'Rejected Bearer ' . $secret ) );
+		$r1 = $p->generate( 's', 'u' );
+		$this->assertWPError( $r1 );
+		$this->assertStringNotContainsString( $secret, $r1->get_error_message() );
+		remove_all_filters( 'pre_http_request' );
+
+		$this->http_returns( 200, 'not-json ' . $secret );
+		$r2 = $p->generate( 's', 'u' );
+		$this->assertWPError( $r2 );
+		$this->assertSame( 502, $r2->get_error_data()['status'] );
+		$this->assertStringNotContainsString( $secret, $r2->get_error_message() );
+		remove_all_filters( 'pre_http_request' );
+
+		$this->http_returns( 200, array( 'plan' => array() ) );
+		$r3 = $p->generate( 's', 'u' );
+		$this->assertWPError( $r3 );
+		$this->assertSame( 'softochain_aib_empty', $r3->get_error_code() );
+		remove_all_filters( 'pre_http_request' );
+
+		$this->http_returns( 200, array( 'plan' => array( 'not', 'an', 'object' ) ) );
+		$r4 = $p->generate( 's', 'u' );
+		$this->assertWPError( $r4 );
+		$this->assertSame( 'softochain_aib_empty', $r4->get_error_code() );
+	}
+	public function test_hosted_provider_token_encrypted_at_rest() {
+		$secret = 'scwp_encrypted_token_abcdef12';
+		SoftoChain\AIBuilder\Settings::update(
+			array(
+				'provider'  => 'softochain',
+				'providers' => array(
+					'softochain' => array(
+						'endpoint' => 'https://aisitebuilder.softochain.com/api/builder/',
+						'token'    => $secret,
+					),
+				),
+			)
+		);
+		$raw = wp_json_encode( get_option( SoftoChain\AIBuilder\Settings::OPTION ) );
+		$this->assertStringNotContainsString( $secret, $raw );
+		$view = SoftoChain\AIBuilder\Settings::public_view();
+		$this->assertStringNotContainsString( $secret, wp_json_encode( $view ) );
+		$this->assertTrue( $view['providers']['softochain']['token_set'] );
+		$this->assertSame( 'https://aisitebuilder.softochain.com/api/builder', $view['providers']['softochain']['endpoint'] );
+		$this->assertSame( $secret, SoftoChain\AIBuilder\Settings::provider_config( 'softochain' )['token'] );
 	}
 }
